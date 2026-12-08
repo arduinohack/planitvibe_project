@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../api/plan_title_image.dart';
 import '../config/constants.dart';
 import '../models/activity.dart';
 import '../models/activity_reaction.dart';
@@ -30,6 +31,7 @@ import '../utils/plus_upgrade.dart';
 import '../utils/place_suggestion_lines.dart';
 import '../utils/plan_pdf.dart';
 import '../widgets/activity_attachments.dart';
+import '../widgets/plan_title_image.dart';
 import 'activity_history_screen.dart';
 import 'login_screen.dart';
 import 'plan_people_screen.dart';
@@ -1912,6 +1914,21 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     }
   }
 
+  Future<Uint8List?> _titleImageBytes(String planId, String? token) async {
+    if (planTitleImageCache.has(planId)) {
+      return planTitleImageCache.read(planId);
+    }
+    final result = await fetchPlanTitleImage(token, planId);
+    if (result.status == 200 &&
+        result.bytes != null &&
+        result.bytes!.isNotEmpty) {
+      planTitleImageCache.write(planId, result.bytes);
+      return result.bytes;
+    }
+    if (result.status == 404) planTitleImageCache.write(planId, null);
+    return null;
+  }
+
   Future<void> _printPlan(Plan plan) async {
     final options = await showDialog<_PrintPlanOptions>(
       context: context,
@@ -1984,6 +2001,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         rows: rows,
         landscape: options.landscape,
         showDestination: !hiddenFields.contains('destination'),
+        titleImage: await _titleImageBytes(plan.id, userProvider.token),
       );
       if (progressShown && mounted) navigator.pop();
       progressShown = false;
@@ -3092,33 +3110,32 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              shown.name,
-                              style: const TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => _printPlan(shown),
-                            child: const Text('Print'),
-                          ),
-                          if (canChange)
+                      PlanTitleImageHeader(
+                        planId: shown.id,
+                        planName: shown.name,
+                        token: viewer.token,
+                        canEdit: canEditPlan(storedRole) && !trialReadOnly,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             TextButton(
-                              onPressed: _resortByStartTime,
-                              child: const Text('Re-sort'),
+                              onPressed: () => _printPlan(shown),
+                              child: const Text('Print'),
                             ),
-                          if (canEditPlan(storedRole) && !trialReadOnly)
-                            IconButton(
-                              tooltip: 'Edit plan',
-                              icon: const Icon(Icons.edit),
-                              onPressed: () => _openPlanEdit(shown, storedRole),
-                            ),
-                        ],
+                            if (canChange)
+                              TextButton(
+                                onPressed: _resortByStartTime,
+                                child: const Text('Re-sort'),
+                              ),
+                            if (canEditPlan(storedRole) && !trialReadOnly)
+                              IconButton(
+                                tooltip: 'Edit plan',
+                                icon: const Icon(Icons.edit),
+                                onPressed: () =>
+                                    _openPlanEdit(shown, storedRole),
+                              ),
+                          ],
+                        ),
                       ),
                       if (others.isNotEmpty) ...[
                         const SizedBox(height: 8),

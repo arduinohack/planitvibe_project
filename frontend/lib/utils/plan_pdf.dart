@@ -335,8 +335,53 @@ List<pw.Widget> _dayMaps(List<PlanPdfRow> activities, double maxWidth) {
   return blocks;
 }
 
+/// Banner at about 1200×400. The plan name sits on the lower left.
+pw.Widget _titleBanner(Uint8List bytes, String name, double width) {
+  final height = (width / 3).clamp(72.0, 150.0);
+  return pw.SizedBox(
+    width: width,
+    height: height,
+    child: pw.Stack(
+      children: [
+        pw.Positioned.fill(
+          child: pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.cover),
+        ),
+        pw.Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: pw.Container(
+            height: 46,
+            decoration: const pw.BoxDecoration(
+              gradient: pw.LinearGradient(
+                begin: pw.Alignment.topCenter,
+                end: pw.Alignment.bottomCenter,
+                colors: [PdfColor(0, 0, 0, 0), PdfColor(0, 0, 0, 0.55)],
+              ),
+            ),
+          ),
+        ),
+        pw.Positioned(
+          left: 10,
+          right: 10,
+          bottom: 8,
+          child: pw.Text(
+            name,
+            style: pw.TextStyle(
+              color: PdfColors.white,
+              fontSize: 16,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 /// PDF of the plan header and one table for each day, in the order given.
 /// A day header with no activity rows is still drawn, with an empty table.
+/// [titleImage] replaces the plain name on the first page with the banner.
 Future<Uint8List> buildPlanPdf({
   required String name,
   required String destination,
@@ -345,6 +390,7 @@ Future<Uint8List> buildPlanPdf({
   required List<PlanPdfRow> rows,
   bool landscape = true,
   bool showDestination = true,
+  Uint8List? titleImage,
 }) async {
   final document = pw.Document();
   final days = _daysInOrder(rows);
@@ -382,11 +428,15 @@ Future<Uint8List> buildPlanPdf({
         );
       },
       build: (context) {
+        final banner = titleImage;
         final blocks = <pw.Widget>[
-          pw.Text(
-            name,
-            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
-          ),
+          if (banner != null && banner.isNotEmpty)
+            _titleBanner(banner, name, format.availableWidth)
+          else
+            pw.Text(
+              name,
+              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            ),
           pw.SizedBox(height: 8),
           if (showDestination)
             pw.Text(
