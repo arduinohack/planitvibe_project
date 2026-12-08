@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../utils/logger.dart';
 import '../providers/user_provider.dart'; // For update
 import '../models/user.dart'; // User model with Address/Preferences
+import '../widgets/header_stencil.dart';
 
 class UserProfileScreen extends StatefulWidget {
   const UserProfileScreen({super.key});
@@ -149,6 +150,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const HeaderStencilSection(),
+                const SizedBox(height: 24),
                 // Basic Info Section
                 const Text(
                   'Basic Info',
