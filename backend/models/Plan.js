@@ -32,8 +32,22 @@ const planSchema = new mongoose.Schema({
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     role: { type: String, enum: ['VibePlanner', 'Wanderer'], required: true }
   }],
-  activityIds: [{ type: String, ref: 'Event' }]  // NEW: For eventPlan activities
+  activityIds: [{ type: String, ref: 'Event' }],
+  // Header banner. Both stay out of plan JSON. Bytes stay in MongoDB.
+  titleImage: { type: Buffer, select: false },
+  titleImageType: { type: String, default: 'image/jpeg', select: false },
 }, { timestamps: true });
+
+function hideTitleImage(_doc, ret) {
+  if (ret) {
+    delete ret.titleImage;
+    delete ret.titleImageType;
+  }
+  return ret;
+}
+
+planSchema.set('toJSON', { transform: hideTitleImage });
+planSchema.set('toObject', { transform: hideTitleImage });
 
 planSchema.index({ name: 'text', destination: 'text' });
 planSchema.index({ ownerId: 1 });

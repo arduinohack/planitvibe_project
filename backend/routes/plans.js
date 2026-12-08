@@ -69,6 +69,12 @@ const csvUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
 });
+const TITLE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+const TITLE_IMAGE_TYPE = 'image/jpeg';
+const titleImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: TITLE_IMAGE_MAX_BYTES, files: 1 },
+});
 const logger = require('../utils/logger');  // Added: Borrow exported logger from ../util/logger.js
 
 function planGateBody(gate) {
@@ -1145,6 +1151,177 @@ async function callerPlanRole(plan, callerId) {
   if (!role && String(plan.ownerId) === String(callerId)) role = 'Owner';
   return role;
 }
+
+function requestContentType(req) {
+  const header = req.headers['content-type'];
+  if (typeof header !== 'string') return '';
+  return header.split(';')[0].trim().toLowerCase();
+}
+
+function readTitleImageUpload(req, res) {
+  return new Promise((resolve, reject) => {
+    titleImageUpload.single('file')(req, res, (err) => {
+      if (err) reject(err);
+      else resolve(req.file);
+    });
+  });
+}
+
+function titleImageUploadError(err) {
+  if (err && err.code === 'LIMIT_FILE_SIZE') return 'JPEG must be 2 MB or smaller';
+  return 'JPEG file is required';
+}
+
+function isJpeg(buffer) {
+  return Buffer.isBuffer(buffer)
+    && buffer.length >= 3
+    && buffer[0] === 0xff
+    && buffer[1] === 0xd8
+    && buffer[2] === 0xff;
+}
+
+function asBuffer(value) {
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value);
+  return null;
+}
+
+function imageBytes(value) {
+  if (!value) return null;
+  const direct = asBuffer(value);
+  if (direct) return direct.length > 0 ? direct : null;
+  if (typeof value.value === 'function') {
+    try {
+      const raw = asBuffer(value.value(true));
+      if (raw && raw.length > 0) return raw;
+    } catch (_) { /* use the nested buffer below */ }
+  }
+  const nested = value.buffer ? asBuffer(value.buffer) : null;
+  if (nested && nested.length > 0) return nested;
+  return null;
+}
+
+function titleImageContentType(value) {
+  const raw = typeof value === 'string' ? value.split(';')[0].trim().toLowerCase() : '';
+  if (raw === 'image/jpeg' || raw === 'image/jpg') return TITLE_IMAGE_TYPE;
+  return TITLE_IMAGE_TYPE;
+}
+
+async function savePlanTitleImage(planId, bytes) {
+  return Plan.updateOne(
+    { _id: planId },
+    { $set: { titleImage: bytes, titleImageType: TITLE_IMAGE_TYPE } },
+  );
+}
+
+const TITLE_IMAGE_FORBIDDEN = 'Only Owner or Collaborator can change the title image';
+
+// POST /api/plans/:planId/title-image
+// Multipart field file, or JSON { useStencil: true }. Owner or Collaborator.
+router.post('/:planId/title-image', authMiddleware, async (req, res) => {
+  try {
+    const planId = String(req.params.planId || '');
+    const plan = await Plan.findById(planId).select('_id ownerId');
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+    const callerId = String((req.user && (req.user.userId || req.user.id)) || '');
+    const role = await callerPlanRole(plan, callerId);
+    if (role !== 'Owner' && role !== 'Collaborator') {
+      return res.status(403).json({ message: TITLE_IMAGE_FORBIDDEN });
+    }
+
+    const type = requestContentType(req);
+    if (type === 'multipart/form-data') {
+      let file;
+      try {
+        file = await readTitleImageUpload(req, res);
+      } catch (err) {
+        if (res.headersSent) return;
+        return res.status(400).json({ message: titleImageUploadError(err) });
+      }
+      if (res.headersSent) return;
+      if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length < 1) {
+        return res.status(400).json({ message: 'JPEG file is required' });
+      }
+      if (file.buffer.length > TITLE_IMAGE_MAX_BYTES) {
+        return res.status(400).json({ message: 'JPEG must be 2 MB or smaller' });
+      }
+      if (!isJpeg(file.buffer)) {
+        return res.status(400).json({ message: 'Only JPEG images can be uploaded' });
+      }
+      const updated = await savePlanTitleImage(planId, file.buffer);
+      if (!updated.matchedCount) return res.status(404).json({ message: 'Plan not found' });
+      return res.json({ hasTitleImage: true });
+    }
+
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    if (body.useStencil !== true) {
+      return res.status(400).json({ message: 'JPEG file is required' });
+    }
+    const user = await User.findById(callerId).select('+stencilImage').lean();
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    const bytes = imageBytes(user.stencilImage);
+    if (!bytes) return res.status(400).json({ message: 'No header stencil' });
+    if (bytes.length > TITLE_IMAGE_MAX_BYTES) {
+      return res.status(400).json({ message: 'JPEG must be 2 MB or smaller' });
+    }
+    if (!isJpeg(bytes)) {
+      return res.status(400).json({ message: 'Only JPEG images can be uploaded' });
+    }
+    const updated = await savePlanTitleImage(planId, bytes);
+    if (!updated.matchedCount) return res.status(404).json({ message: 'Plan not found' });
+    return res.json({ hasTitleImage: true });
+  } catch (err) {
+    console.error('Title image upload failed');
+    if (res.headersSent) return;
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// GET /api/plans/:planId/title-image. Any plan member.
+router.get('/:planId/title-image', authMiddleware, async (req, res) => {
+  try {
+    const planId = String(req.params.planId || '');
+    const plan = await Plan.findById(planId).select('+titleImage +titleImageType ownerId').lean();
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+    const callerId = String((req.user && (req.user.userId || req.user.id)) || '');
+    const role = await callerPlanRole(plan, callerId);
+    if (!role) return res.status(403).json({ message: 'Not authorized to read plan' });
+    const bytes = imageBytes(plan.titleImage);
+    if (!bytes) return res.status(404).json({ message: 'Title image not found' });
+    res.setHeader('Content-Type', titleImageContentType(plan.titleImageType));
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.status(200).send(bytes);
+  } catch (err) {
+    console.error('Title image read failed');
+    if (res.headersSent) return;
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// DELETE /api/plans/:planId/title-image. Owner or Collaborator.
+router.delete('/:planId/title-image', authMiddleware, async (req, res) => {
+  try {
+    const planId = String(req.params.planId || '');
+    const plan = await Plan.findById(planId).select('_id ownerId');
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+    const callerId = String((req.user && (req.user.userId || req.user.id)) || '');
+    const role = await callerPlanRole(plan, callerId);
+    if (role !== 'Owner' && role !== 'Collaborator') {
+      return res.status(403).json({ message: TITLE_IMAGE_FORBIDDEN });
+    }
+    const updated = await Plan.updateOne(
+      { _id: planId },
+      { $unset: { titleImage: '', titleImageType: '' } },
+    );
+    if (!updated.matchedCount) return res.status(404).json({ message: 'Plan not found' });
+    return res.status(204).end();
+  } catch (err) {
+    console.error('Title image delete failed');
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
 
 function sharedPerson(row, user) {
   return {
