@@ -1,4 +1,5 @@
 const express = require('express');
+const multer = require('multer');
 const User = require('../models/User');
 const TripUser = require('../models/TripUser');
 const Invitation = require('../models/Invitation');
@@ -25,6 +26,13 @@ const router = express.Router();
 const settingsRouter = express.Router();
 
 const PROVIDER_MESSAGE = 'Provider must be xai, openai, anthropic, gemini, or none';
+const STENCIL_MAX_BYTES = 2 * 1024 * 1024;
+const STENCIL_TYPE = 'image/jpeg';
+
+const stencilUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: STENCIL_MAX_BYTES, files: 1 },
+});
 
 function callerId(req) {
   const id = req.user && (req.user.userId || req.user.id);
@@ -214,6 +222,128 @@ settingsRouter.post('/me/ai-credits/checkout', async (req, res) => {
     return res.status(result.status).json(result.body);
   } catch (err) {
     console.error('AI credit checkout failed');
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+function readStencilUpload(req, res) {
+  return new Promise((resolve, reject) => {
+    stencilUpload.single('file')(req, res, (err) => {
+      if (err) reject(err);
+      else resolve(req.file);
+    });
+  });
+}
+
+function stencilUploadError(err) {
+  if (err && err.code === 'LIMIT_FILE_SIZE') return 'JPEG must be 2 MB or smaller';
+  return 'JPEG file is required';
+}
+
+function isJpeg(buffer) {
+  return Buffer.isBuffer(buffer)
+    && buffer.length >= 3
+    && buffer[0] === 0xff
+    && buffer[1] === 0xd8
+    && buffer[2] === 0xff;
+}
+
+function asBuffer(value) {
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value);
+  return null;
+}
+
+function stencilBytes(value) {
+  if (!value) return null;
+  const direct = asBuffer(value);
+  if (direct) return direct.length > 0 ? direct : null;
+  if (typeof value.value === 'function') {
+    try {
+      const raw = asBuffer(value.value(true));
+      if (raw && raw.length > 0) return raw;
+    } catch (_) { /* use the nested buffer below */ }
+  }
+  const nested = value.buffer ? asBuffer(value.buffer) : null;
+  if (nested && nested.length > 0) return nested;
+  return null;
+}
+
+function stencilContentType(value) {
+  const raw = typeof value === 'string' ? value.split(';')[0].trim().toLowerCase() : '';
+  if (raw === 'image/jpeg' || raw === 'image/jpg') return STENCIL_TYPE;
+  return STENCIL_TYPE;
+}
+
+// POST /api/users/me/stencil. Multipart field name is file. Replaces any stencil.
+settingsRouter.post('/me/stencil', async (req, res) => {
+  try {
+    const userId = callerId(req);
+    if (!userId) return res.status(401).json({ message: 'No token, authorization denied' });
+
+    let file;
+    try {
+      file = await readStencilUpload(req, res);
+    } catch (err) {
+      if (res.headersSent) return;
+      return res.status(400).json({ message: stencilUploadError(err) });
+    }
+    if (res.headersSent) return;
+    if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length < 1) {
+      return res.status(400).json({ message: 'JPEG file is required' });
+    }
+    if (file.buffer.length > STENCIL_MAX_BYTES) {
+      return res.status(400).json({ message: 'JPEG must be 2 MB or smaller' });
+    }
+    if (!isJpeg(file.buffer)) {
+      return res.status(400).json({ message: 'Only JPEG images can be uploaded' });
+    }
+
+    const updated = await User.updateOne(
+      { _id: userId },
+      { $set: { stencilImage: file.buffer, stencilImageType: STENCIL_TYPE } },
+    );
+    if (!updated.matchedCount) return res.status(404).json({ message: 'User not found' });
+    return res.json({ hasStencil: true });
+  } catch (err) {
+    console.error('Stencil upload failed');
+    if (res.headersSent) return;
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// GET /api/users/me/stencil. Image bytes, or 404 when this user has none.
+settingsRouter.get('/me/stencil', async (req, res) => {
+  try {
+    const userId = callerId(req);
+    if (!userId) return res.status(401).json({ message: 'No token, authorization denied' });
+    const user = await User.findById(userId).select('+stencilImage stencilImageType').lean();
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    const bytes = stencilBytes(user.stencilImage);
+    if (!bytes) return res.status(404).json({ message: 'Stencil not found' });
+    res.setHeader('Content-Type', stencilContentType(user.stencilImageType));
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.status(200).send(bytes);
+  } catch (err) {
+    console.error('Stencil read failed');
+    if (res.headersSent) return;
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// DELETE /api/users/me/stencil. Removes the stored image. 204 when the user exists.
+settingsRouter.delete('/me/stencil', async (req, res) => {
+  try {
+    const userId = callerId(req);
+    if (!userId) return res.status(401).json({ message: 'No token, authorization denied' });
+    const updated = await User.updateOne(
+      { _id: userId },
+      { $unset: { stencilImage: '', stencilImageType: '' } },
+    );
+    if (!updated.matchedCount) return res.status(404).json({ message: 'User not found' });
+    return res.status(204).end();
+  } catch (err) {
+    console.error('Stencil delete failed');
     return res.status(500).json({ message: 'Server error' });
   }
 });

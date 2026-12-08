@@ -69,6 +69,9 @@ const userSchema = new mongoose.Schema({
   expiredAt: { type: Date },
   stripeCustomerId: { type: String },
   stripeSubscriptionId: { type: String },
+  // Header stencil. Bytes stay out of normal queries and JSON responses.
+  stencilImage: { type: Buffer, select: false },
+  stencilImageType: { type: String, default: 'image/jpeg' },
   createdAt: { type: Date, default: Date.now }
 });
 
@@ -77,6 +80,7 @@ function hideStoredAiKey(_doc, ret) {
     delete ret.aiApiKeyEncrypted;
     delete ret.emailVerifyToken;
     delete ret.emailVerifyExpires;
+    delete ret.stencilImage;
   }
   return ret;
 }

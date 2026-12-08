@@ -65,7 +65,7 @@ app.use('/api', require('./middleware/requestLog'));
 // Mount auth routes (e.g., POST /api/auth/login)
 app.use('/api/auth', require('./routes/auth'));
 
-// Per-user AI settings. Any logged-in user, only their own record.
+// Per-user settings, including the header stencil. Any logged-in user, only their own record.
 // The older users router stays unmounted; its delete handler is not this API.
 const { settingsRouter } = require('./routes/users');
 app.use('/api/users', authMiddleware, settingsRouter);
