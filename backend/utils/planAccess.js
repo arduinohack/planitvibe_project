@@ -65,6 +65,19 @@ function canEditContent(user, now = new Date()) {
   return !trialHasStarted(user);
 }
 
+// Past a started trial, and not on PlanItVibe, Plus, or Pro. Active trials,
+// paid memberships, and a missing user stay false.
+function showAdsFor(user, now = new Date()) {
+  if (!user) return false;
+  return !canEditContent(user, now);
+}
+
+async function showAdsForUserId(userId, now = new Date()) {
+  if (!userIdOf(userId)) return false;
+  const user = await loadAccessUser(userId);
+  return showAdsFor(user, now);
+}
+
 function canRemovePlan(user, now = new Date()) {
   if (!user) return false;
   if (isPlus(user)) return true;
@@ -294,6 +307,8 @@ module.exports = {
   VERIFY_EMAIL_MESSAGE,
   excessPlanIds,
   hasActivePaidSubscription,
+  showAdsFor,
+  showAdsForUserId,
   accessSummary,
   preparePlanCreate,
   preparePlanRecall,

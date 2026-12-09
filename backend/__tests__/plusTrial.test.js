@@ -301,6 +301,77 @@ describe('free-owner trial and Plus gating', () => {
     expect(shown.plansOwned).toBe(1);
   });
 
+  test('itinerary showAds is on for a free past-trial user and follows the owner for a guest', async () => {
+    const ada = await registerAndLogin('ada-ads@example.com');
+    const guest = await registerAndLogin('grace-ads@example.com');
+    const collab = await registerAndLogin('alan-ads@example.com');
+    const created = await postPlan(ada.token, 'Paris');
+    expect(created.status).toBe(201);
+    const planId = created.body.plan._id;
+    await acceptRole(ada.token, guest.token, planId, 'grace-ads@example.com', 'Guest');
+    await acceptRole(ada.token, collab.token, planId, 'alan-ads@example.com', 'Collaborator');
+
+    const during = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(ada.token));
+    expect(during.status).toBe(200);
+    expect(during.body.showAds).toBe(false);
+
+    await endAccess(ada.userId);
+    await endAccess(guest.userId);
+    await User.updateOne(
+      { _id: collab.userId },
+      { $set: { plusActive: true, tier: 'plus', subscriptionStatus: 'active' } },
+    );
+
+    const owner = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(ada.token));
+    expect(owner.body.showAds).toBe(true);
+
+    const guestOfFree = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(guest.token));
+    expect(guestOfFree.body.showAds).toBe(true);
+
+    await User.updateOne(
+      { _id: guest.userId },
+      { $set: { plusActive: true, tier: 'plus', subscriptionStatus: 'active' } },
+    );
+    const paidGuest = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(guest.token));
+    expect(paidGuest.body.showAds).toBe(true);
+
+    const paidCollab = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(collab.token));
+    expect(paidCollab.body.showAds).toBe(false);
+
+    await User.updateOne(
+      { _id: ada.userId },
+      { $set: { plusActive: true, tier: 'pro', subscriptionStatus: 'trialing' } },
+    );
+    const paidOwner = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(ada.token));
+    expect(paidOwner.body.showAds).toBe(false);
+    const guestOfPaid = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(guest.token));
+    expect(guestOfPaid.body.showAds).toBe(false);
+
+    await endAccess(collab.userId);
+    await User.updateOne(
+      { _id: collab.userId },
+      { $set: { tier: 'trial', subscriptionStatus: '' } },
+    );
+    const freeCollab = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(collab.token));
+    expect(freeCollab.body.showAds).toBe(true);
+  });
+
   test('Plus can create, delete, and export', async () => {
     const ada = await registerAndLogin('ada-plus-open@example.com');
     await User.updateOne(

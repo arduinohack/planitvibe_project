@@ -50,6 +50,7 @@ const {
   prepareEdit,
   prepareAi,
   excessPlanIds,
+  showAdsForUserId,
 } = require('../utils/planAccess');
 const {
   archivedPlanGuard,
@@ -935,6 +936,7 @@ router.get('/:planId/itinerary', authMiddleware, async (req, res) => {
     await attachActivityWeather(events, {
       unit: viewer && viewer.temperatureUnit,
     });
+    const showAds = await itineraryShowAds(plan, callerId);
 
     // Group by dayNumber
     const grouped = events.reduce((acc, event) => {
@@ -947,7 +949,8 @@ router.get('/:planId/itinerary', authMiddleware, async (req, res) => {
     res.json({ 
       msg: 'Itinerary fetched!', 
       events,  // Flat list with dayNumber
-      grouped  // {1: [events], 2: [events], ...}
+      grouped,  // {1: [events], 2: [events], ...}
+      showAds,
     });
   } catch (err) {
     console.error('Itinerary error:', err);
@@ -1156,6 +1159,14 @@ async function callerPlanRole(plan, callerId) {
   let role = canonicalMembershipRole(membership && membership.role);
   if (!role && String(plan.ownerId) === String(callerId)) role = 'Owner';
   return role;
+}
+
+// Guests follow the plan owner. Everyone else uses their own membership.
+// A missing user is false.
+async function itineraryShowAds(plan, callerId) {
+  const role = await callerPlanRole(plan, callerId);
+  const subjectId = role === 'Guest' ? plan.ownerId : callerId;
+  return showAdsForUserId(subjectId);
 }
 
 function requestContentType(req) {
