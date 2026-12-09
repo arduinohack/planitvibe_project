@@ -750,6 +750,9 @@ class UserProvider extends ChangeNotifier {
                   updates['notificationPreferences'],
                 )
               : _currentUser!.notificationPreferences,
+          temperatureUnit: updates['temperatureUnit'] is String
+              ? updates['temperatureUnit'] as String
+              : _currentUser!.temperatureUnit,
         );
         notifyListeners();
       }

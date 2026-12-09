@@ -38,6 +38,7 @@ const {
 } = require('../utils/optimizeDay');
 const { getAiClient } = require('../utils/aiProvider');
 const { attachItineraryWarnings } = require('../utils/itineraryWarnings');
+const { attachActivityWeather } = require('../utils/activityWeather');
 const { buildPlanWarnings } = require('../utils/planWarnings');
 const { findActivityWithPlace } = require('../utils/activityPlace');
 const { spansByPlanId } = require('../utils/activityDateSpan');
@@ -929,6 +930,11 @@ router.get('/:planId/itinerary', authMiddleware, async (req, res) => {
     // Response-only flags. Overlaps use UTC times. Travel checks are consecutive
     // in that time order and never fail this request.
     await attachItineraryWarnings(events);
+    const callerId = req.user.userId || req.user.id;
+    const viewer = await User.findById(callerId).select('temperatureUnit').lean();
+    await attachActivityWeather(events, {
+      unit: viewer && viewer.temperatureUnit,
+    });
 
     // Group by dayNumber
     const grouped = events.reduce((acc, event) => {

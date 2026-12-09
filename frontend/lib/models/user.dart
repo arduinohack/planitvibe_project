@@ -15,6 +15,10 @@ bool _boolOr(dynamic value, bool fallback) {
   return fallback;
 }
 
+String _temperatureUnit(dynamic value) {
+  return _text(value).trim().toLowerCase() == 'c' ? 'c' : 'f';
+}
+
 class Address {
   final String street;
   final String city;
@@ -94,6 +98,9 @@ class User {
   /// Missing means the account predates verification and is already verified.
   final bool emailVerified;
 
+  /// f is Fahrenheit. c is Celsius.
+  final String temperatureUnit;
+
   User({
     required this.id,
     required this.firstName,
@@ -104,6 +111,7 @@ class User {
     required this.notificationPreferences,
     required this.createdAt,
     this.emailVerified = true,
+    this.temperatureUnit = 'f',
   });
 
   // From JSON (for API responses)
@@ -121,6 +129,7 @@ class User {
       createdAt:
           DateTime.tryParse(_text(json['createdAt'])) ?? DateTime.now(),
       emailVerified: _boolOr(json['emailVerified'], true),
+      temperatureUnit: _temperatureUnit(json['temperatureUnit']),
     );
   }
 
@@ -133,6 +142,7 @@ class User {
       'phoneNumber': phoneNumber,
       'address': address.toJson(),
       'notificationPreferences': notificationPreferences.toJson(),
+      'temperatureUnit': temperatureUnit,
     };
   }
 
@@ -147,6 +157,7 @@ class User {
     NotificationPreferences? notificationPreferences,
     DateTime? createdAt,
     bool? emailVerified,
+    String? temperatureUnit,
   }) {
     return User(
       id: id ?? this.id,
@@ -159,6 +170,7 @@ class User {
           notificationPreferences ?? this.notificationPreferences,
       createdAt: createdAt ?? this.createdAt,
       emailVerified: emailVerified ?? this.emailVerified,
+      temperatureUnit: temperatureUnit ?? this.temperatureUnit,
     );
   }
 }

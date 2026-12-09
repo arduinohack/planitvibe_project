@@ -26,6 +26,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   late TextEditingController _postalCodeController;
   bool _emailNotifications = true; // For preferences
   bool _smsNotifications = false;
+  String _temperatureUnit = 'f';
   bool _isSaving = false;
   bool _hasChanges = false;
 
@@ -57,6 +58,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
         );
     _emailNotifications = _currentUser.notificationPreferences.email;
     _smsNotifications = _currentUser.notificationPreferences.sms;
+    _temperatureUnit = _currentUser.temperatureUnit;
     // Set controllers from _currentUser
     _firstNameController = TextEditingController(text: _currentUser.firstName);
     _lastNameController = TextEditingController(text: _currentUser.lastName);
@@ -341,6 +343,28 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   },
                 ),
                 const SizedBox(height: 24),
+                const Text(
+                  'Weather',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Text('Temperature'),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'f', label: Text('Fahrenheit')),
+                    ButtonSegment(value: 'c', label: Text('Celsius')),
+                  ],
+                  selected: {_temperatureUnit},
+                  onSelectionChanged: (selected) {
+                    final value = selected.first;
+                    setState(() => _temperatureUnit = value);
+                    if (value != _currentUser.temperatureUnit) {
+                      setState(() => _hasChanges = true);
+                    }
+                  },
+                ),
+                const SizedBox(height: 24),
               ],
             ),
           ),
@@ -391,26 +415,35 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
         updates['notificationPreferences'] = newPrefs
             .toJson(); // Always add notification preferences (they're toggles)
       }
-      if (updates.isNotEmpty) {
-        // Only send if changes
-        try {
-          logger.i('Updating User');
-          await userProvider.updateUser(updates);
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('Profile saved!')));
-            Navigator.pop(context);
-          }
-        } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text('Save error: $e')));
-          }
-        } finally {
-          setState(() => _isSaving = false);
+      if (_temperatureUnit != _currentUser.temperatureUnit) {
+        updates['temperatureUnit'] = _temperatureUnit;
+      }
+      if (updates.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _hasChanges = false;
+          });
         }
+        return;
+      }
+      try {
+        logger.i('Updating User');
+        await userProvider.updateUser(updates);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Profile saved!')));
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Save error: $e')));
+        }
+      } finally {
+        setState(() => _isSaving = false);
       }
     }
   }

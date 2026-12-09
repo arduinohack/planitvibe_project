@@ -653,6 +653,13 @@ router.patch('/users/:userId', authMiddleware, async (req, res) => {
     if (updates.phoneNumber) user.phoneNumber = updates.phoneNumber;
     if (updates.address) user.address = updates.address;
     if (updates.notificationPreferences) user.notificationPreferences = updates.notificationPreferences;
+    if (Object.prototype.hasOwnProperty.call(updates, 'temperatureUnit')) {
+      const unit = String(updates.temperatureUnit || '').trim().toLowerCase();
+      if (unit !== 'f' && unit !== 'c') {
+        return res.status(400).json({ message: 'temperatureUnit must be f or c' });
+      }
+      user.temperatureUnit = unit;
+    }
 
     await user.save();
 

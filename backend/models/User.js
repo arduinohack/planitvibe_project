@@ -72,6 +72,8 @@ const userSchema = new mongoose.Schema({
   // Header stencil. Bytes stay out of normal queries and JSON responses.
   stencilImage: { type: Buffer, select: false },
   stencilImageType: { type: String, default: 'image/jpeg' },
+  // Itinerary weather. f is Fahrenheit and c is Celsius.
+  temperatureUnit: { type: String, enum: ['f', 'c'], default: 'f' },
   createdAt: { type: Date, default: Date.now }
 });
 

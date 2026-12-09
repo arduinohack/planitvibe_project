@@ -23,6 +23,9 @@ const eventSchema = new mongoose.Schema({
       return String(value).trim();
     },
   },
+  // Stored place point. Weather uses this before a Place ID lookup.
+  latitude: { type: Number },
+  longitude: { type: Number },
   type: { type: String, required: true },  // 'flight', 'hotel', etc.
   cost: { type: Number, default: 0 },
   startTime: { type: Date },
