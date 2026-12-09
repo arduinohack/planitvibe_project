@@ -1,6 +1,25 @@
 /// Event plans are stored as type `plan`. Trips stay `trip`.
 bool isEventPlan(String? type) => type?.trim().toLowerCase() == 'plan';
 
+/// Stored type. An event plan is `plan`. Everything else is a trip.
+String canonicalPlanType(String? type) => isEventPlan(type) ? 'plan' : 'trip';
+
+/// Trip or Event, for the choice and the plan summary.
+String planKindLabel(String? type) => isEventPlan(type) ? 'Event' : 'Trip';
+
+/// Place field. Events say Location. Trips say Destination.
+String planPlaceLabel(String? type) =>
+    isEventPlan(type) ? 'Location' : 'Destination';
+
+/// The one place string. Events prefer location. Trips prefer destination.
+/// The other field fills a blank.
+String storedPlanPlace(String? type, String? destination, String? location) {
+  final dest = destination?.trim() ?? '';
+  final loc = location?.trim() ?? '';
+  if (isEventPlan(type)) return loc.isNotEmpty ? loc : dest;
+  return dest.isNotEmpty ? dest : loc;
+}
+
 /// Noun used in headers and the room filter. Blank becomes "Room".
 String displayRoomLabel(String? label) {
   final text = label?.trim() ?? '';

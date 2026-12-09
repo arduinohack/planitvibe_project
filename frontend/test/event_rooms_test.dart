@@ -9,6 +9,21 @@ void main() {
     expect(isEventPlan(null), isFalse);
   });
 
+  test('the place label and stored place follow the plan type', () {
+    expect(planKindLabel('trip'), 'Trip');
+    expect(planKindLabel('plan'), 'Event');
+    expect(planKindLabel(' Plan '), 'Event');
+    expect(planKindLabel(null), 'Trip');
+    expect(planPlaceLabel('trip'), 'Destination');
+    expect(planPlaceLabel('plan'), 'Location');
+    expect(canonicalPlanType(' Plan '), 'plan');
+    expect(canonicalPlanType('event'), 'trip');
+    expect(storedPlanPlace('trip', 'Paris', 'Hall'), 'Paris');
+    expect(storedPlanPlace('trip', '  ', 'Hall'), 'Hall');
+    expect(storedPlanPlace('plan', 'Paris', 'Hall'), 'Hall');
+    expect(storedPlanPlace('plan', 'Paris', ' '), 'Paris');
+  });
+
   test('room sections are alphabetical and unassigned is last', () {
     final groups = eventRoomGroups(
       dayNumber: 1,
@@ -45,9 +60,10 @@ void main() {
   });
 
   test('room choices are the stored names in alphabetical order', () {
-    expect(
-      eventRoomChoices(['Hall B', '  ', null, 'hall a', 'Hall B', 'A']),
-      ['A', 'hall a', 'Hall B'],
-    );
+    expect(eventRoomChoices(['Hall B', '  ', null, 'hall a', 'Hall B', 'A']), [
+      'A',
+      'hall a',
+      'Hall B',
+    ]);
   });
 }

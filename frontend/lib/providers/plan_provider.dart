@@ -2532,15 +2532,19 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
-  /// PUT /api/plans/:planId with name, destination, budget, dates, time zone,
-  /// the auto-calculate flags, and the fields hidden from guests.
+  /// PUT /api/plans/:planId with name, type, destination, location, budget,
+  /// dates, time zone, the auto-calculate flags, and the fields hidden from guests.
   /// A null budget clears the stored amount.
+  /// [destination] and [location] carry the same place text.
   /// [roomLabel] is sent only for an event plan. Null leaves a trip unchanged.
   /// On 200 that plan is replaced, then reloaded from GET /api/plans.
+  /// The open itinerary is refreshed so room names follow the saved type.
   Future<PlanUpdateResult> updatePlan({
     required String planId,
     required String name,
+    required String type,
     required String destination,
+    required String location,
     required double? budget,
     required DateTime? startDate,
     required DateTime? endDate,
@@ -2563,7 +2567,9 @@ class PlanProvider extends ChangeNotifier {
         },
         body: json.encode({
           'name': name,
+          'type': type,
           'destination': destination,
+          'location': location,
           'budget': budget,
           'startDate': startDate?.toUtc().toIso8601String(),
           'endDate': endDate?.toUtc().toIso8601String(),
@@ -2593,6 +2599,7 @@ class PlanProvider extends ChangeNotifier {
       ];
       notifyListeners();
       await _reloadPlan(planId, token);
+      await refreshItinerary(planId, token);
       Plan? reloaded;
       for (final plan in _plans) {
         if (plan.id == planId) reloaded = plan;

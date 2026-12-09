@@ -32,6 +32,7 @@ import '../utils/plus_upgrade.dart';
 import '../utils/place_suggestion_lines.dart';
 import '../utils/plan_pdf.dart';
 import '../widgets/activity_attachments.dart';
+import '../widgets/plan_kind_fields.dart';
 import '../widgets/activity_weather_line.dart';
 import '../widgets/itinerary_ad_banner.dart';
 import '../widgets/plan_title_image.dart';
@@ -3429,7 +3430,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           ),
                       ],
                       if (!hiddenFields.contains('destination'))
-                        Text('Destination: ${shown.destination}'),
+                        Text(
+                          '${planPlaceLabel(shown.type)}: ${storedPlanPlace(shown.type, shown.destination, shown.location)}',
+                        ),
                       if (roleText != null) Text('Role: $roleText'),
                       if (!hiddenFields.contains('budget'))
                         Text('Budget: ${formatPlanBudget(shown.budget)}'),
@@ -7153,6 +7156,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   late final bool _openedAutoEnd;
   late final Set<String> _openedHidden;
   late final String _openedRoomLabel;
+  late final String _openedType;
+  late String _type;
   late bool _autoStart;
   late bool _autoEnd;
   late final Set<String> _hiddenFields;
@@ -7167,8 +7172,10 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   void initState() {
     super.initState();
     final plan = widget.plan;
+    final place = storedPlanPlace(plan.type, plan.destination, plan.location);
+    _type = canonicalPlanType(plan.type);
     _nameController = TextEditingController(text: plan.name);
-    _destinationController = TextEditingController(text: plan.destination);
+    _destinationController = TextEditingController(text: place);
     _budgetController = TextEditingController(text: _costBoxText(plan.budget));
     _roomLabelController = TextEditingController(
       text: displayRoomLabel(plan.roomLabel),
@@ -7192,7 +7199,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         if (guestHiddenFieldNames.contains(name)) name,
     };
     _openedName = plan.name.trim();
-    _openedDestination = plan.destination.trim();
+    _openedDestination = place;
+    _openedType = _type;
     _openedBudget = _budgetController.text.trim();
     _openedTimeZone = _timeZone;
     _openedAutoStart = _autoStart;
@@ -7234,7 +7242,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         _autoStart != _openedAutoStart ||
         _autoEnd != _openedAutoEnd ||
         !_sameHidden(_hiddenFields, _openedHidden) ||
-        (isEventPlan(widget.plan.type) &&
+        _type != _openedType ||
+        (isEventPlan(_type) &&
             _roomLabelController.text.trim() != _openedRoomLabel);
   }
 
@@ -7287,7 +7296,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
 
   Future<void> _submit() async {
     final name = _nameController.text.trim();
-    final destination = _destinationController.text.trim();
+    final place = _destinationController.text.trim();
+    final eventPlan = isEventPlan(_type);
     final timeZone = _timeZone.trim();
     final budgetText = _budgetController.text.trim();
     final double? budget;
@@ -7307,8 +7317,10 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
       setState(() => _error = 'Enter a name and a time zone');
       return;
     }
-    if (widget.plan.type == 'trip' && destination.isEmpty) {
-      setState(() => _error = 'Enter a destination');
+    if (place.isEmpty) {
+      setState(
+        () => _error = eventPlan ? 'Enter a location' : 'Enter a destination',
+      );
       return;
     }
     if (start != null && end != null && end.isBefore(start)) {
@@ -7321,7 +7333,9 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     final result = await planProvider.updatePlan(
       planId: widget.plan.id,
       name: name,
-      destination: destination,
+      type: canonicalPlanType(_type),
+      destination: place,
+      location: place,
       budget: budget,
       startDate: start,
       endDate: end,
@@ -7332,9 +7346,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         for (final name in guestHiddenFieldNames)
           if (_hiddenFields.contains(name)) name,
       ],
-      roomLabel: isEventPlan(widget.plan.type)
-          ? _roomLabelController.text.trim()
-          : null,
+      roomLabel: eventPlan ? _roomLabelController.text.trim() : null,
       token: userProvider.token,
     );
     if (!mounted) return;
@@ -7468,20 +7480,12 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             controller: _nameController,
             decoration: const InputDecoration(labelText: 'Name'),
           ),
-          if (isEventPlan(widget.plan.type)) ...[
-            const SizedBox(height: 12),
-            TextField(
-              controller: _roomLabelController,
-              decoration: const InputDecoration(
-                labelText: 'Room label',
-                hintText: 'Room, Hall, Bridge…',
-              ),
-            ),
-          ],
           const SizedBox(height: 12),
-          TextField(
-            controller: _destinationController,
-            decoration: const InputDecoration(labelText: 'Destination'),
+          PlanKindFields(
+            type: _type,
+            place: _destinationController,
+            roomLabel: _roomLabelController,
+            onChanged: (next) => setState(() => _type = next),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -7532,7 +7536,11 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
-              title: Text(guestHiddenFieldLabels[name] ?? name),
+              title: Text(
+                name == 'destination'
+                    ? planPlaceLabel(_type)
+                    : (guestHiddenFieldLabels[name] ?? name),
+              ),
               value: _hiddenFields.contains(name),
               onChanged: (checked) {
                 setState(() {

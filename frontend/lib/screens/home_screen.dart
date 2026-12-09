@@ -4,6 +4,8 @@ import 'login_screen.dart'; // Navigate on logout
 // Navigate to signup
 import '../models/plan.dart';
 import '../models/plan_role_label.dart';
+import '../utils/event_rooms.dart';
+import '../widgets/plan_kind_fields.dart';
 import '../utils/plus_upgrade.dart';
 import '../utils/verify_email.dart';
 import '../providers/plan_provider.dart';
@@ -326,9 +328,9 @@ class _HomeScreenState extends State<HomeScreen> {
             title: Text(plan.name),
             subtitle: Text(
               [
-                'Type: ${plan.type}',
+                'Type: ${planKindLabel(plan.type)}',
                 if (roleText != null) 'Role: $roleText',
-                'Destination: ${plan.destination}',
+                '${planPlaceLabel(plan.type)}: ${storedPlanPlace(plan.type, plan.destination, plan.location)}',
                 'Budget: ${formatPlanBudget(plan.budget)}',
                 ?dateLine,
               ].join('\n'),
@@ -642,111 +644,117 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showCreatePlanDialog(BuildContext context) {
     final nameController = TextEditingController();
-    final destinationController = TextEditingController();
+    final placeController = TextEditingController();
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    var type = 'trip';
 
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Create plan'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: nameController,
-              decoration: const InputDecoration(labelText: 'Plan name'),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: destinationController,
-              decoration: const InputDecoration(labelText: 'Destination'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final name = nameController.text.trim();
-              final destination = destinationController.text.trim();
-              if (name.isEmpty || destination.isEmpty) return;
-              final status = await planProvider.createPlan(
-                Plan(
-                  id: '',
-                  type: 'trip',
-                  name: name,
-                  destination: destination,
-                  startDate: DateTime.now(),
-                  endDate: DateTime.now().add(const Duration(days: 7)),
-                  autoCalculateStartDate: false,
-                  autoCalculateEndDate: false,
-                  location: '',
-                  budget: 0,
-                  planningState: 'initial',
-                  timeZone: 'UTC',
-                  ownerId: userProvider.currentUserId ?? '',
-                  createdAt: DateTime.now(),
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (_, setDialogState) => AlertDialog(
+            title: const Text('Create plan'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: nameController,
+                  decoration: const InputDecoration(labelText: 'Plan name'),
                 ),
-                userProvider.token,
-              );
-              if (!mounted) return;
-              if (status == 201) {
-                await userProvider.loadPlanAccess();
-                if (!mounted) return;
-                navigator.pop();
-                return;
-              }
-              if (status == 401) {
-                navigator.pop();
-                await _endSession(userProvider, planProvider, navigator);
-                return;
-              }
-              if (status == 403) {
-                navigator.pop();
-                if (!context.mounted) return;
-                await showVerifyEmailDialog(
-                  context,
-                  message:
-                      planProvider.writeMessage ??
-                      verifyEmailBeforePlanMessage,
-                );
-                return;
-              }
-              if (status == 402) {
-                navigator.pop();
-                if (!context.mounted) return;
-                await showPlusUpgradeDialog(
-                  context,
-                  message:
-                      planProvider.writeMessage ??
-                      'Upgrade to own more plans.',
-                  token: userProvider.token,
-                  pack: planProvider.upgradePack ?? 'plus_monthly',
-                  tierName: planProvider.upgradeTierName,
-                  showUpgrade: planProvider.upgradePack != null,
-                );
-                return;
-              }
-              messenger.showSnackBar(
-                SnackBar(
-                  content: Text(
-                    status == null
-                        ? 'Could not create plan'
-                        : 'Could not create plan ($status)',
-                  ),
+                const SizedBox(height: 16),
+                PlanKindFields(
+                  type: type,
+                  place: placeController,
+                  onChanged: (next) => setDialogState(() => type = next),
                 ),
-              );
-            },
-            child: const Text('Create'),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final name = nameController.text.trim();
+                  final place = placeController.text.trim();
+                  if (name.isEmpty || place.isEmpty) return;
+                  final status = await planProvider.createPlan(
+                    Plan(
+                      id: '',
+                      type: type,
+                      name: name,
+                      destination: place,
+                      startDate: DateTime.now(),
+                      endDate: DateTime.now().add(const Duration(days: 7)),
+                      autoCalculateStartDate: false,
+                      autoCalculateEndDate: false,
+                      location: place,
+                      budget: 0,
+                      planningState: 'initial',
+                      timeZone: 'UTC',
+                      ownerId: userProvider.currentUserId ?? '',
+                      createdAt: DateTime.now(),
+                    ),
+                    userProvider.token,
+                  );
+                  if (!mounted) return;
+                  if (status == 201) {
+                    await userProvider.loadPlanAccess();
+                    if (!mounted) return;
+                    navigator.pop();
+                    return;
+                  }
+                  if (status == 401) {
+                    navigator.pop();
+                    await _endSession(userProvider, planProvider, navigator);
+                    return;
+                  }
+                  if (status == 403) {
+                    navigator.pop();
+                    if (!context.mounted) return;
+                    await showVerifyEmailDialog(
+                      context,
+                      message:
+                          planProvider.writeMessage ??
+                          verifyEmailBeforePlanMessage,
+                    );
+                    return;
+                  }
+                  if (status == 402) {
+                    navigator.pop();
+                    if (!context.mounted) return;
+                    await showPlusUpgradeDialog(
+                      context,
+                      message:
+                          planProvider.writeMessage ??
+                          'Upgrade to own more plans.',
+                      token: userProvider.token,
+                      pack: planProvider.upgradePack ?? 'plus_monthly',
+                      tierName: planProvider.upgradeTierName,
+                      showUpgrade: planProvider.upgradePack != null,
+                    );
+                    return;
+                  }
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        status == null
+                            ? 'Could not create plan'
+                            : 'Could not create plan ($status)',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Create'),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
