@@ -34,6 +34,20 @@ void main() {
       isNull,
     );
     expect(ActivityWeather.fromJson({'feelsLike': 10}), isNull);
+    final later = ActivityWeather.fromJson({
+      'available': false,
+      'reason': 'tooFar',
+    });
+    expect(later?.summary, 'Forecast not yet available');
+    expect(later?.pdfLine, 'Forecast not yet available');
+    expect(later?.available, isFalse);
+    final past = ActivityWeather.fromJson({
+      'available': false,
+      'reason': 'past',
+    });
+    expect(past?.summary, 'Weather not available for past dates');
+    expect(past?.pdfLine, 'Weather not available for past dates');
+    expect(past?.available, isFalse);
   });
 
   testWidgets('a day activity shows the sun and a night activity shows the moon', (
@@ -71,5 +85,33 @@ void main() {
     expect(find.text('18°C · Clear · Gusty'), findsOneWidget);
     expect(find.byIcon(Icons.wb_sunny), findsOneWidget);
     expect(find.byIcon(Icons.nightlight), findsOneWidget);
+  });
+
+  testWidgets('a far activity says the forecast is not yet available', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ActivityWeatherLine(weather: ActivityWeather.unavailable()),
+        ),
+      ),
+    );
+    expect(find.text('Forecast not yet available'), findsOneWidget);
+    expect(find.byIcon(Icons.wb_sunny), findsNothing);
+    expect(find.byIcon(Icons.nightlight), findsNothing);
+  });
+
+  testWidgets('a past activity says weather is not available', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ActivityWeatherLine(
+            weather: ActivityWeather.unavailable(reason: 'past'),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Weather not available for past dates'), findsOneWidget);
+    expect(find.byIcon(Icons.wb_sunny), findsNothing);
+    expect(find.byIcon(Icons.nightlight), findsNothing);
   });
 }

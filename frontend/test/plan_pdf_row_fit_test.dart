@@ -308,6 +308,56 @@ void main() {
     );
     expect(_pdfPage(plain).literals.join(' '), contains('Louvre'));
   });
+
+  test('past and far weather messages print in the PDF', () async {
+    final bytes = await buildPlanPdf(
+      name: 'Paris',
+      destination: 'Paris',
+      start: '08/02/26',
+      end: '08/20/26',
+      timeZone: 'America/New_York',
+      generatedAt: DateTime.utc(2026, 12, 9, 15, 45),
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1',
+          type: 'Attraction',
+          name: 'Old museum',
+          start: '14:00',
+          end: '16:00',
+          duration: '',
+          location: 'Paris',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+          weather: 'Weather not available for past dates',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          type: 'Attraction',
+          name: 'Later',
+          start: '14:00',
+          end: '16:00',
+          duration: '',
+          location: 'Paris',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+          weather: 'Forecast not yet available',
+        ),
+      ],
+    );
+    final shown = _pdfPage(bytes).literals.join(' ');
+    expect(shown, contains('Weather not available for past dates'));
+    expect(shown, contains('Forecast not yet available'));
+  });
 }
 
 class _PdfPage {

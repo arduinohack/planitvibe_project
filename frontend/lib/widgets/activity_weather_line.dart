@@ -10,6 +10,14 @@ class ActivityWeatherLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final text = Text(
+      weather.summary,
+      key: const Key('activity-weather'),
+      style: const TextStyle(fontSize: 13),
+    );
+    if (!weather.available) {
+      return Padding(padding: const EdgeInsets.only(top: 4), child: text);
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Row(
@@ -20,13 +28,7 @@ class ActivityWeatherLine extends StatelessWidget {
             size: 18,
           ),
           const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              weather.summary,
-              key: const Key('activity-weather'),
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
+          Flexible(child: text),
         ],
       ),
     );

@@ -1,4 +1,6 @@
 class ActivityWeather {
+  final bool available;
+  final String reason;
   final int feelsLike;
   final String unit;
   final String condition;
@@ -6,6 +8,8 @@ class ActivityWeather {
   final String wind;
 
   const ActivityWeather({
+    this.available = true,
+    this.reason = '',
     required this.feelsLike,
     required this.unit,
     required this.condition,
@@ -13,8 +17,23 @@ class ActivityWeather {
     required this.wind,
   });
 
+  const ActivityWeather.unavailable({this.reason = 'tooFar'})
+    : available = false,
+      feelsLike = 0,
+      unit = 'f',
+      condition = 'cloudy',
+      isNight = false,
+      wind = 'still';
+
   static ActivityWeather? fromJson(dynamic json) {
     if (json is! Map) return null;
+    if (json['available'] == false) {
+      final reason = json['reason']?.toString().trim() ?? '';
+      if (reason == 'tooFar' || reason == 'past') {
+        return ActivityWeather.unavailable(reason: reason);
+      }
+      return null;
+    }
     final feels = json['feelsLike'];
     final unit = json['unit']?.toString().trim().toLowerCase();
     final condition = json['condition']?.toString().trim();
@@ -45,11 +64,19 @@ class ActivityWeather {
 
   String get temperatureLabel => '$feelsLike°${unit == 'c' ? 'C' : 'F'}';
 
-  String get summary =>
-      '$temperatureLabel · ${conditionText(condition)} · ${windText(wind)}';
+  String get summary {
+    if (!available) {
+      if (reason == 'past') return 'Weather not available for past dates';
+      return 'Forecast not yet available';
+    }
+    return '$temperatureLabel · ${conditionText(condition)} · ${windText(wind)}';
+  }
 
   /// Screen labels, with Night when the activity is after sunset.
-  String get pdfLine => isNight ? 'Night · $summary' : summary;
+  String get pdfLine {
+    if (!available) return summary;
+    return isNight ? 'Night · $summary' : summary;
+  }
 }
 
 String conditionText(String condition) {
