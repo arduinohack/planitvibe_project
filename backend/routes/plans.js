@@ -1679,8 +1679,8 @@ router.post('/:planId/ai-command/apply', authMiddleware, async (req, res) => {
 });
 
 // PUT /api/plans/:planId
-// Owner or Collaborator may edit name, destination, budget, dates, and time zone.
-// Type and ownerId stay as stored. A Guest is 403.
+// Owner or Collaborator may edit name, type, destination, location, budget,
+// dates, and time zone. ownerId stays as stored. A Guest is 403.
 router.put('/:planId', authMiddleware, async (req, res) => {
   const planId = String(req.params.planId || '');
   try {
@@ -1711,8 +1711,36 @@ router.put('/:planId', authMiddleware, async (req, res) => {
     if (destination.invalid) {
       return res.status(400).json({ message: 'Destination must be text' });
     }
-    if (destination.present && plan.type === 'trip' && !destination.value) {
+
+    const location = textField(body, 'location');
+    if (location.invalid) {
+      return res.status(400).json({ message: 'Location must be text' });
+    }
+
+    const type = textField(body, 'type');
+    if (type.invalid) {
+      return res.status(400).json({ message: 'Type must be trip or plan' });
+    }
+    let nextType = plan.type;
+    if (type.present) {
+      const value = type.value.toLowerCase();
+      if (value !== 'trip' && value !== 'plan') {
+        return res.status(400).json({ message: 'Type must be trip or plan' });
+      }
+      nextType = value;
+    }
+
+    const nextDestination = destination.present
+      ? destination.value
+      : (typeof plan.destination === 'string' ? plan.destination.trim() : '');
+    const nextLocation = location.present
+      ? location.value
+      : (typeof plan.location === 'string' ? plan.location.trim() : '');
+    if (nextType === 'trip' && !nextDestination) {
       return res.status(400).json({ message: 'Destination is required' });
+    }
+    if (nextType === 'plan' && !nextLocation) {
+      return res.status(400).json({ message: 'Location is required' });
     }
 
     const budget = budgetField(body);
@@ -1748,8 +1776,10 @@ router.put('/:planId', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Hidden fields are not valid' });
     }
 
+    if (type.present) plan.type = nextType;
     if (name.present) plan.name = name.value;
     if (destination.present) plan.destination = destination.value;
+    if (location.present) plan.location = location.value;
     if (budget.present) plan.budget = budget.value;
     if (startDate.present) plan.startDate = startDate.value;
     if (endDate.present) plan.endDate = endDate.value;

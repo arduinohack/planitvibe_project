@@ -100,7 +100,6 @@ describe('owner plan update', () => {
         endDate: '2026-07-08T00:00:00.000Z',
         timeZone: 'Europe/Paris',
         budget: 2400,
-        type: 'plan',
         ownerId: 'someone-else',
       });
     expect(updated.status).toBe(200);
@@ -145,7 +144,6 @@ describe('owner plan update', () => {
         budget: 80.5,
         timeZone: 'Europe/Rome',
         ownerId: grace.userId,
-        type: 'plan',
       });
     expect(updated.status).toBe(200);
     expect(updated.body.plan.name).toBe('Rome');
@@ -444,6 +442,146 @@ describe('owner plan update', () => {
       .send({ name: 'Lyon' });
     expect(missing.status).toBe(404);
     expect(missing.body.message).toBe('Plan not found');
+  });
+
+  test('an owner can switch a trip to an event and back', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const planId = await createPlan(ada.token);
+
+    const toEvent = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: ' Plan ',
+        destination: 'Hall',
+        location: 'Hall',
+        roomLabel: 'Hall',
+        ownerId: 'someone-else',
+      });
+    expect(toEvent.status).toBe(200);
+    expect(toEvent.body.plan.type).toBe('plan');
+    expect(toEvent.body.plan.destination).toBe('Hall');
+    expect(toEvent.body.plan.location).toBe('Hall');
+    expect(toEvent.body.plan.roomLabel).toBe('Hall');
+    expect(toEvent.body.plan.ownerId).toBe(ada.userId);
+
+    const eventItinerary = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set('Authorization', `Bearer ${ada.token}`);
+    expect(eventItinerary.status).toBe(200);
+    expect(eventItinerary.body.roomLabel).toBe('Hall');
+
+    const back = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'trip',
+        destination: 'Paris',
+        location: 'Paris',
+        roomLabel: 'Stage',
+      });
+    expect(back.status).toBe(200);
+    expect(back.body.plan.type).toBe('trip');
+    expect(back.body.plan.destination).toBe('Paris');
+    expect(back.body.plan.location).toBe('Paris');
+    expect((await Plan.findById(planId)).roomLabel).toBe('Hall');
+
+    const tripItinerary = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set('Authorization', `Bearer ${ada.token}`);
+    expect(tripItinerary.status).toBe(200);
+    expect(tripItinerary.body.roomLabel).toBeUndefined();
+  });
+
+  test('a collaborator can switch the plan type and a guest cannot', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const grace = await registerAndLogin({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace@example.com',
+    });
+    const alan = await registerAndLogin({
+      firstName: 'Alan',
+      lastName: 'Turing',
+      email: 'alan@example.com',
+    });
+    const planId = await createPlan(ada.token);
+    await acceptRole(ada.token, grace.token, planId, 'grace@example.com', 'Collaborator');
+    await acceptRole(ada.token, alan.token, planId, 'alan@example.com', 'Guest');
+
+    const denied = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${alan.token}`)
+      .send({ type: 'plan', location: 'Hall', destination: 'Hall' });
+    expect(denied.status).toBe(403);
+    expect((await Plan.findById(planId)).type).toBe('trip');
+
+    const updated = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${grace.token}`)
+      .send({
+        type: 'plan',
+        location: 'Hall',
+        destination: 'Hall',
+        ownerId: grace.userId,
+      });
+    expect(updated.status).toBe(200);
+    expect(updated.body.plan.type).toBe('plan');
+    expect(updated.body.plan.location).toBe('Hall');
+    expect(updated.body.plan.ownerId).toBe(ada.userId);
+  });
+
+  test('a plan type must be trip or plan and each type needs its place', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const planId = await createPlan(ada.token);
+
+    const word = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ type: 'event', location: 'Hall' });
+    expect(word.status).toBe(400);
+    expect(word.body.message).toBe('Type must be trip or plan');
+
+    const number = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ type: 1 });
+    expect(number.status).toBe(400);
+    expect(number.body.message).toBe('Type must be trip or plan');
+
+    const missingLocation = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ type: 'plan', destination: 'Hall' });
+    expect(missingLocation.status).toBe(400);
+    expect(missingLocation.body.message).toBe('Location is required');
+
+    const badLocation = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ type: 'plan', location: 4 });
+    expect(badLocation.status).toBe(400);
+    expect(badLocation.body.message).toBe('Location must be text');
+
+    const blankDestination = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ destination: '   ' });
+    expect(blankDestination.status).toBe(400);
+    expect(blankDestination.body.message).toBe('Destination is required');
+    expect((await Plan.findById(planId)).type).toBe('trip');
   });
 
   test('edit without a token is 401', async () => {
