@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'activity_time.dart';
+
 /// One itinerary row already ordered for the plan screen.
 class PlanPdfRow {
   final String? dayHeader;
@@ -25,6 +27,9 @@ class PlanPdfRow {
   final String serviceProvider;
   final String googlePlaceId;
   final Uint8List? mapImage;
+
+  /// Same labels as the plan screen, including Night when set.
+  final String weather;
 
   /// False opens [dayHeader] with no activity row.
   final bool includeRow;
@@ -50,6 +55,7 @@ class PlanPdfRow {
     required this.serviceProvider,
     this.googlePlaceId = '',
     this.mapImage,
+    this.weather = '',
     this.includeRow = true,
   });
 }
@@ -112,7 +118,13 @@ const _pdfColumns = [
 ];
 
 String _typeCell(PlanPdfRow row) => row.type;
-String _nameCell(PlanPdfRow row) => row.name;
+String _nameCell(PlanPdfRow row) {
+  final weather = row.weather.trim();
+  if (weather.isEmpty) return row.name;
+  final name = row.name.trim();
+  if (name.isEmpty) return weather;
+  return '$name\n$weather';
+}
 String _startCell(PlanPdfRow row) => row.start;
 String _endCell(PlanPdfRow row) => row.end;
 String _durationCell(PlanPdfRow row) => row.duration;
@@ -256,6 +268,24 @@ Map<int, pw.TableColumnWidth> _balancedColumnWidths(
 
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
+/// Generation clock in the plan zone: mm/dd/yy hh:nn, 24-hour, plus the zone name.
+String weatherForecastNote(DateTime generatedAt, String timeZone) {
+  final clock = clockInZone(generatedAt, timeZone);
+  final month = _twoDigits(clock.month);
+  final day = _twoDigits(clock.day);
+  final year = _twoDigits(clock.year % 100);
+  final hour = _twoDigits(clock.hour);
+  final minute = _twoDigits(clock.minute);
+  final zone = clock.abbreviation.trim();
+  final stamp = '$month/$day/$year $hour:$minute';
+  final when = zone.isEmpty ? stamp : '$stamp $zone';
+  return 'Weather forecast as of $when.';
+}
+
+bool _rowsHaveWeather(List<PlanPdfRow> rows) {
+  return rows.any((row) => row.includeRow && row.weather.trim().isNotEmpty);
+}
+
 /// Local clock of the device that builds the file: mm/dd/yy hh:nn, 24-hour.
 String _generatedLabel(DateTime time) {
   final month = _twoDigits(time.month);
@@ -391,13 +421,19 @@ Future<Uint8List> buildPlanPdf({
   bool landscape = true,
   bool showDestination = true,
   Uint8List? titleImage,
+  String timeZone = '',
+  DateTime? generatedAt,
 }) async {
   final document = pw.Document();
   final days = _daysInOrder(rows);
   final format = landscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4;
   final headerFont = PdfFont.helveticaBold(document.document);
   final bodyFont = PdfFont.helvetica(document.document);
-  final generated = _generatedLabel(DateTime.now());
+  final generatedAtTime = generatedAt ?? DateTime.now();
+  final generated = _generatedLabel(generatedAtTime.toLocal());
+  final forecastNote = _rowsHaveWeather(rows)
+      ? weatherForecastNote(generatedAtTime, timeZone)
+      : null;
   final chrome = const pw.TextStyle(fontSize: 9);
   document.addPage(
     pw.MultiPage(
@@ -413,16 +449,31 @@ Future<Uint8List> buildPlanPdf({
         );
       },
       footer: (context) {
+        final row = pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(generated, style: chrome),
+            pw.Text(
+              '${context.pageNumber} of ${context.pagesCount}',
+              style: chrome,
+            ),
+          ],
+        );
+        final note = forecastNote;
+        if (note == null || context.pageNumber > 1) {
+          return pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 8),
+            child: row,
+          );
+        }
         return pw.Padding(
           padding: const pw.EdgeInsets.only(top: 8),
-          child: pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text(generated, style: chrome),
-              pw.Text(
-                '${context.pageNumber} of ${context.pagesCount}',
-                style: chrome,
-              ),
+              row,
+              pw.SizedBox(height: 2),
+              pw.Text(note, style: const pw.TextStyle(fontSize: 8)),
             ],
           ),
         );

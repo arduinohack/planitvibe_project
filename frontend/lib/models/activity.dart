@@ -1,6 +1,7 @@
 // Added for IconData in icon getter
 // import 'package:timezone/timezone.dart' as tz; // For time zone handling (add to pubspec.yaml if needed)
 import './activity_type.dart';
+import 'activity_weather.dart';
 
 String? _optionalActivityText(dynamic value) {
   if (value == null) return null;
@@ -240,6 +241,7 @@ class Activity {
   final bool tightTravel;
   final int? travelMinutes;
   final bool poll;
+  final ActivityWeather? weather;
 
   Activity({
     this.id,
@@ -283,6 +285,7 @@ class Activity {
     this.tightTravel = false,
     this.travelMinutes,
     this.poll = false,
+    this.weather,
   });
 
   Activity withPoll(bool value) {
@@ -328,6 +331,7 @@ class Activity {
       tightTravel: tightTravel,
       travelMinutes: travelMinutes,
       poll: value,
+      weather: weather,
     );
   }
 
@@ -445,6 +449,7 @@ class Activity {
           ? (json['travelMinutes'] as num).round()
           : null,
       poll: json['poll'] == true,
+      weather: ActivityWeather.fromJson(json['weather']),
     );
   }
 

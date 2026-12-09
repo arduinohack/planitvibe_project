@@ -222,6 +222,92 @@ void main() {
       isNot(contains(RegExp(r'/Subtype\s*/Image'))),
     );
   });
+
+  test('weather sits under the activity name and the forecast note uses the plan zone', () async {
+    final withWeather = await buildPlanPdf(
+      name: 'Paris',
+      destination: 'Paris',
+      start: '08/02/26',
+      end: '08/03/26',
+      timeZone: 'America/New_York',
+      generatedAt: DateTime.utc(2026, 12, 9, 15, 45),
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1',
+          type: 'Attraction',
+          name: 'Louvre',
+          start: '14:00',
+          end: '16:00',
+          duration: '',
+          location: 'Paris',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+          weather: '72°F · Partly cloudy · Light breeze',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          type: 'Dining',
+          name: 'Dinner',
+          start: '19:00',
+          end: '21:00',
+          duration: '',
+          location: 'Paris',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+          weather: 'Night · 64°F · Clear · Gusty',
+        ),
+      ],
+    );
+    final plain = await buildPlanPdf(
+      name: 'Paris',
+      destination: 'Paris',
+      start: '08/02/26',
+      end: '08/03/26',
+      timeZone: 'America/New_York',
+      generatedAt: DateTime.utc(2026, 12, 9, 15, 45),
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1',
+          type: 'Attraction',
+          name: 'Louvre',
+          start: '14:00',
+          end: '16:00',
+          duration: '',
+          location: 'Paris',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+      ],
+    );
+    final shown = _pdfPage(withWeather).literals.join(' ');
+    expect(shown, contains('Louvre'));
+    expect(shown, contains('Partly cloudy'));
+    expect(shown, contains('Light breeze'));
+    expect(shown, contains('Night'));
+    expect(shown, contains('Clear'));
+    expect(shown, contains('Gusty'));
+    expect(shown, contains('Weather forecast as of 12/09/26 10:45 EST.'));
+    expect(
+      _pdfPage(plain).literals.join(' '),
+      isNot(contains('Weather forecast')),
+    );
+    expect(_pdfPage(plain).literals.join(' '), contains('Louvre'));
+  });
 }
 
 class _PdfPage {

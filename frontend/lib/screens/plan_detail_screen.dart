@@ -31,6 +31,7 @@ import '../utils/plus_upgrade.dart';
 import '../utils/place_suggestion_lines.dart';
 import '../utils/plan_pdf.dart';
 import '../widgets/activity_attachments.dart';
+import '../widgets/activity_weather_line.dart';
 import '../widgets/plan_title_image.dart';
 import 'activity_history_screen.dart';
 import 'login_screen.dart';
@@ -2002,6 +2003,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         landscape: options.landscape,
         showDestination: !hiddenFields.contains('destination'),
         titleImage: await _titleImageBytes(plan.id, userProvider.token),
+        timeZone: plan.timeZone,
       );
       if (progressShown && mounted) navigator.pop();
       progressShown = false;
@@ -2492,6 +2494,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                   },
                 ),
                 _editingHint(activityId),
+                if (activity.weather != null)
+                  ActivityWeatherLine(weather: activity.weather!),
                 _itineraryWarnings(activity),
                 if (activityId != null && activityId.isNotEmpty)
                   _activityReactionRow(
@@ -3314,6 +3318,7 @@ PlanPdfRow _pdfActivityRow(
     serviceProvider: activity.serviceProvider?.trim() ?? '',
     googlePlaceId: activity.googlePlaceId,
     mapImage: mapImage,
+    weather: activity.weather?.pdfLine ?? '',
   );
 }
 
