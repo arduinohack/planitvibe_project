@@ -1,5 +1,6 @@
 import '../models/user.dart'; // Add this line for User class in participants
 import '../utils/activity_time.dart';
+import '../utils/event_rooms.dart';
 import 'activity.dart';
 
 String _twoDigitDatePart(int value) => value.toString().padLeft(2, '0');
@@ -332,6 +333,7 @@ class Plan {
   final double? budget;
   final String planningState; // "initial", "reviewing", "complete"
   final String timeZone;
+  final String roomLabel;
   final List<PlanUser> participants;
   final String ownerId;
   final List<String> activityIds; // Links to activities
@@ -367,6 +369,7 @@ class Plan {
     required this.budget,
     required this.planningState,
     required this.timeZone,
+    this.roomLabel = 'Room',
     this.participants = const [],
     required this.ownerId,
     this.activityIds = const [],
@@ -403,6 +406,7 @@ class Plan {
       budget: budget,
       planningState: planningState,
       timeZone: timeZone,
+      roomLabel: roomLabel,
       participants: participants,
       ownerId: ownerId,
       activityIds: activityIds,
@@ -453,6 +457,7 @@ class Plan {
       budget: json['budget'] is num ? (json['budget'] as num).toDouble() : null,
       planningState: _stringValue(json['planningState'], fallback: 'initial'),
       timeZone: _stringValue(json['timeZone']).trim(),
+      roomLabel: displayRoomLabel(json['roomLabel']?.toString()),
       participants: _participants(json['participants']),
       activityIds: _stringList(json['eventIds'] ?? json['activityIds']),
       ownerId: _stringValue(json['ownerId']),
@@ -524,6 +529,7 @@ class Plan {
           .map((p) => p.toJson())
           .toList(), // Serialize list
       'timeZone': timeZone,
+      'roomLabel': roomLabel,
       'ownerId': ownerId,
     };
   }

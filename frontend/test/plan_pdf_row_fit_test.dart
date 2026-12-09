@@ -359,6 +359,114 @@ void main() {
     expect(shown, contains('Weather not available for past dates'));
     expect(shown, contains('Forecast not yet available'));
   });
+
+  test('an event room with the same start and end uses a compact table', () async {
+    final bytes = await buildPlanPdf(
+      name: 'Summit',
+      destination: 'Hall',
+      start: '10/20/26',
+      end: '10/20/26',
+      compactSharedTimes: true,
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1 · Hall A',
+          type: 'Activity',
+          name: 'Panel',
+          start: '14:00',
+          end: '15:00',
+          duration: '60 min',
+          location: 'Stage',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          type: 'Activity',
+          name: 'Workshop',
+          start: '14:00',
+          end: '15:00',
+          duration: '60 min',
+          location: '',
+          details: 'Hands on',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+      ],
+    );
+    final page = _pdfPage(bytes);
+    final shown = page.literals.join(' ');
+    expect(shown, contains('Day 1'));
+    expect(shown, contains('Hall A'));
+    expect(shown, contains('Same time'));
+    expect(shown, contains('14:00'));
+    expect(shown, contains('15:00'));
+    expect(shown, contains('Panel'));
+    expect(shown, contains('Workshop'));
+    expect(shown, contains('Stage'));
+    expect(shown, contains('Hands on'));
+    expect(page.literals, contains('Name'));
+    expect(page.literals, isNot(contains('Start')));
+    expect(page.literals, isNot(contains('Duration')));
+    expect(page.fontSizeOf('Name'), 9);
+    expect(page.fontSizeOf('Panel'), 7);
+  });
+
+  test('a trip keeps the row table when start and end match', () async {
+    final bytes = await buildPlanPdf(
+      name: 'Paris',
+      destination: 'Paris',
+      start: '10/20/26',
+      end: '10/21/26',
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1 · Mon 20-Oct',
+          type: 'Dining',
+          name: 'Lunch',
+          start: '12:00',
+          end: '13:00',
+          duration: '60 min',
+          location: 'Cafe',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          type: 'Dining',
+          name: 'Coffee',
+          start: '12:00',
+          end: '13:00',
+          duration: '60 min',
+          location: 'Cafe',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+      ],
+    );
+    final shown = _pdfPage(bytes).literals.join(' ');
+    expect(shown, contains('Start'));
+    expect(shown, contains('Lunch'));
+    expect(shown, contains('Coffee'));
+    expect(shown, isNot(contains('Same time')));
+  });
 }
 
 class _PdfPage {

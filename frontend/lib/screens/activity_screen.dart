@@ -296,6 +296,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
           ? null
           : _serviceProviderController.text,
       bookingReference: _bookingReferenceController.text.trim(),
+      roomName: widget.activity?.roomName,
       subActivities: _subActivities,
       urlLinks: _urlLinks,
     );

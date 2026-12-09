@@ -100,6 +100,8 @@ Map<String, dynamic> _activityWriteBody({
   String? insertAfter,
   String? insertBefore,
   List<FlightLeg>? legs,
+  bool includeRoomName = false,
+  String roomName = '',
 }) {
   final body = <String, dynamic>{
     'name': name,
@@ -153,6 +155,7 @@ Map<String, dynamic> _activityWriteBody({
   if (insertBefore != null && insertBefore.isNotEmpty) {
     body['insertBefore'] = insertBefore;
   }
+  if (includeRoomName) body['roomName'] = roomName.trim();
   return body;
 }
 
@@ -299,6 +302,7 @@ Plan _planWithSourceId(Plan plan, String sourcePlanId) {
     budget: plan.budget,
     planningState: plan.planningState,
     timeZone: plan.timeZone,
+    roomLabel: plan.roomLabel,
     participants: plan.participants,
     ownerId: plan.ownerId,
     activityIds: plan.activityIds,
@@ -332,6 +336,7 @@ Plan _planWithOwner(Plan plan, String ownerId) {
     budget: plan.budget,
     planningState: plan.planningState,
     timeZone: plan.timeZone,
+    roomLabel: plan.roomLabel,
     participants: plan.participants,
     ownerId: ownerId,
     activityIds: plan.activityIds,
@@ -380,6 +385,7 @@ Plan _planKeepingActivitySpan(
     budget: updated.budget,
     planningState: updated.planningState,
     timeZone: updated.timeZone,
+    roomLabel: updated.roomLabel,
     participants: updated.participants,
     ownerId: updated.ownerId,
     activityIds: updated.activityIds,
@@ -2340,6 +2346,8 @@ class PlanProvider extends ChangeNotifier {
     String? insertBefore,
     int? insertIndex,
     List<FlightLeg>? legs,
+    bool includeRoomName = false,
+    String roomName = '',
     required String? token,
   }) async {
     try {
@@ -2377,6 +2385,8 @@ class PlanProvider extends ChangeNotifier {
             insertAfter: insertAfter,
             insertBefore: insertBefore,
             legs: legs,
+            includeRoomName: includeRoomName,
+            roomName: roomName,
           ),
         ),
       );
@@ -2444,6 +2454,8 @@ class PlanProvider extends ChangeNotifier {
     bool? writeEndTime,
     bool? writeDuration,
     List<FlightLeg>? legs,
+    bool includeRoomName = false,
+    String roomName = '',
     required String planId,
     required String? token,
   }) async {
@@ -2482,6 +2494,8 @@ class PlanProvider extends ChangeNotifier {
             writeEndTime: writeEndTime,
             writeDuration: writeDuration,
             legs: legs,
+            includeRoomName: includeRoomName,
+            roomName: roomName,
           ),
         ),
       );
@@ -2521,6 +2535,7 @@ class PlanProvider extends ChangeNotifier {
   /// PUT /api/plans/:planId with name, destination, budget, dates, time zone,
   /// the auto-calculate flags, and the fields hidden from guests.
   /// A null budget clears the stored amount.
+  /// [roomLabel] is sent only for an event plan. Null leaves a trip unchanged.
   /// On 200 that plan is replaced, then reloaded from GET /api/plans.
   Future<PlanUpdateResult> updatePlan({
     required String planId,
@@ -2533,6 +2548,7 @@ class PlanProvider extends ChangeNotifier {
     required bool autoCalculateStartDate,
     required bool autoCalculateEndDate,
     required List<String> hiddenFields,
+    String? roomLabel,
     required String? token,
   }) async {
     try {
@@ -2555,6 +2571,7 @@ class PlanProvider extends ChangeNotifier {
           'autoCalculateStartDate': autoCalculateStartDate,
           'autoCalculateEndDate': autoCalculateEndDate,
           'hiddenFields': hiddenFields,
+          if (roomLabel != null) 'roomLabel': roomLabel.trim(),
         }),
       );
       if (response.statusCode != 200) {

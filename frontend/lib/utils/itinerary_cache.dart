@@ -22,6 +22,7 @@ class CachedItineraryActivity {
   final String details;
   final double? cost;
   final String bookingReference;
+  final String? roomName;
 
   const CachedItineraryActivity({
     required this.title,
@@ -33,6 +34,7 @@ class CachedItineraryActivity {
     required this.details,
     required this.cost,
     required this.bookingReference,
+    this.roomName,
   });
 
   factory CachedItineraryActivity.fromActivity(Activity activity) {
@@ -47,6 +49,7 @@ class CachedItineraryActivity {
       details: activity.details?.trim() ?? '',
       cost: activity.cost,
       bookingReference: activity.bookingReference?.trim() ?? '',
+      roomName: _keptRoom(activity.roomName),
     );
   }
 
@@ -62,6 +65,7 @@ class CachedItineraryActivity {
       'details': details,
       if (cost != null) 'cost': cost,
       'bookingReference': bookingReference,
+      if (roomName != null) 'roomName': roomName,
     });
   }
 
@@ -76,6 +80,7 @@ class CachedItineraryActivity {
       'details': details,
       'cost': cost,
       'bookingReference': bookingReference,
+      if (roomName != null) 'roomName': roomName,
     };
   }
 
@@ -99,6 +104,7 @@ class CachedItineraryActivity {
       details: _text(raw['details']),
       cost: raw['cost'] is num ? (raw['cost'] as num).toDouble() : null,
       bookingReference: _text(raw['bookingReference']),
+      roomName: _keptRoom(raw['roomName']),
     );
   }
 }
@@ -200,6 +206,11 @@ String? _keptIso(Object? value) {
 }
 
 String _text(Object? value) => value == null ? '' : value.toString().trim();
+
+String? _keptRoom(Object? value) {
+  final text = _text(value);
+  return text.isEmpty ? null : text;
+}
 
 String _safePlanId(String planId) {
   return planId.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');

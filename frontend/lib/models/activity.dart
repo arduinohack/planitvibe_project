@@ -221,6 +221,7 @@ class Activity {
   final String? gate;
   final String? baggageClaim;
   final String? roomNumber;
+  final String? roomName;
   final String? originTimeZone;
   final String? destinationTimeZone;
   final String timeZone;
@@ -265,6 +266,7 @@ class Activity {
     this.gate,
     this.baggageClaim,
     this.roomNumber,
+    this.roomName,
     this.originTimeZone,
     this.destinationTimeZone,
     this.timeZone = '',
@@ -311,6 +313,7 @@ class Activity {
       gate: gate,
       baggageClaim: baggageClaim,
       roomNumber: roomNumber,
+      roomName: roomName,
       originTimeZone: originTimeZone,
       destinationTimeZone: destinationTimeZone,
       timeZone: timeZone,
@@ -421,6 +424,7 @@ class Activity {
       gate: _optionalActivityText(json['gate']),
       baggageClaim: _optionalActivityText(json['baggageClaim']),
       roomNumber: _optionalActivityText(json['roomNumber']),
+      roomName: _optionalActivityText(json['roomName']),
       originTimeZone: _optionalActivityText(json['originTimeZone']),
       destinationTimeZone: _optionalActivityText(json['destinationTimeZone']),
       timeZone: json['timeZone'] == null ? '' : json['timeZone'].toString(),
@@ -481,6 +485,7 @@ class Activity {
       if (gate != null) 'gate': gate,
       if (baggageClaim != null) 'baggageClaim': baggageClaim,
       if (roomNumber != null) 'roomNumber': roomNumber,
+      'roomName': roomName,
       if (originTimeZone != null) 'originTimeZone': originTimeZone,
       if (destinationTimeZone != null) 'destinationTimeZone': destinationTimeZone,
       'timeZone': timeZone,

@@ -1,0 +1,104 @@
+/// Event plans are stored as type `plan`. Trips stay `trip`.
+bool isEventPlan(String? type) => type?.trim().toLowerCase() == 'plan';
+
+/// Noun used in headers and the room filter. Blank becomes "Room".
+String displayRoomLabel(String? label) {
+  final text = label?.trim() ?? '';
+  return text.isEmpty ? 'Room' : text;
+}
+
+/// Stored breakout name. Blank becomes unset.
+String? storedRoomName(String? name) {
+  final text = name?.trim() ?? '';
+  return text.isEmpty ? null : text;
+}
+
+/// `Day 1 · Hall A`. A name that already starts with the label is not repeated.
+/// An unset name is `Day 1 · Unassigned`.
+String eventRoomHeader({
+  required int dayNumber,
+  required String roomLabel,
+  required String? roomName,
+}) {
+  final day = 'Day $dayNumber';
+  final name = storedRoomName(roomName);
+  if (name == null) return '$day · Unassigned';
+  final label = displayRoomLabel(roomLabel);
+  final composed = name.toLowerCase().startsWith(label.toLowerCase())
+      ? name
+      : '$label $name';
+  return '$day · $composed';
+}
+
+class EventRoomGroup {
+  final String? roomName;
+  final String header;
+  final List<int> indexes;
+
+  const EventRoomGroup({
+    required this.roomName,
+    required this.header,
+    required this.indexes,
+  });
+}
+
+int _roomOrder(String left, String right) {
+  final byFold = left.toLowerCase().compareTo(right.toLowerCase());
+  if (byFold != 0) return byFold;
+  return left.compareTo(right);
+}
+
+/// Named rooms in alphabetical order, then activities with no room name.
+/// Indexes inside a room stay in the order they were given.
+List<EventRoomGroup> eventRoomGroups({
+  required int dayNumber,
+  required String roomLabel,
+  required List<int> indexes,
+  required List<String?> roomNames,
+}) {
+  final named = <String, List<int>>{};
+  final unassigned = <int>[];
+  for (final index in indexes) {
+    if (index < 0 || index >= roomNames.length) continue;
+    final name = storedRoomName(roomNames[index]);
+    if (name == null) {
+      unassigned.add(index);
+      continue;
+    }
+    named.putIfAbsent(name, () => <int>[]).add(index);
+  }
+  final keys = named.keys.toList()..sort(_roomOrder);
+  return [
+    for (final name in keys)
+      EventRoomGroup(
+        roomName: name,
+        header: eventRoomHeader(
+          dayNumber: dayNumber,
+          roomLabel: roomLabel,
+          roomName: name,
+        ),
+        indexes: named[name]!,
+      ),
+    if (unassigned.isNotEmpty)
+      EventRoomGroup(
+        roomName: null,
+        header: eventRoomHeader(
+          dayNumber: dayNumber,
+          roomLabel: roomLabel,
+          roomName: null,
+        ),
+        indexes: unassigned,
+      ),
+  ];
+}
+
+/// Distinct stored room names, alphabetical. Blank names are left out.
+List<String> eventRoomChoices(List<String?> names) {
+  final unique = <String>{};
+  for (final name in names) {
+    final stored = storedRoomName(name);
+    if (stored != null) unique.add(stored);
+  }
+  final list = unique.toList()..sort(_roomOrder);
+  return list;
+}

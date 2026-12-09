@@ -158,6 +158,90 @@ List<_PdfColumn> _columnsInPrint(List<PlanPdfRow> rows) {
   ];
 }
 
+const _compactHeaderSize = 9.0;
+const _compactBodySize = 7.0;
+
+bool _isScheduleColumn(_PdfColumn column) {
+  return column.heading == 'Start' ||
+      column.heading == 'End' ||
+      column.heading == 'Duration';
+}
+
+/// Name plus every other filled field. Start, end, and duration stay in the caption.
+List<_PdfColumn> _compactColumns(List<PlanPdfRow> rows) {
+  return [
+    for (final column in _pdfColumns)
+      if (!_isScheduleColumn(column) &&
+          (column.heading == 'Name' ||
+              rows.any((row) => _cellHasValue(column.value(row)))))
+        column,
+  ];
+}
+
+String _timePart(String value) {
+  final text = value.trim();
+  if (text.isEmpty || text == 'not set') return '';
+  return text;
+}
+
+String _timeKey(PlanPdfRow row) {
+  return '${_timePart(row.start)}\u0000${_timePart(row.end)}';
+}
+
+String _sameTimeCaption(PlanPdfRow row) {
+  final start = _timePart(row.start);
+  final end = _timePart(row.end);
+  if (start.isEmpty && end.isEmpty) return 'Same time';
+  if (end.isEmpty) return 'Same time · $start';
+  if (start.isEmpty) return 'Same time · $end';
+  return 'Same time · $start - $end';
+}
+
+class _PdfBlock {
+  final bool compact;
+  final List<PlanPdfRow> rows;
+
+  _PdfBlock(this.compact, this.rows);
+}
+
+/// A start and end shared by two or more rows becomes one compact block at
+/// the first of those rows. Other rows stay in order in the existing table.
+List<_PdfBlock> _timeBlocks(List<PlanPdfRow> rows) {
+  final included = [for (final row in rows) if (row.includeRow) row];
+  final counts = <String, int>{};
+  for (final row in included) {
+    final key = _timeKey(row);
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  final consumed = <String>{};
+  final blocks = <_PdfBlock>[];
+  final plain = <PlanPdfRow>[];
+  void flushPlain() {
+    if (plain.isEmpty) return;
+    blocks.add(_PdfBlock(false, List<PlanPdfRow>.from(plain)));
+    plain.clear();
+  }
+
+  for (final row in included) {
+    final key = _timeKey(row);
+    if ((counts[key] ?? 0) < 2) {
+      plain.add(row);
+      continue;
+    }
+    if (consumed.contains(key)) continue;
+    flushPlain();
+    consumed.add(key);
+    blocks.add(
+      _PdfBlock(true, [
+        for (final item in included)
+          if (_timeKey(item) == key) item,
+      ]),
+    );
+  }
+  flushPlain();
+  return blocks;
+}
+
 List<_PdfDay> _daysInOrder(List<PlanPdfRow> rows) {
   final days = <_PdfDay>[];
   for (final row in rows) {
@@ -181,16 +265,20 @@ double _lineWidth(PdfFont font, String text, double fontSize) {
   return font.stringMetrics(text).advanceWidth * fontSize;
 }
 
-double _headingMinWidth(PdfFont font, _PdfColumn column) {
+double _headingMinWidth(
+  PdfFont font,
+  _PdfColumn column, {
+  double headerSize = _headerFontSize,
+}) {
   final heading = column.heading.trim();
   if (heading.isEmpty) return 0;
   if (column.headingOneLine) {
-    return _lineWidth(font, heading, _headerFontSize);
+    return _lineWidth(font, heading, headerSize);
   }
   var widest = 0.0;
   for (final word in heading.split(RegExp(r'\s+'))) {
     if (word.isEmpty) continue;
-    final width = _lineWidth(font, word, _headerFontSize);
+    final width = _lineWidth(font, word, headerSize);
     if (width > widest) widest = width;
   }
   return widest;
@@ -200,12 +288,14 @@ double _columnMinWidth(
   PdfFont headerFont,
   PdfFont bodyFont,
   _PdfColumn column,
-  List<PlanPdfRow> activities,
-) {
-  var widest = _headingMinWidth(headerFont, column);
+  List<PlanPdfRow> activities, {
+  double headerSize = _headerFontSize,
+  double bodySize = _bodyFontSize,
+}) {
+  var widest = _headingMinWidth(headerFont, column, headerSize: headerSize);
   void consider(String text) {
     for (final line in text.split('\n')) {
-      final width = _lineWidth(bodyFont, line.trim(), _bodyFontSize);
+      final width = _lineWidth(bodyFont, line.trim(), bodySize);
       if (width > widest) widest = width;
     }
   }
@@ -226,11 +316,20 @@ Map<int, pw.TableColumnWidth> _balancedColumnWidths(
   PdfFont bodyFont,
   List<PlanPdfRow> activities,
   List<_PdfColumn> columns,
-  double maxWidth,
-) {
+  double maxWidth, {
+  double headerSize = _headerFontSize,
+  double bodySize = _bodyFontSize,
+}) {
   final mins = [
     for (final column in columns)
-      _columnMinWidth(headerFont, bodyFont, column, activities),
+      _columnMinWidth(
+        headerFont,
+        bodyFont,
+        column,
+        activities,
+        headerSize: headerSize,
+        bodySize: bodySize,
+      ),
   ];
   final flexIndexes = [
     for (var index = 0; index < columns.length; index++)
@@ -299,8 +398,10 @@ String _generatedLabel(DateTime time) {
 pw.Table _dayTable(
   List<PlanPdfRow> activities,
   List<_PdfColumn> columns,
-  Map<int, pw.TableColumnWidth> columnWidths,
-) {
+  Map<int, pw.TableColumnWidth> columnWidths, {
+  double headerSize = _headerFontSize,
+  double bodySize = _bodyFontSize,
+}) {
   return pw.TableHelper.fromTextArray(
     headers: [for (final column in columns) column.heading],
     data: [
@@ -310,11 +411,11 @@ pw.Table _dayTable(
     border: pw.TableBorder.all(width: 0.4),
     headerStyle: pw.TextStyle(
       fontWeight: pw.FontWeight.bold,
-      fontSize: _headerFontSize,
+      fontSize: headerSize,
     ),
     cellStyle: pw.TextStyle(
       fontWeight: pw.FontWeight.normal,
-      fontSize: _bodyFontSize,
+      fontSize: bodySize,
     ),
     cellAlignment: pw.Alignment.topLeft,
     headerAlignment: pw.Alignment.topLeft,
@@ -423,6 +524,7 @@ Future<Uint8List> buildPlanPdf({
   Uint8List? titleImage,
   String timeZone = '',
   DateTime? generatedAt,
+  bool compactSharedTimes = false,
 }) async {
   final document = pw.Document();
   final days = _daysInOrder(rows);
@@ -513,21 +615,65 @@ Future<Uint8List> buildPlanPdf({
               )
               ..add(pw.SizedBox(height: 6));
           }
-          final columns = _columnsInPrint(day.activities);
-          if (columns.isNotEmpty) {
-            blocks.add(
-              _dayTable(
-                day.activities,
-                columns,
-                _balancedColumnWidths(
-                  headerFont,
-                  bodyFont,
+          if (!compactSharedTimes) {
+            final columns = _columnsInPrint(day.activities);
+            if (columns.isNotEmpty) {
+              blocks.add(
+                _dayTable(
                   day.activities,
                   columns,
-                  format.availableWidth,
+                  _balancedColumnWidths(
+                    headerFont,
+                    bodyFont,
+                    day.activities,
+                    columns,
+                    format.availableWidth,
+                  ),
                 ),
-              ),
-            );
+              );
+            }
+          } else {
+            final timeBlocks = _timeBlocks(day.activities);
+            for (var index = 0; index < timeBlocks.length; index++) {
+              final block = timeBlocks[index];
+              if (index > 0) blocks.add(pw.SizedBox(height: 8));
+              final headerSize = block.compact ? _compactHeaderSize : _headerFontSize;
+              final bodySize = block.compact ? _compactBodySize : _bodyFontSize;
+              final columns = block.compact
+                  ? _compactColumns(block.rows)
+                  : _columnsInPrint(block.rows);
+              if (columns.isEmpty) continue;
+              if (block.compact) {
+                blocks
+                  ..add(
+                    pw.Text(
+                      _sameTimeCaption(block.rows.first),
+                      style: pw.TextStyle(
+                        fontSize: _compactHeaderSize,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  )
+                  ..add(pw.SizedBox(height: 4));
+              }
+              blocks.add(
+                _dayTable(
+                  block.rows,
+                  columns,
+                  _balancedColumnWidths(
+                    headerFont,
+                    bodyFont,
+                    block.rows,
+                    columns,
+                    format.availableWidth,
+                    headerSize: headerSize,
+                    bodySize: bodySize,
+                  ),
+                  headerSize: headerSize,
+                  bodySize: bodySize,
+                ),
+              );
+            }
           }
           blocks.addAll(_dayMaps(day.activities, format.availableWidth));
         }

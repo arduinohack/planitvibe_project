@@ -23,6 +23,7 @@ import '../utils/ai_command_history.dart';
 import '../utils/activity_chain.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/activity_time.dart';
+import '../utils/event_rooms.dart';
 import '../utils/itinerary_cache.dart';
 import '../utils/itinerary_cache_binding.dart';
 import '../utils/logger.dart';
@@ -1439,6 +1440,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   Plan? _linkedSource;
   List<PlanMember> _linkedPlanners = const [];
   int? _itineraryDay;
+  String? _roomFilter;
   bool _presenceStarted = false;
   PlanPresenceConnection? _presence;
   List<PlanViewer> _viewers = const [];
@@ -1708,6 +1710,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         planId: widget.plan.id,
         planTimeZone: _shownPlan(planProvider).timeZone,
         planDestination: _shownPlan(planProvider).destination,
+        eventPlan: isEventPlan(_shownPlan(planProvider).type),
+        roomLabel: _shownPlan(planProvider).roomLabel,
         initialStart: openingStart,
         initialEnd: openingEnd,
         aboveInstant: openingAbove,
@@ -1743,6 +1747,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       confirmation: draft.confirmation,
       durationMinutes: draft.durationMinutes,
       legs: draft.legs,
+      includeRoomName: draft.roomName != null,
+      roomName: draft.roomName ?? '',
       insertAfter: insertAfter,
       insertBefore: insertBefore,
       insertIndex: insertIndex,
@@ -1849,6 +1855,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             planId: widget.plan.id,
             planTimeZone: _shownPlan(planProvider).timeZone,
             planDestination: _shownPlan(planProvider).destination,
+            eventPlan: isEventPlan(_shownPlan(planProvider).type),
+            roomLabel: _shownPlan(planProvider).roomLabel,
             chainStart: chainStart,
             aboveInstant: aboveInstant,
             fallbackStart: defaultChainStart(
@@ -1870,17 +1878,46 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   Future<void> _reorderActivities(int oldIndex, int newIndex) async {
     if (_applyingOrder) return;
     if (oldIndex == newIndex) return;
-    final planProvider = Provider.of<PlanProvider>(context, listen: false);
-    final userProvider = Provider.of<UserProvider>(context, listen: false);
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-    final ordered = activitiesByUtcStart(planProvider.itineraryActivities);
+    final ordered = activitiesByUtcStart(
+      Provider.of<PlanProvider>(context, listen: false).itineraryActivities,
+    );
     if (oldIndex < 0 || oldIndex >= ordered.length || newIndex < 0 || newIndex >= ordered.length) {
       return;
     }
     final moved = ordered.removeAt(oldIndex);
     if (moved.linked) return;
     ordered.insert(newIndex, moved);
+    await _persistActivityOrder(ordered, moved);
+  }
+
+  /// Reorders only the activities in [slots]. Other positions stay put.
+  Future<void> _reorderWithinSlots(List<int> slots, int oldLocal, int newLocal) async {
+    if (_applyingOrder) return;
+    if (oldLocal == newLocal) return;
+    final ordered = activitiesByUtcStart(
+      Provider.of<PlanProvider>(context, listen: false).itineraryActivities,
+    );
+    if (oldLocal < 0 || oldLocal >= slots.length || newLocal < 0 || newLocal >= slots.length) {
+      return;
+    }
+    for (final slot in slots) {
+      if (slot < 0 || slot >= ordered.length) return;
+    }
+    final values = [for (final slot in slots) ordered[slot]];
+    final moved = values.removeAt(oldLocal);
+    if (moved.linked) return;
+    values.insert(newLocal, moved);
+    for (var index = 0; index < slots.length; index++) {
+      ordered[slots[index]] = values[index];
+    }
+    await _persistActivityOrder(ordered, moved);
+  }
+
+  Future<void> _persistActivityOrder(List<Activity> ordered, Activity moved) async {
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final activityId = moved.id;
     if (activityId == null || activityId.isEmpty) return;
     final activityIds = <String>[];
@@ -1977,24 +2014,36 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           }
         }
       }
-      final shownTimes = _shownActivityTimes(activities);
-      final dayHeaders = _dayHeaders(shownTimes, plan.timeZone);
       final storedRole = planProvider.viewerStoredRole(
         plan.id,
         userProvider.currentUserId,
       );
       final hiddenFields = _guestHiddenFields(plan, storedRole);
-      final rows = <PlanPdfRow>[
-        for (var index = 0; index < activities.length; index++)
-          _pdfActivityRow(
-            activities[index],
-            shownTimes[index],
-            dayHeaders[index],
-            plan.timeZone,
-            hiddenFields: hiddenFields,
-            mapImage: mapsByPlace[activities[index].googlePlaceId.trim()],
-          ),
-      ];
+      final eventPlan = isEventPlan(plan.type);
+      final List<PlanPdfRow> rows;
+      if (eventPlan) {
+        rows = _eventPdfRows(
+          activities: activitiesByUtcStart(activities),
+          planZone: plan.timeZone,
+          roomLabel: plan.roomLabel,
+          hiddenFields: hiddenFields,
+          mapsByPlace: mapsByPlace,
+        );
+      } else {
+        final shownTimes = _shownActivityTimes(activities);
+        final dayHeaders = _dayHeaders(shownTimes, plan.timeZone);
+        rows = <PlanPdfRow>[
+          for (var index = 0; index < activities.length; index++)
+            _pdfActivityRow(
+              activities[index],
+              shownTimes[index],
+              dayHeaders[index],
+              plan.timeZone,
+              hiddenFields: hiddenFields,
+              mapImage: mapsByPlace[activities[index].googlePlaceId.trim()],
+            ),
+        ];
+      }
       final bytes = await buildPlanPdf(
         name: plan.name,
         destination: plan.destination,
@@ -2005,6 +2054,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         showDestination: !hiddenFields.contains('destination'),
         titleImage: await _titleImageBytes(plan.id, userProvider.token),
         timeZone: plan.timeZone,
+        compactSharedTimes: eventPlan,
       );
       if (progressShown && mounted) navigator.pop();
       progressShown = false;
@@ -2140,6 +2190,46 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     );
   }
 
+  Widget _roomFilterMenu({
+    required String? selectedRoom,
+    required List<String> roomNames,
+    required String roomLabel,
+  }) {
+    final noun = displayRoomLabel(roomLabel);
+    String closedLabel(String? room) {
+      if (room == null) return '$noun: All';
+      return '$noun: $room';
+    }
+
+    Widget face(String text) {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(text, overflow: TextOverflow.ellipsis),
+      );
+    }
+
+    return DropdownButton<String?>(
+      value: selectedRoom,
+      isExpanded: true,
+      selectedItemBuilder: (context) => [
+        face(closedLabel(null)),
+        for (final name in roomNames) face(closedLabel(name)),
+      ],
+      items: [
+        const DropdownMenuItem<String?>(
+          value: null,
+          child: Text('All'),
+        ),
+        for (final name in roomNames)
+          DropdownMenuItem<String?>(
+            value: name,
+            child: Text(name),
+          ),
+      ],
+      onChanged: (value) => setState(() => _roomFilter = value),
+    );
+  }
+
   Widget _itineraryActivityList({
     required List<Activity> activities,
     required List<_ShownActivityTimes> shownTimes,
@@ -2257,6 +2347,168 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             blockKey: ValueKey(
               activityId == null || activityId.isEmpty
                   ? 'activity-$index'
+                  : activityId,
+            ),
+            activity: activity,
+            times: shownTimes[index],
+            dayHeader: null,
+            planZone: planZone,
+            canChange: true,
+            hiddenFields: hiddenFields,
+            dragIndex: localIndex,
+          );
+        },
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: blocks,
+    );
+  }
+
+  List<Widget> _eventItinerary({
+    required List<Activity> activities,
+    required List<_ShownActivityTimes> shownTimes,
+    required List<PlanItineraryDay> daySpan,
+    required List<List<int>> dayIndexes,
+    required int? selectedDay,
+    required String? selectedRoom,
+    required String roomLabel,
+    required String planZone,
+    required bool canChange,
+    required Set<String> hiddenFields,
+  }) {
+    if (daySpan.isEmpty) {
+      return _eventRoomSections(
+        dayNumber: 1,
+        indexes: [for (var index = 0; index < activities.length; index++) index],
+        activities: activities,
+        shownTimes: shownTimes,
+        planZone: planZone,
+        roomLabel: roomLabel,
+        selectedRoom: selectedRoom,
+        canChange: canChange,
+        hiddenFields: hiddenFields,
+      );
+    }
+    final widgets = <Widget>[];
+    for (var dayIndex = 0; dayIndex < daySpan.length; dayIndex++) {
+      final day = daySpan[dayIndex];
+      if (selectedDay != null && day.number != selectedDay) continue;
+      final indexes = dayIndexes[dayIndex];
+      if (indexes.isEmpty) {
+        if (selectedRoom != null) continue;
+        widgets.add(
+          _itineraryDaySection(
+            day: day,
+            indexes: indexes,
+            activities: activities,
+            shownTimes: shownTimes,
+            planZone: planZone,
+            canChange: canChange,
+            hiddenFields: hiddenFields,
+          ),
+        );
+        continue;
+      }
+      widgets.addAll(
+        _eventRoomSections(
+          dayNumber: day.number,
+          indexes: indexes,
+          activities: activities,
+          shownTimes: shownTimes,
+          planZone: planZone,
+          roomLabel: roomLabel,
+          selectedRoom: selectedRoom,
+          canChange: canChange,
+          hiddenFields: hiddenFields,
+        ),
+      );
+    }
+    return widgets;
+  }
+
+  List<Widget> _eventRoomSections({
+    required int dayNumber,
+    required List<int> indexes,
+    required List<Activity> activities,
+    required List<_ShownActivityTimes> shownTimes,
+    required String planZone,
+    required String roomLabel,
+    required String? selectedRoom,
+    required bool canChange,
+    required Set<String> hiddenFields,
+  }) {
+    final groups = eventRoomGroups(
+      dayNumber: dayNumber,
+      roomLabel: roomLabel,
+      indexes: indexes,
+      roomNames: [for (final activity in activities) activity.roomName],
+    );
+    return [
+      for (final group in groups)
+        if (selectedRoom == null || group.roomName == selectedRoom)
+          _eventRoomSection(
+            dayNumber: dayNumber,
+            group: group,
+            activities: activities,
+            shownTimes: shownTimes,
+            planZone: planZone,
+            canChange: canChange,
+            hiddenFields: hiddenFields,
+          ),
+    ];
+  }
+
+  Widget _eventRoomSection({
+    required int dayNumber,
+    required EventRoomGroup group,
+    required List<Activity> activities,
+    required List<_ShownActivityTimes> shownTimes,
+    required String planZone,
+    required bool canChange,
+    required Set<String> hiddenFields,
+  }) {
+    final indexes = group.indexes;
+    final blocks = <Widget>[_itineraryDayHeader(group.header)];
+    if (!canChange) {
+      for (final index in indexes) {
+        blocks.add(
+          _activityBlock(
+            blockKey: ValueKey('guest-$dayNumber-$index'),
+            activity: activities[index],
+            times: shownTimes[index],
+            dayHeader: null,
+            planZone: planZone,
+            canChange: false,
+            hiddenFields: hiddenFields,
+          ),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: blocks,
+      );
+    }
+    blocks.add(
+      ReorderableListView.builder(
+        key: ValueKey('day-$dayNumber-room-${group.roomName ?? ''}'),
+        shrinkWrap: true,
+        primary: false,
+        physics: const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles: false,
+        itemCount: indexes.length,
+        onReorderItem: (oldIndex, newIndex) {
+          _reorderWithinSlots(indexes, oldIndex, newIndex);
+        },
+        itemBuilder: (context, localIndex) {
+          final index = indexes[localIndex];
+          final activity = activities[index];
+          final activityId = activity.id;
+          return _activityBlock(
+            blockKey: ValueKey(
+              activityId == null || activityId.isEmpty
+                  ? 'activity-$dayNumber-$index'
                   : activityId,
             ),
             activity: activity,
@@ -3066,6 +3318,18 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           final selectedDay = daySpan.any((day) => day.number == _itineraryDay)
               ? _itineraryDay
               : null;
+          final eventPlan = isEventPlan(shown.type);
+          final roomLabel = displayRoomLabel(shown.roomLabel);
+          final roomChoices = eventPlan
+              ? eventRoomChoices([
+                  for (final activity in activities) activity.roomName,
+                ])
+              : const <String>[];
+          final selectedRoom =
+              roomChoices.contains(_roomFilter) ? _roomFilter : null;
+          final showDayFilter = daySpan.isNotEmpty;
+          final showRoomFilter = eventPlan && activities.isNotEmpty;
+          final showFilters = showDayFilter || showRoomFilter;
           final hiddenFields = _guestHiddenFields(shown, storedRole);
           final dateLine = planHeaderDateLine(
             activities,
@@ -3083,7 +3347,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               showAdd && daySpan.isNotEmpty;
           final barExtent = 48.0 +
               (showAiEdit || showAdd || showOptimize ? 48.0 : 0) +
-              (daySpan.isNotEmpty ? 56.0 : 0);
+              (showFilters ? 56.0 : 0);
           return CustomScrollView(
             slivers: [
               SliverPadding(
@@ -3221,8 +3485,28 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           optimizeDay: selectedDay ??
                               (daySpan.isEmpty ? null : daySpan.first.number),
                         ),
-                        if (daySpan.isNotEmpty)
-                          _dayFilter(selectedDay: selectedDay, daySpan: daySpan),
+                        if (showFilters)
+                          Row(
+                            children: [
+                              if (showDayFilter)
+                                Expanded(
+                                  child: _dayFilter(
+                                    selectedDay: selectedDay,
+                                    daySpan: daySpan,
+                                  ),
+                                ),
+                              if (showDayFilter && showRoomFilter)
+                                const SizedBox(width: 12),
+                              if (showRoomFilter)
+                                Expanded(
+                                  child: _roomFilterMenu(
+                                    selectedRoom: selectedRoom,
+                                    roomNames: roomChoices,
+                                    roomLabel: roomLabel,
+                                  ),
+                                ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -3239,6 +3523,19 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     style: TextStyle(fontSize: 20),
                     textAlign: TextAlign.center,
                   ),
+                )
+              else if (eventPlan)
+                ..._eventItinerary(
+                  activities: activities,
+                  shownTimes: shownTimes,
+                  daySpan: daySpan,
+                  dayIndexes: dayIndexes,
+                  selectedDay: selectedDay,
+                  selectedRoom: selectedRoom,
+                  roomLabel: roomLabel,
+                  planZone: shown.timeZone,
+                  canChange: canChange,
+                  hiddenFields: hiddenFields,
                 )
               else if (daySpan.isEmpty)
                 _itineraryActivityList(
@@ -3286,6 +3583,59 @@ String _pdfCostCell(Activity activity) {
 Set<String> _guestHiddenFields(Plan plan, String? storedRole) {
   if (storedRole?.trim() != 'Guest') return const {};
   return plan.hiddenFields.toSet();
+}
+
+List<PlanPdfRow> _eventPdfRows({
+  required List<Activity> activities,
+  required String planZone,
+  required String roomLabel,
+  required Set<String> hiddenFields,
+  required Map<String, Uint8List> mapsByPlace,
+}) {
+  final shownTimes = _shownActivityTimes(activities);
+  final rows = <PlanPdfRow>[];
+  void addIndexes(int dayNumber, List<int> indexes) {
+    final groups = eventRoomGroups(
+      dayNumber: dayNumber,
+      roomLabel: roomLabel,
+      indexes: indexes,
+      roomNames: [for (final activity in activities) activity.roomName],
+    );
+    for (final group in groups) {
+      for (var local = 0; local < group.indexes.length; local++) {
+        final index = group.indexes[local];
+        rows.add(
+          _pdfActivityRow(
+            activities[index],
+            shownTimes[index],
+            local == 0 ? group.header : null,
+            planZone,
+            hiddenFields: hiddenFields,
+            mapImage: mapsByPlace[activities[index].googlePlaceId.trim()],
+          ),
+        );
+      }
+    }
+  }
+
+  final daySpan = planItinerarySpan(
+    starts: [for (final time in shownTimes) time.start],
+    ends: [for (final time in shownTimes) time.end ?? time.start],
+    planTimeZone: planZone,
+  );
+  if (daySpan.isEmpty) {
+    addIndexes(1, [for (var index = 0; index < activities.length; index++) index]);
+    return rows;
+  }
+  final dayIndexes = planItineraryDayIndexes(
+    starts: [for (final time in shownTimes) time.start],
+    days: daySpan,
+    planTimeZone: planZone,
+  );
+  for (var dayIndex = 0; dayIndex < daySpan.length; dayIndex++) {
+    addIndexes(daySpan[dayIndex].number, dayIndexes[dayIndex]);
+  }
+  return rows;
 }
 
 PlanPdfRow _pdfActivityRow(
@@ -3383,6 +3733,7 @@ class _ActivityFields {
   final bool writeEnd;
   final bool writeDuration;
   final List<FlightLeg>? legs;
+  final String? roomName;
 
   const _ActivityFields({
     required this.name,
@@ -3410,6 +3761,7 @@ class _ActivityFields {
     this.writeEnd = false,
     this.writeDuration = false,
     this.legs,
+    this.roomName,
   });
 }
 
@@ -4321,6 +4673,8 @@ class _ActivityFormDialog extends StatefulWidget {
   final DateTime? aboveInstant;
   final DateTime? fallbackStart;
   final String? priorEndZone;
+  final bool eventPlan;
+  final String roomLabel;
 
   const _ActivityFormDialog({
     required this.title,
@@ -4329,6 +4683,8 @@ class _ActivityFormDialog extends StatefulWidget {
     this.planId,
     this.planTimeZone = '',
     this.planDestination = '',
+    this.eventPlan = false,
+    this.roomLabel = 'Room',
     this.initialStart,
     this.initialEnd,
     this.chainStart,
@@ -4366,6 +4722,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final TextEditingController _gateController;
   late final TextEditingController _baggageController;
   late final TextEditingController _roomController;
+  late final TextEditingController _breakoutRoomController;
   late String _type;
   late String _startZone;
   late String _endZone;
@@ -4462,6 +4819,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _gateController = TextEditingController(text: activity?.gate ?? '');
     _baggageController = TextEditingController(text: activity?.baggageClaim ?? '');
     _roomController = TextEditingController(text: activity?.roomNumber ?? '');
+    _breakoutRoomController = TextEditingController(
+      text: activity?.roomName ?? '',
+    );
     _type = _storedActivityType(activity);
     if (activity == null) {
       final zones = resolveActivityZones(
@@ -4571,6 +4931,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _formToken(_gateController.text),
       _formToken(_baggageController.text),
       _formToken(_roomController.text),
+      _formToken(_breakoutRoomController.text),
       _formToken(_type),
       _formToken(_startZone),
       _formToken(_endZone),
@@ -4774,6 +5135,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _gateController.dispose();
     _baggageController.dispose();
     _roomController.dispose();
+    _breakoutRoomController.dispose();
     for (final leg in _extraLegs) {
       leg.dispose();
     }
@@ -5304,6 +5666,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       writeEnd: writeEnd,
       writeDuration: writeDuration,
       legs: _usesFlightFields ? _collectedLegs() : null,
+      roomName: widget.eventPlan ? _breakoutRoomController.text.trim() : null,
     );
   }
 
@@ -5530,6 +5893,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       writeEndTime: fields.writeEnd,
       writeDuration: fields.writeDuration,
       legs: fields.legs,
+      includeRoomName: fields.roomName != null,
+      roomName: fields.roomName ?? '',
       planId: widget.planId ?? widget.activity?.planId ?? '',
       token: userProvider.token,
     );
@@ -6582,6 +6947,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       children: [
         _inputWidget(_ActivityInput.name),
         _inputWidget(_ActivityInput.type),
+        if (widget.eventPlan)
+          _textField(
+            _breakoutRoomController,
+            'Room name',
+            tooltip: 'Optional ${displayRoomLabel(widget.roomLabel)}',
+            hint: 'Optional',
+          ),
         for (final input in above)
           if (_inputApplies(input)) _inputWidget(input),
         const Padding(
@@ -6771,6 +7143,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _destinationController;
   late final TextEditingController _budgetController;
+  late final TextEditingController _roomLabelController;
   late final Listenable _planText;
   late final String _openedName;
   late final String _openedDestination;
@@ -6779,6 +7152,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   late final bool _openedAutoStart;
   late final bool _openedAutoEnd;
   late final Set<String> _openedHidden;
+  late final String _openedRoomLabel;
   late bool _autoStart;
   late bool _autoEnd;
   late final Set<String> _hiddenFields;
@@ -6796,10 +7170,14 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _nameController = TextEditingController(text: plan.name);
     _destinationController = TextEditingController(text: plan.destination);
     _budgetController = TextEditingController(text: _costBoxText(plan.budget));
+    _roomLabelController = TextEditingController(
+      text: displayRoomLabel(plan.roomLabel),
+    );
     _planText = Listenable.merge([
       _nameController,
       _destinationController,
       _budgetController,
+      _roomLabelController,
     ]);
     _start = plan.startDate;
     _end = plan.endDate;
@@ -6820,6 +7198,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _openedAutoStart = _autoStart;
     _openedAutoEnd = _autoEnd;
     _openedHidden = Set<String>.from(_hiddenFields);
+    _openedRoomLabel = _roomLabelController.text.trim();
   }
 
   @override
@@ -6827,6 +7206,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _nameController.dispose();
     _destinationController.dispose();
     _budgetController.dispose();
+    _roomLabelController.dispose();
     super.dispose();
   }
 
@@ -6853,7 +7233,9 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         !_sameInstant(_end, _openedEnd) ||
         _autoStart != _openedAutoStart ||
         _autoEnd != _openedAutoEnd ||
-        !_sameHidden(_hiddenFields, _openedHidden);
+        !_sameHidden(_hiddenFields, _openedHidden) ||
+        (isEventPlan(widget.plan.type) &&
+            _roomLabelController.text.trim() != _openedRoomLabel);
   }
 
   DateTime get _planZoneAnchor => _start ?? _end ?? DateTime.now().toUtc();
@@ -6950,6 +7332,9 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         for (final name in guestHiddenFieldNames)
           if (_hiddenFields.contains(name)) name,
       ],
+      roomLabel: isEventPlan(widget.plan.type)
+          ? _roomLabelController.text.trim()
+          : null,
       token: userProvider.token,
     );
     if (!mounted) return;
@@ -7083,6 +7468,16 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             controller: _nameController,
             decoration: const InputDecoration(labelText: 'Name'),
           ),
+          if (isEventPlan(widget.plan.type)) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _roomLabelController,
+              decoration: const InputDecoration(
+                labelText: 'Room label',
+                hintText: 'Room, Hall, Bridge…',
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: _destinationController,
