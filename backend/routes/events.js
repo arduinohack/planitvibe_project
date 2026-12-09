@@ -84,6 +84,20 @@ function textId(body, key) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function readRoomName(body) {
+  if (!body || !Object.prototype.hasOwnProperty.call(body, 'roomName')) return { present: false };
+  const value = body.roomName;
+  if (value == null) return { present: true, value: null };
+  if (typeof value !== 'string') return { present: true, invalid: true };
+  const trimmed = value.trim();
+  return { present: true, value: trimmed || null };
+}
+
+async function planIsEvent(planId) {
+  const plan = await Plan.findById(planId).select('type').lean();
+  return !!(plan && plan.type === 'plan');
+}
+
 function startMissing(body) {
   if (!body || !Object.prototype.hasOwnProperty.call(body, 'startTime')) return true;
   const value = body.startTime;
@@ -163,6 +177,11 @@ async function createActivity(callerId, body) {
     const blocked = await editGate(callerId, planId);
     if (blocked) return blocked;
 
+    const roomName = readRoomName(body);
+    if (roomName.invalid) {
+      return { status: 400, body: { message: 'Room name must be text' } };
+    }
+
     const insertAfterId = textId(body, 'insertAfter');
     const insertBeforeId = textId(body, 'insertBefore');
     if (insertAfterId && insertBeforeId) {
@@ -217,6 +236,9 @@ async function createActivity(callerId, body) {
     payload.startTimeZone = zones.startTimeZone;
     payload.endTimeZone = zones.endTimeZone;
     payload.timeZone = zones.timeZone;
+    const eventPlan = await planIsEvent(planId);
+    if (eventPlan && roomName.present) payload.roomName = roomName.value;
+    else delete payload.roomName;
     const newEvent = new Event(payload);
     const savedEvent = await newEvent.save();
     await recordActivityRevision(savedEvent, 'create', callerId);
@@ -598,8 +620,15 @@ async function updateActivity(callerId, activityId, body) {
     if (blocked) return blocked;
 
     const source = body || {};
+    const roomName = readRoomName(source);
+    if (roomName.invalid) {
+      return { status: 400, body: { message: 'Room name must be text' } };
+    }
     const nextType = Object.prototype.hasOwnProperty.call(source, 'type') ? source.type : event.type;
     const fields = applyTypeChange(event.toObject(), nextType, source);
+    const eventPlan = await planIsEvent(event.planId);
+    if (!eventPlan) fields.roomName = null;
+    else if (roomName.present) fields.roomName = roomName.value;
     const legged = applyFlightLegs(source, nextType);
     if (legged.error) {
       return { status: 400, body: { message: legged.error } };

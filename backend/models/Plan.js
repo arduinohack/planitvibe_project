@@ -16,6 +16,8 @@ const planSchema = new mongoose.Schema({
   hiddenFields: { type: [String], default: [] },
   planningState: { type: String, enum: ['initial', 'reviewing', 'complete'], default: 'initial' },
   timeZone: { type: String, required: false },
+  // Event plans only. Trip updates leave this alone.
+  roomLabel: { type: String, default: 'Room' },
   ownerId: { type: String, ref: 'User', required: true },
   status: { type: String, enum: ['active', 'archived'], default: 'active' },
   archiveDescription: { type: String, default: '' },

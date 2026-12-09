@@ -937,6 +937,16 @@ router.get('/:planId/itinerary', authMiddleware, async (req, res) => {
       unit: viewer && viewer.temperatureUnit,
     });
     const showAds = await itineraryShowAds(plan, callerId);
+    const eventPlan = plan.type === 'plan';
+    const roomLabel = eventPlan ? eventRoomLabel(plan) : '';
+    for (const event of events) {
+      if (!eventPlan) {
+        delete event.roomName;
+        continue;
+      }
+      const text = typeof event.roomName === 'string' ? event.roomName.trim() : '';
+      event.roomName = text || null;
+    }
 
     // Group by dayNumber
     const grouped = events.reduce((acc, event) => {
@@ -951,6 +961,7 @@ router.get('/:planId/itinerary', authMiddleware, async (req, res) => {
       events,  // Flat list with dayNumber
       grouped,  // {1: [events], 2: [events], ...}
       showAds,
+      ...(eventPlan ? { roomLabel } : {}),
     });
   } catch (err) {
     console.error('Itinerary error:', err);
@@ -1359,6 +1370,11 @@ function sharedInvite(row, user) {
   };
 }
 
+function eventRoomLabel(plan) {
+  const text = plan && typeof plan.roomLabel === 'string' ? plan.roomLabel.trim() : '';
+  return text || 'Room';
+}
+
 function textField(body, key) {
   if (!Object.prototype.hasOwnProperty.call(body, key)) return { present: false };
   const value = body[key];
@@ -1742,6 +1758,14 @@ router.put('/:planId', authMiddleware, async (req, res) => {
     if (autoEnd.present) plan.autoCalculateEndDate = autoEnd.value;
     if (hiddenFields.present) plan.hiddenFields = hiddenFields.value;
 
+    const roomLabel = textField(body, 'roomLabel');
+    if (roomLabel.invalid) {
+      return res.status(400).json({ message: 'Room label must be text' });
+    }
+    if (roomLabel.present && plan.type === 'plan') {
+      plan.roomLabel = roomLabel.value || 'Room';
+    }
+
     await plan.save();
     return res.json({ plan });
   } catch (err) {
@@ -1815,6 +1839,9 @@ router.post('/:planId/copy', authMiddleware, async (req, res) => {
       location: source.location,
       budget: source.budget,
       hiddenFields: Array.isArray(source.hiddenFields) ? source.hiddenFields : [],
+      roomLabel: source.type === 'plan'
+        ? (String(source.roomLabel || '').trim() || 'Room')
+        : undefined,
       planningState: source.planningState,
       timeZone: source.timeZone,
       ownerId: callerId,

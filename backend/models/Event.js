@@ -60,6 +60,8 @@ const eventSchema = new mongoose.Schema({
   gate: { type: String },  // For departure
   baggageClaim: { type: String },  // For arrival
   roomNumber: { type: String },  // For hotel check-in
+  // Breakout room on an event plan. Trip plans leave this unset.
+  roomName: { type: String },
   origin: { type: String },
   originCountry: { type: String },
   destination: { type: String },

@@ -14,6 +14,7 @@ const SHARED_FIELDS = [
   'planId',
   'ownerId',
   'eventNum',
+  'roomName',
   'extras',
   'timeZone',
   'startTimeZone',
