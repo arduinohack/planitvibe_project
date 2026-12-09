@@ -32,6 +32,7 @@ import '../utils/place_suggestion_lines.dart';
 import '../utils/plan_pdf.dart';
 import '../widgets/activity_attachments.dart';
 import '../widgets/activity_weather_line.dart';
+import '../widgets/itinerary_ad_banner.dart';
 import '../widgets/plan_title_image.dart';
 import 'activity_history_screen.dart';
 import 'login_screen.dart';
@@ -3192,6 +3193,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                   ),
                 ),
               ),
+              ItineraryAdBanner(showAds: planProvider.showAds),
                     ],
                   ),
                 ),

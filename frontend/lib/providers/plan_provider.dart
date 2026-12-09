@@ -17,6 +17,7 @@ import '../models/activity_warning.dart';
 import '../models/activity_reaction.dart';
 import '../models/activity_attachment.dart';
 import '../models/activity_type.dart';
+import '../models/itinerary_ads.dart';
 import '../models/user.dart'; // Your User model
 import '../utils/activity_attachment.dart';
 import '../utils/logger.dart';
@@ -717,7 +718,7 @@ class PlanProvider extends ChangeNotifier {
     return null;
   }
 
-  List<Activity>? _readItinerary(String body) {
+  _ParsedItinerary? _readItinerary(String body) {
     final dynamic data = json.decode(body);
     if (data is! Map || data['events'] is! List) return null;
     final parsed = <Activity>[];
@@ -725,15 +726,17 @@ class PlanProvider extends ChangeNotifier {
       if (item is! Map) continue;
       parsed.add(Activity.fromJson(_itineraryActivityJson(item)));
     }
-    return parsed.any((activity) => activity.linked)
+    final ordered = parsed.any((activity) => activity.linked)
         ? _sortedByStartTime(parsed)
         : parsed;
+    return _ParsedItinerary(ordered, showAdsFromJson(data));
   }
 
-  void _storeItinerary(List<Activity> ordered) {
+  void _storeItinerary(List<Activity> ordered, {bool showAds = false}) {
     _itinerary = ordered;
     _activities = List<Activity>.from(ordered);
     _itineraryError = null;
+    _showAds = showAds;
   }
 
   /// Shows a previously saved itinerary. Does not call the network.
@@ -757,8 +760,12 @@ class PlanProvider extends ChangeNotifier {
       );
       if (response.statusCode != 200) return response.statusCode;
       final ordered = _readItinerary(response.body);
-      if (ordered == null) return response.statusCode;
-      _storeItinerary(ordered);
+      if (ordered == null) {
+        _showAds = false;
+        notifyListeners();
+        return response.statusCode;
+      }
+      _storeItinerary(ordered.activities, showAds: ordered.showAds);
       await _loadActivityWarnings(planId, token);
       await _loadActivityReactions(token);
       notifyListeners();
@@ -774,6 +781,7 @@ class PlanProvider extends ChangeNotifier {
     _currentPlanId = planId;
     _isLoading = true;
     _itinerary = [];
+    _showAds = false;
     _itineraryError = null;
     _activityWarnings = [];
     _activityReactions = {};
@@ -812,10 +820,11 @@ class PlanProvider extends ChangeNotifier {
 
       final ordered = _readItinerary(response.body);
       if (ordered == null) {
+        _showAds = false;
         _itineraryError = 'Could not load activities';
         return response.statusCode;
       }
-      _storeItinerary(ordered);
+      _storeItinerary(ordered.activities, showAds: ordered.showAds);
       await _loadActivityWarnings(planId, token);
       await _loadActivityReactions(token);
       logger.i('Fetched ${_itinerary.length} activities for plan $planId');
@@ -823,6 +832,7 @@ class PlanProvider extends ChangeNotifier {
     } catch (e) {
       logger.e('Error fetching itinerary: $e');
       _itinerary = [];
+      _showAds = false;
       _activityWarnings = [];
       _activityReactions = {};
       _itineraryError = 'Could not load activities';
@@ -838,6 +848,7 @@ class PlanProvider extends ChangeNotifier {
   String? _upgradePack;
   String? _upgradeTierName;
   List<Activity> _itinerary = [];
+  bool _showAds = false;
   List<ActivityWarning> _activityWarnings = [];
   Map<String, ActivityReactions> _activityReactions = {};
   String? _itineraryError;
@@ -859,6 +870,9 @@ class PlanProvider extends ChangeNotifier {
     } catch (_) {}
   }
   List<Activity> get itineraryActivities => _itinerary;
+
+  /// From the itinerary response. Guests already received the owner's flag.
+  bool get showAds => _showAds;
 
   /// Warnings whose row is this activity. Empty when the id is blank.
   List<ActivityWarning> warningsFor(String? activityId) {
@@ -1191,6 +1205,7 @@ class PlanProvider extends ChangeNotifier {
     _viewerRoles.clear();
     _plansError = null;
     _itinerary = [];
+    _showAds = false;
     _activityWarnings = [];
     _itineraryError = null;
     _planMembers = [];
@@ -3599,4 +3614,11 @@ class PlanProvider extends ChangeNotifier {
         return Icons.event;
     }
   }
+}
+
+class _ParsedItinerary {
+  final List<Activity> activities;
+  final bool showAds;
+
+  const _ParsedItinerary(this.activities, this.showAds);
 }
