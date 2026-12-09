@@ -18,27 +18,41 @@ const {
   activityIsNight,
   conditionFromCode,
   feelsLike,
+  isBeforeToday,
+  isBeyondForecastWindow,
   storedPoint,
   windFromSpeed,
 } = require('../utils/activityWeather');
 
 jest.setTimeout(30000);
 
-const FORECAST = {
-  timezone: 'UTC',
-  hourly: {
-    time: ['2026-08-02T04:00', '2026-08-02T14:00', '2026-08-02T19:00'],
-    apparent_temperature: [10, 22.2, 18],
-    weather_code: [3, 2, 0],
-    wind_speed_10m: [2, 12, 10],
-    wind_gusts_10m: [3, 18, 50],
-  },
-  daily: {
-    time: ['2026-08-02'],
-    sunrise: ['2026-08-02T06:00'],
-    sunset: ['2026-08-02T20:00'],
-  },
-};
+function forecastFor(url) {
+  const text = String(url);
+  const day = (/start_date=(\d{4}-\d{2}-\d{2})/.exec(text) || [])[1] || '2026-08-02';
+  const zone = decodeURIComponent((/timezone=([^&]+)/.exec(text) || [])[1] || 'UTC');
+  return {
+    timezone: zone,
+    hourly: {
+      time: [`${day}T04:00`, `${day}T14:00`, `${day}T19:00`],
+      apparent_temperature: [10, 22.2, 18],
+      weather_code: [3, 2, 0],
+      wind_speed_10m: [2, 12, 10],
+      wind_gusts_10m: [3, 18, 50],
+    },
+    daily: {
+      time: [day],
+      sunrise: [`${day}T06:00`],
+      sunset: [`${day}T20:00`],
+    },
+  };
+}
+
+function utcHourToday(hour, minute = 0) {
+  const day = new Date().toISOString().slice(0, 10);
+  const hh = String(hour).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  return `${day}T${hh}:${mm}:00.000Z`;
+}
 
 let mongo;
 let getSpy;
@@ -70,7 +84,7 @@ async function registerAndLogin(email) {
   };
 }
 
-async function createPlan(token) {
+async function createPlan(token, timeZone = 'UTC') {
   const res = await request(app)
     .post('/api/plans')
     .set('Authorization', `Bearer ${token}`)
@@ -78,7 +92,7 @@ async function createPlan(token) {
       type: 'trip',
       name: 'Paris',
       destination: 'Paris',
-      timeZone: 'UTC',
+      timeZone,
     });
   expect(res.status).toBe(201);
   return res.body.plan._id;
@@ -103,7 +117,7 @@ beforeAll(async () => {
 beforeEach(() => {
   getSpy = jest.spyOn(axios, 'get').mockImplementation(async (url) => {
     const text = String(url);
-    if (text.includes('open-meteo')) return { status: 200, data: FORECAST };
+    if (text.includes('open-meteo')) return { status: 200, data: forecastFor(text) };
     if (text.includes('geocode')) {
       return {
         status: 200,
@@ -164,6 +178,23 @@ describe('activity weather mapping', () => {
     expect(activityIsNight(at('04'), at('05'), sunrise, sunset)).toBe(true);
     expect(activityIsNight(at('21'), at('22'), sunrise, sunset)).toBe(true);
   });
+
+  test('treats a start more than 14 days ahead as outside the forecast window', () => {
+    const now = new Date('2026-08-01T12:00:00.000Z');
+    const days = (count) => new Date(now.getTime() + count * 24 * 60 * 60 * 1000);
+    expect(isBeyondForecastWindow(days(14), now)).toBe(false);
+    expect(isBeyondForecastWindow(days(14.01), now)).toBe(true);
+    expect(isBeyondForecastWindow(days(-2), now)).toBe(false);
+  });
+
+  test('treats a start before midnight in the plan zone as past', () => {
+    const now = new Date('2026-12-09T15:00:00.000Z');
+    expect(isBeforeToday('2026-12-09T04:00:00.000Z', now, 'America/New_York')).toBe(true);
+    expect(isBeforeToday('2026-12-09T05:00:00.000Z', now, 'America/New_York')).toBe(false);
+    expect(isBeforeToday('2026-12-09T04:00:00.000Z', now, 'UTC')).toBe(false);
+    expect(isBeforeToday('2026-12-08T23:00:00.000Z', now, 'UTC')).toBe(true);
+    expect(isBeforeToday('not-a-date', now, '')).toBe(false);
+  });
 });
 
 describe('itinerary weather', () => {
@@ -173,35 +204,35 @@ describe('itinerary weather', () => {
     const planId = await createPlan(user.token);
     await createActivity(user.token, planId, {
       name: 'Louvre',
-      startTime: '2026-08-02T14:00:00.000Z',
-      endTime: '2026-08-02T16:00:00.000Z',
+      startTime: utcHourToday(14),
+      endTime: utcHourToday(16),
       latitude: 48.8606,
       longitude: 2.3376,
     });
     await createActivity(user.token, planId, {
       name: 'Dinner',
-      startTime: '2026-08-02T19:00:00.000Z',
-      endTime: '2026-08-02T21:00:00.000Z',
+      startTime: utcHourToday(19),
+      endTime: utcHourToday(21),
       latitude: 48.8606,
       longitude: 2.3376,
     });
     await createActivity(user.token, planId, {
       name: 'Dawn walk',
-      startTime: '2026-08-02T04:00:00.000Z',
-      endTime: '2026-08-02T05:00:00.000Z',
+      startTime: utcHourToday(4),
+      endTime: utcHourToday(5),
       latitude: 48.8606,
       longitude: 2.3376,
     });
     await createActivity(user.token, planId, {
       name: 'Museum',
-      startTime: '2026-08-02T14:30:00.000Z',
-      endTime: '2026-08-02T15:00:00.000Z',
+      startTime: utcHourToday(14, 30),
+      endTime: utcHourToday(15),
       googlePlaceId: 'ChIJtest',
     });
     await createActivity(user.token, planId, {
       name: 'Note',
-      startTime: '2026-08-02T14:00:00.000Z',
-      endTime: '2026-08-02T15:00:00.000Z',
+      startTime: utcHourToday(14),
+      endTime: utcHourToday(15),
     });
 
     const first = await request(app)
@@ -258,8 +289,8 @@ describe('itinerary weather', () => {
     const planId = await createPlan(user.token);
     await createActivity(user.token, planId, {
       name: 'Louvre',
-      startTime: '2026-08-02T14:00:00.000Z',
-      endTime: '2026-08-02T16:00:00.000Z',
+      startTime: utcHourToday(14),
+      endTime: utcHourToday(16),
       latitude: 48.86,
       longitude: 2.34,
     });
@@ -285,14 +316,101 @@ describe('itinerary weather', () => {
     });
   });
 
+  test('a located activity more than 14 days out does not call Open-Meteo', async () => {
+    const user = await registerAndLogin('ada-far@example.com');
+    const planId = await createPlan(user.token);
+    const far = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    await createActivity(user.token, planId, {
+      name: 'Later',
+      startTime: far,
+      endTime: far,
+      latitude: 48.86,
+      longitude: 2.34,
+    });
+    await createActivity(user.token, planId, {
+      name: 'Far place',
+      startTime: far,
+      endTime: far,
+      googlePlaceId: 'ChIJfar',
+    });
+    await createActivity(user.token, planId, {
+      name: 'Note',
+      startTime: far,
+      endTime: far,
+    });
+
+    const itinerary = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(itinerary.status).toBe(200);
+    const byName = Object.fromEntries(itinerary.body.events.map((event) => [event.name, event]));
+    expect(byName.Later.weather).toEqual({ available: false, reason: 'tooFar' });
+    expect(byName['Far place'].weather).toEqual({ available: false, reason: 'tooFar' });
+    expect(byName.Note.weather).toBeUndefined();
+    expect(meteoCalls()).toHaveLength(0);
+    expect(geocodeCalls()).toHaveLength(0);
+  });
+
+  test('a located activity before today does not call Open-Meteo', async () => {
+    const user = await registerAndLogin('ada-past@example.com');
+    const planId = await createPlan(user.token, 'America/New_York');
+    const now = DateTime.now().setZone('America/New_York');
+    const yesterday = now.minus({ days: 1 }).set({
+      hour: 14, minute: 0, second: 0, millisecond: 0,
+    });
+    const today = now.set({ hour: 14, minute: 0, second: 0, millisecond: 0 });
+    await createActivity(user.token, planId, {
+      name: 'Yesterday',
+      startTime: yesterday.toUTC().toISO(),
+      endTime: yesterday.plus({ hours: 2 }).toUTC().toISO(),
+      latitude: 40.75,
+      longitude: -73.99,
+    });
+    await createActivity(user.token, planId, {
+      name: 'Yesterday place',
+      startTime: yesterday.toUTC().toISO(),
+      endTime: yesterday.plus({ hours: 1 }).toUTC().toISO(),
+      googlePlaceId: 'ChIJpast',
+    });
+    await createActivity(user.token, planId, {
+      name: 'Old note',
+      startTime: yesterday.toUTC().toISO(),
+      endTime: yesterday.plus({ hours: 1 }).toUTC().toISO(),
+    });
+    await createActivity(user.token, planId, {
+      name: 'Today',
+      startTime: today.toUTC().toISO(),
+      endTime: today.plus({ hours: 2 }).toUTC().toISO(),
+      latitude: 40.75,
+      longitude: -73.99,
+    });
+
+    const itinerary = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(itinerary.status).toBe(200);
+    const byName = Object.fromEntries(itinerary.body.events.map((event) => [event.name, event]));
+    expect(byName.Yesterday.weather).toEqual({ available: false, reason: 'past' });
+    expect(byName['Yesterday place'].weather).toEqual({ available: false, reason: 'past' });
+    expect(byName['Old note'].weather).toBeUndefined();
+    expect(byName.Today.weather).toMatchObject({
+      feelsLike: 72,
+      unit: 'f',
+      condition: 'partlyCloudy',
+      isNight: false,
+    });
+    expect(meteoCalls()).toHaveLength(1);
+    expect(geocodeCalls()).toHaveLength(0);
+  });
+
   test('leaves weather off when the forecast fails', async () => {
     getSpy.mockImplementation(async () => ({ status: 500, data: {} }));
     const user = await registerAndLogin('ada-miss@example.com');
     const planId = await createPlan(user.token);
     await createActivity(user.token, planId, {
       name: 'Louvre',
-      startTime: '2026-08-02T14:00:00.000Z',
-      endTime: '2026-08-02T16:00:00.000Z',
+      startTime: utcHourToday(14),
+      endTime: utcHourToday(16),
       latitude: 48.86,
       longitude: 2.34,
     });

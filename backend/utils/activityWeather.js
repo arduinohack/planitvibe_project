@@ -4,6 +4,8 @@ const WeatherCache = require('../models/WeatherCache');
 const { googleMapsKey, geocodeUrl } = require('./placeMap');
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+// Open-Meteo’s forecast window. A later start is not requested.
+const FORECAST_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 // Inside the 3–6 hour window. Mongo also drops the row at expiresAt.
 const CACHE_MS = 4 * 60 * 60 * 1000;
 // Beaufort 2 starts near 6 km/h. Fresh breeze starts near 29 km/h.
@@ -66,6 +68,31 @@ function activityIsNight(start, end, sunrise, sunset) {
   if (endsAfterSunset || entirelyAfterSunset || entirelyBeforeSunrise) return true;
   if (sunrise && sunrise.isValid) return !(start < sunset && finish > sunrise);
   return false;
+}
+
+function hasUsableLocation(event) {
+  return Boolean(storedPoint(event) || placeIdOf(event));
+}
+
+// True when the start is before midnight at the beginning of today in [zone].
+function isBeforeToday(start, now, zone) {
+  const when = start instanceof Date ? start : new Date(start);
+  const clock = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(when.getTime()) || !Number.isFinite(clock.getTime())) return false;
+  const name = String(zone || '').trim();
+  const zoneName = name && IANAZone.isValidZone(name) ? name : 'UTC';
+  const startOfToday = DateTime.fromJSDate(clock, { zone: zoneName }).startOf('day');
+  if (!startOfToday.isValid) return false;
+  return when.getTime() < startOfToday.toUTC().toMillis();
+}
+
+// True when the start is more than 14 days after now. The same instant is still in range.
+function isBeyondForecastWindow(start, now) {
+  const when = start instanceof Date ? start : new Date(start);
+  const ms = when.getTime();
+  const clock = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(ms) || !Number.isFinite(clock.getTime())) return false;
+  return ms > clock.getTime() + FORECAST_WINDOW_MS;
 }
 
 function placeIdOf(event) {
@@ -289,7 +316,7 @@ async function loadForecast(key, point, slot, get, now) {
   return parsed;
 }
 
-// Adds event.weather when a location and a forecast both exist. Never throws.
+// Adds event.weather when a location can be used. Past and far starts skip the network. Never throws.
 async function attachActivityWeather(events, { unit, now, get } = {}) {
   if (!Array.isArray(events) || events.length === 0) return events;
   const fetchJson = get || defaultGet;
@@ -297,6 +324,15 @@ async function attachActivityWeather(events, { unit, now, get } = {}) {
   try {
     const groups = new Map();
     for (const event of events) {
+      if (!hasUsableLocation(event)) continue;
+      if (isBeforeToday(event.startTime, clock, eventZone(event))) {
+        event.weather = { available: false, reason: 'past' };
+        continue;
+      }
+      if (isBeyondForecastWindow(event.startTime, clock)) {
+        event.weather = { available: false, reason: 'tooFar' };
+        continue;
+      }
       const slot = hourSlot(event);
       if (!slot) continue;
       const point = await resolvePoint(event, fetchJson, clock);
@@ -327,6 +363,10 @@ module.exports = {
   windFromSpeed,
   activityIsNight,
   storedPoint,
+  hasUsableLocation,
+  isBeforeToday,
+  isBeyondForecastWindow,
+  FORECAST_WINDOW_MS,
   cacheKey,
   hourSlot,
   forecastUrl,
