@@ -8,8 +8,11 @@ const loginButton = document.getElementById('login-button');
 const logoutButton = document.getElementById('logout-button');
 const sessionForm = document.getElementById('session-form');
 const importForm = document.getElementById('import-form');
-const planSelect = document.getElementById('plan-select');
+const planTypeSelect = document.getElementById('plan-type');
+const destinationInput = document.getElementById('plan-destination');
+const timeZoneInput = document.getElementById('plan-timezone');
 const planNameInput = document.getElementById('plan-name');
+const APP_URL = 'https://planitvibe.com/#/login';
 const fileInput = document.getElementById('csv-file');
 const columnMap = document.getElementById('column-map');
 const nameSelect = document.getElementById('col-name');
@@ -35,6 +38,7 @@ const exportCancel = document.getElementById('export-cancel');
 const exportMessage = document.getElementById('export-message');
 
 let chosenFields = [];
+let exportablePlans = [];
 
 function apiBase() {
   const configured = window.PLANITVIBE_API_BASE;
@@ -45,6 +49,19 @@ function apiBase() {
 function setMessage(text, isError) {
   message.textContent = text || '';
   message.className = isError ? 'message error' : 'message';
+}
+
+function setImportSuccess(name, inserted, skipped) {
+  message.className = 'message';
+  message.replaceChildren();
+  const text = document.createElement('span');
+  text.textContent = `Imported ${name}. Inserted ${inserted}, skipped ${skipped}. `;
+  const link = document.createElement('a');
+  link.href = APP_URL;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.textContent = 'Open PlanItVibe';
+  message.append(text, link);
 }
 
 function authHeaders() {
@@ -80,10 +97,15 @@ function showSession(loggedIn) {
   emailInput.parentElement.hidden = loggedIn;
   passwordInput.parentElement.hidden = loggedIn;
   logoutButton.hidden = !loggedIn;
+  importForm.hidden = !loggedIn;
   if (!loggedIn) {
-    importForm.hidden = true;
-    planSelect.replaceChildren();
+    planTypeSelect.value = 'trip';
+    destinationInput.value = '';
+    timeZoneInput.value = '';
+    planNameInput.value = '';
     planList.replaceChildren();
+    exportPlan.replaceChildren();
+    exportablePlans = [];
     clearColumnChoices();
     closeExportWindows();
   }
@@ -204,16 +226,7 @@ async function storedRole(plan, userId) {
 
 function renderPlans(rows) {
   planList.replaceChildren();
-  planSelect.replaceChildren();
-  const importable = rows.filter((row) => canImport(row.role));
-  for (const row of importable) {
-    const option = document.createElement('option');
-    option.value = row.plan._id;
-    option.dataset.planName = row.plan.name || '';
-    option.textContent = row.plan.name || row.plan._id;
-    planSelect.appendChild(option);
-  }
-  importForm.hidden = importable.length === 0;
+  exportablePlans = rows.filter((row) => canImport(row.role));
 
   if (!rows.length) {
     const item = document.createElement('li');
@@ -348,12 +361,12 @@ for (const field of checkedExportFields()) addOrderField(field);
 
 function fillExportPlans() {
   exportPlan.replaceChildren();
-  for (const option of planSelect.options) {
-    const copy = document.createElement('option');
-    copy.value = option.value;
-    copy.dataset.planName = option.dataset.planName || '';
-    copy.textContent = option.textContent;
-    exportPlan.appendChild(copy);
+  for (const row of exportablePlans) {
+    const option = document.createElement('option');
+    option.value = row.plan._id;
+    option.dataset.planName = row.plan.name || '';
+    option.textContent = row.plan.name || row.plan._id;
+    exportPlan.appendChild(option);
   }
 }
 
@@ -505,10 +518,15 @@ typeSelect.addEventListener('change', toggleDefaultType);
 
 importForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const planId = planSelect.value;
   const file = fileInput.files && fileInput.files[0];
-  if (!planId) {
-    setMessage('Choose a plan.', true);
+  const destination = destinationInput.value.trim();
+  const timeZone = timeZoneInput.value.trim();
+  if (!destination) {
+    setMessage('Enter a destination.', true);
+    return;
+  }
+  if (!timeZone) {
+    setMessage('Enter a time zone.', true);
     return;
   }
   if (!file || !isCsvFile(file)) {
@@ -532,14 +550,17 @@ importForm.addEventListener('submit', async (event) => {
   if (locationSelect.value) map.location = locationSelect.value;
 
   const payload = new FormData();
+  payload.append('type', planTypeSelect.value);
+  payload.append('destination', destination);
+  payload.append('timeZone', timeZone);
   payload.append('map', JSON.stringify(map));
   payload.append('file', file, file.name);
   const planName = planNameInput.value.trim();
-  if (planName) payload.append('planName', planName);
+  if (planName) payload.append('name', planName);
   if (!typeMapped) payload.append('defaultType', defaultTypeSelect.value);
 
   setMessage('Importing…');
-  const response = await fetch(`${apiBase()}/api/plans/${planId}/import`, {
+  const response = await fetch(`${apiBase()}/api/plans/import`, {
     method: 'POST',
     headers: authHeaders(),
     body: payload,
@@ -561,7 +582,7 @@ importForm.addEventListener('submit', async (event) => {
   fileInput.value = '';
   planNameInput.value = '';
   clearColumnChoices();
-  setMessage(`Created ${body.name}. Inserted ${body.inserted}, skipped ${body.skipped}.`);
+  setImportSuccess(body.name || 'plan', body.inserted, body.skipped);
   await loadPlans();
 });
 

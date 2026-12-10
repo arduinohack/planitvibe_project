@@ -31,7 +31,7 @@
 </head>
 <body>
   <h1>impExp-web</h1>
-  <p>Log in, then import or export a plan you own or collaborate on. Import reads a CSV file. Choose a CSV column for each field. Spreadsheet files (.xlsx) are not accepted for import.</p>
+  <p>Log in, then import a CSV as a new plan, or export a plan you own or collaborate on. Import reads a CSV file. Choose a CSV column for each field. Spreadsheet files (.xlsx) are not accepted for import.</p>
 
   <form id="session-form">
     <label>Email
@@ -47,11 +47,20 @@
   <p id="message" class="message" role="status"></p>
 
   <form id="import-form" hidden>
-    <label>Plan
-      <select id="plan-select" name="plan"></select>
+    <label>Plan type
+      <select id="plan-type" name="plan-type">
+        <option value="trip">Trip</option>
+        <option value="event">Event</option>
+      </select>
     </label>
-    <label>New plan name
-      <input id="plan-name" type="text" name="plan-name" autocomplete="off" placeholder="Leave empty for the generated name">
+    <label>Destination
+      <input id="plan-destination" type="text" name="destination" autocomplete="off">
+    </label>
+    <label>Time zone
+      <input id="plan-timezone" type="text" name="timeZone" autocomplete="off" placeholder="Europe/Paris">
+    </label>
+    <label>Plan name
+      <input id="plan-name" type="text" name="plan-name" autocomplete="off" placeholder="Leave empty for a generated name">
     </label>
     <label>CSV file
       <input id="csv-file" type="file" name="csv-file" accept=".csv,text/csv">
