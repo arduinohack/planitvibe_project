@@ -6,6 +6,7 @@ const { Event } = require('../models/Event');
 const Attachment = require('../models/Attachment');
 const AiUsage = require('../models/AiUsage');
 const ActivityReaction = require('../models/ActivityReaction');
+const ChatMessage = require('../models/ChatMessage');
 const Invitation = require('../models/Invitation');
 const { ensureHotIndexes } = require('../utils/ensureHotIndexes');
 
@@ -35,6 +36,7 @@ test('hot query indexes are created and the unused ones are skipped', async () =
     'Attachment { activityId: 1, createdAt: 1 }',
     'AiUsage { userId: 1, createdAt: -1 }',
     'ActivityReaction { activityId: 1, userId: 1, type: 1 } unique',
+    'ChatMessage { planId: 1, createdAt: 1 }',
     'TemplateFeedback { templateId: 1, userId: 1 } unique',
   ]);
   expect(report.skipped).toEqual([
@@ -53,6 +55,9 @@ test('hot query indexes are created and the unused ones are skipped', async () =
   );
   expect(indexKeys(await AiUsage.collection.indexes())).toEqual(
     expect.arrayContaining([{ userId: 1, createdAt: -1 }]),
+  );
+  expect(indexKeys(await ChatMessage.collection.indexes())).toEqual(
+    expect.arrayContaining([{ planId: 1, createdAt: 1 }]),
   );
   const reactionIndexes = await ActivityReaction.collection.indexes();
   expect(reactionIndexes).toEqual(expect.arrayContaining([

@@ -15,6 +15,7 @@ const {
   removeActivityReactions,
   removePlanReactions,
 } = require('../utils/activityReactions');
+const { removePlanChat } = require('../utils/planChat');
 const { syncPlanDates } = require('../utils/syncPlanDates');
 const { add: addAiCredits } = require('../utils/aiCredits');
 const PublishedTemplate = require('../models/PublishedTemplate');
@@ -223,6 +224,7 @@ router.delete('/plans/:planId', async (req, res) => {
 
     await Event.deleteMany({ planId });
     await removePlanReactions(planId);
+    await removePlanChat(planId);
     await ActivityRevision.deleteMany({ planId });
     await Invitation.deleteMany({ planId });
     await SupportLog.deleteMany({ planId });
@@ -431,6 +433,7 @@ router.delete('/users/:userId', async (req, res) => {
     if (removable.length) {
       await Event.deleteMany({ planId: { $in: removable } });
       await removePlanReactions(removable);
+      await removePlanChat(removable);
       await ActivityRevision.deleteMany({ planId: { $in: removable } });
       await Invitation.deleteMany({ planId: { $in: removable } });
       await SupportLog.deleteMany({ planId: { $in: removable } });

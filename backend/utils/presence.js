@@ -4,6 +4,10 @@ function memberMayJoin(role) {
   return MEMBER_ROLES.has(role);
 }
 
+function memberMayPost(role) {
+  return role === 'Owner' || role === 'Collaborator';
+}
+
 function memberDisplayName(user) {
   if (!user || typeof user !== 'object') return 'Member';
   const parts = [user.firstName, user.lastName]
@@ -139,5 +143,6 @@ module.exports = {
   buildPresenceList,
   createPresenceStore,
   memberMayJoin,
+  memberMayPost,
   memberDisplayName,
 };

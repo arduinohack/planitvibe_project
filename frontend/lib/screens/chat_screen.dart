@@ -1,219 +1,233 @@
 import 'package:flutter/material.dart';
-import 'package:socket_io_client/socket_io_client.dart' as io; // For Socket.IO
-import 'dart:convert'; // For JSON
-import '../config/constants.dart';
-import '../utils/logger.dart';
+import 'package:intl/intl.dart';
+
+import '../presence/plan_presence.dart';
 
 class ChatScreen extends StatefulWidget {
-  final String tripId; // For trip-specific chat
+  final String planId;
+  final bool canSend;
+  final bool guest;
+  final PlanPresenceConnection connection;
+  final String? currentUserId;
 
-  const ChatScreen({super.key, required this.tripId});
+  const ChatScreen({
+    super.key,
+    required this.planId,
+    required this.canSend,
+    required this.connection,
+    this.guest = false,
+    this.currentUserId,
+  });
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  io.Socket? socket;
-  List<Map<String, dynamic>> _messages = []; // List of messages (mock/stream)
-  final TextEditingController _messageController =
-      TextEditingController(); // For input
-  bool _isConnected = false; // Connection status
+  final TextEditingController _messageController = TextEditingController();
+  final List<PlanChatMessage> _messages = [];
+  bool _sending = false;
 
   @override
   void initState() {
     super.initState();
-    _connectSocket(); // Connect on open
-  }
-
-  Future<void> _connectSocket() async {
-    final baseUrl = backendBaseUrl;
-    if (!mounted) return;
-
-    final connected = io.io(
-      baseUrl,
-      io.OptionBuilder().setTransports([
-        'websocket',
-      ]) // Use WebSocket for real-time
-      .build(),
+    _messageController.addListener(_onDraftChanged);
+    widget.connection.watchChat(
+      onHistory: _applyHistory,
+      onMessage: _appendMessage,
     );
-    if (!mounted) {
-      connected.disconnect();
-      return;
-    }
-    socket = connected;
-
-    connected.onConnect((_) {
-      if (!mounted) return;
-      setState(() => _isConnected = true);
-      logger.i('Connected to chat for trip ${widget.tripId}');
-      connected.emit('joinTrip', widget.tripId); // Join trip room
-    });
-
-    connected.onDisconnect((_) {
-      if (!mounted) return;
-      setState(() => _isConnected = false);
-    });
-
-    // Listen for new messages
-    connected.on('newMessage', (data) {
-      if (!mounted) return;
-      final message = json.decode(data); // From backend JSON
-      setState(() {
-        _messages.add(message); // Add to list (live update)
-      });
-      logger.i('New message: ${message['text']} from ${message['userId']}');
-    });
-
-    // Mock initial messages (replace with fetch from backend)
-    setState(() {
-      _messages = [
-        {
-          'id': 'msg1',
-          'userId': 'user123',
-          'text': 'Welcome to the trip chat!',
-          'timestamp': DateTime.now().toIso8601String(),
-        },
-        {
-          'id': 'msg2',
-          'userId': 'user456',
-          'text': 'Excited for Paris!',
-          'timestamp': DateTime.now()
-              .subtract(const Duration(minutes: 5))
-              .toIso8601String(),
-        },
-      ];
-    });
+    widget.connection.loadChat(widget.planId);
   }
 
   @override
   void dispose() {
+    widget.connection.unwatchChat();
+    _messageController.removeListener(_onDraftChanged);
     _messageController.dispose();
-    socket?.disconnect();
-    socket = null;
     super.dispose();
   }
 
-  void _sendMessage() {
-    if (_messageController.text.trim().isEmpty) return; // No empty messages
+  void _onDraftChanged() {
+    if (mounted) setState(() {});
+  }
 
-    final message = {
-      'tripId': widget.tripId,
-      'userId': 'user123', // Stub current user; later from UserProvider
-      'text': _messageController.text.trim(),
-      'timestamp': DateTime.now().toIso8601String(),
-    };
-
-    // Add locally for immediate feedback (optimistic update)
+  void _applyHistory(String planId, List<PlanChatMessage> messages) {
+    if (!mounted) return;
+    if (planId.isNotEmpty && planId != widget.planId) return;
+    final incoming = [
+      for (final message in messages)
+        if (message.planId == widget.planId) message,
+    ];
+    final ids = incoming.map((message) => message.id).toSet();
+    final extras = [
+      for (final message in _messages)
+        if (!ids.contains(message.id)) message,
+    ];
     setState(() {
-      _messages.add(message); // Add to list (shows blue bubble right away)
+      _messages
+        ..clear()
+        ..addAll(incoming)
+        ..addAll(extras);
     });
+  }
 
-    socket?.emit('sendMessage', json.encode(message)); // Send to backend
-    _messageController.clear(); // Clear input
+  void _appendMessage(PlanChatMessage message) {
+    if (!mounted || message.planId != widget.planId) return;
+    if (_messages.any((row) => row.id == message.id)) return;
+    setState(() => _messages.add(message));
+  }
+
+  void _send() {
+    final text = _messageController.text.trim();
+    if (!widget.canSend || text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    widget.connection.sendMessage(widget.planId, text, onResult: (ok) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      if (ok) {
+        _messageController.clear();
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not send that message.')),
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final draft = _messageController.text.trim();
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Chat - Trip ${widget.tripId}'),
-        actions: [
-          IconButton(
-            icon: Icon(_isConnected ? Icons.wifi : Icons.wifi_off),
-            onPressed: null, // Status indicator (stub)
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Chat')),
       body: Column(
         children: [
-          // Message List
           Expanded(
             child: _messages.isEmpty
-                ? const Center(child: Text('No messages yet—start chatting!'))
+                ? const Center(child: Text('No messages yet.'))
                 : ListView.builder(
-                    reverse: true, // Newest at bottom
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     itemCount: _messages.length,
                     itemBuilder: (context, index) {
-                      final message = _messages[index];
-                      final isMe =
-                          message['userId'] == 'user456'; // Stub current user
-                      return Align(
-                        alignment: isMe
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(
-                            vertical: 4,
-                            horizontal: 8,
-                          ),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isMe ? Colors.blue : Colors.grey[300],
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                message['text'],
-                                style: TextStyle(
-                                  color: isMe ? Colors.white : Colors.black,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                message['timestamp']
-                                    .toString()
-                                    .split('T')[1]
-                                    .substring(0, 5), // Time only
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isMe ? Colors.white70 : Colors.black54,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      final message = _messages[_messages.length - 1 - index];
+                      final mine = widget.currentUserId != null &&
+                          message.userId == widget.currentUserId;
+                      return _ChatBubble(
+                        message: message,
+                        mine: mine,
+                        scheme: scheme,
                       );
                     },
                   ),
           ),
-          // Input Field
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.grey[100],
-              border: Border(top: BorderSide(color: Colors.grey[300]!)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _messageController,
-                    decoration: const InputDecoration(
-                      hintText: 'Send a vibe...',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.all(Radius.circular(20)),
+          if (widget.canSend)
+            Material(
+              color: scheme.surface,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _messageController,
+                          minLines: 1,
+                          maxLines: 4,
+                          maxLength: 2000,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _send(),
+                          buildCounter: (
+                            context, {
+                            required currentLength,
+                            required isFocused,
+                            maxLength,
+                          }) =>
+                              null,
+                          decoration: const InputDecoration(
+                            hintText: 'Message the plan',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
                       ),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: draft.isEmpty || _sending ? null : _send,
+                        child: const Text('Send'),
                       ),
-                    ),
-                    onSubmitted: (_) => _sendMessage(), // Send on Enter
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                FloatingActionButton(
-                  mini: true,
-                  onPressed: _sendMessage,
-                  child: const Icon(Icons.send),
-                ),
-              ],
+              ),
+            )
+          else if (widget.guest)
+            const SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Text('Guests can read this chat.'),
+              ),
             ),
-          ),
         ],
+      ),
+    );
+  }
+}
+
+class _ChatBubble extends StatelessWidget {
+  final PlanChatMessage message;
+  final bool mine;
+  final ColorScheme scheme;
+
+  const _ChatBubble({
+    required this.message,
+    required this.mine,
+    required this.scheme,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final time = message.createdAt;
+    final clock = time == null ? '' : DateFormat.jm().format(time.toLocal());
+    final background = mine ? scheme.primary : scheme.surfaceContainerHighest;
+    final foreground = mine ? scheme.onPrimary : scheme.onSurface;
+    final muted = mine ? scheme.onPrimary.withValues(alpha: 0.8) : scheme.onSurfaceVariant;
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+        ),
+        margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              message.name,
+              style: TextStyle(
+                color: foreground,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(message.text, style: TextStyle(color: foreground)),
+            if (clock.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                clock,
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

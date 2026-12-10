@@ -37,6 +37,7 @@ import '../widgets/activity_weather_line.dart';
 import '../widgets/itinerary_ad_banner.dart';
 import '../widgets/plan_title_image.dart';
 import 'activity_history_screen.dart';
+import 'chat_screen.dart';
 import 'login_screen.dart';
 import 'plan_people_screen.dart';
 
@@ -3238,6 +3239,29 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     );
   }
 
+  void _openChat(Plan plan) {
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    _startPresence(userProvider.token);
+    final connection = _presence;
+    if (connection == null) return;
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final role = planProvider.viewerStoredRole(
+      plan.id,
+      userProvider.currentUserId,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => ChatScreen(
+          planId: plan.id,
+          canSend: canAddActivity(role),
+          guest: role == 'Guest',
+          connection: connection,
+          currentUserId: userProvider.currentUserId ?? _selfId,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final planProvider = Provider.of<PlanProvider>(context);
@@ -3250,6 +3274,13 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           maxLines: 1,
         ),
         actions: [
+          TextButton(
+            onPressed: () => _openChat(shownPlan),
+            child: const Text(
+              'Chat',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
           TextButton(
             onPressed: () => _openPeople(shownPlan),
             child: const Text(

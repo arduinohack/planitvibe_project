@@ -74,6 +74,7 @@ function createHarness(options) {
         on(event, fn) {
           this.handlers[event] = fn;
         },
+        emit() {},
         disconnect() {
           this.connected = false;
           if (this.handlers.disconnect) this.handlers.disconnect();

@@ -7,6 +7,7 @@ const ActivityRevision = require('../models/ActivityRevision');
 const SupportLog = require('../models/SupportLog');
 const { Event } = require('../models/Event');
 const { removePlanReactions } = require('../utils/activityReactions');
+const { loadPlanChat, removePlanChat } = require('../utils/planChat');
 const { compareStoredOrder } = require('../utils/activityTimes');
 const authMiddleware = require('../middleware/auth.js');  // Add this line for token verification
 const { checkPermission } = require('../utils/permissions');
@@ -234,6 +235,27 @@ router.get('/:planId', authMiddleware, async (req, res) => {
     return res.json({ plan: payload });
   } catch (err) {
     console.error('Get plan error:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Recent plan chat. Owner, Collaborator, and Guest may read. Posting is the socket.
+router.get('/:planId/chat', authMiddleware, async (req, res) => {
+  const planId = String(req.params.planId || '');
+  try {
+    const plan = await Plan.findById(planId).select('ownerId');
+    if (!plan) {
+      return res.status(404).json({ message: 'Plan not found' });
+    }
+    const callerId = req.user.userId || req.user.id;
+    const role = await callerPlanRole(plan, callerId);
+    if (!role) {
+      return res.status(403).json({ message: 'Not authorized to read plan chat' });
+    }
+    const messages = await loadPlanChat(planId);
+    return res.json({ messages });
+  } catch (err) {
+    console.error('Plan chat error:', err);
     return res.status(500).json({ message: 'Server error' });
   }
 });
@@ -2057,6 +2079,7 @@ router.delete('/:planId', authMiddleware, async (req, res) => {
 
     await Event.deleteMany({ planId });
     await removePlanReactions(planId);
+    await removePlanChat(planId);
     await ActivityRevision.deleteMany({ planId });
     await Invitation.deleteMany({ planId });
     await SupportLog.deleteMany({ planId });

@@ -7,6 +7,7 @@ const { Event } = require('../models/Event');
 const Attachment = require('../models/Attachment');
 const AiUsage = require('../models/AiUsage');
 const ActivityReaction = require('../models/ActivityReaction');
+const ChatMessage = require('../models/ChatMessage');
 const TemplateFeedback = require('../models/TemplateFeedback');
 
 // Idempotent. Safe on every startup. Does not change queries.
@@ -20,6 +21,7 @@ async function ensureHotIndexes() {
     { activityId: 1, userId: 1, type: 1 },
     { unique: true },
   );
+  await ChatMessage.collection.createIndex({ planId: 1, createdAt: 1 });
   await TemplateFeedback.collection.createIndex(
     { templateId: 1, userId: 1 },
     { unique: true },
@@ -32,6 +34,7 @@ async function ensureHotIndexes() {
       'Attachment { activityId: 1, createdAt: 1 }',
       'AiUsage { userId: 1, createdAt: -1 }',
       'ActivityReaction { activityId: 1, userId: 1, type: 1 } unique',
+      'ChatMessage { planId: 1, createdAt: 1 }',
       'TemplateFeedback { templateId: 1, userId: 1 } unique',
     ],
     skipped: [

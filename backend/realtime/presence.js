@@ -3,8 +3,15 @@ const { Server } = require('socket.io');
 const {
   createPresenceStore,
   memberMayJoin,
+  memberMayPost,
   memberDisplayName,
 } = require('../utils/presence');
+const {
+  planMembership,
+  readChatText,
+  loadPlanChat,
+  savePlanChatMessage,
+} = require('../utils/planChat');
 
 function presenceRoom(planId) {
   return `plan:${planId}`;
@@ -84,19 +91,34 @@ function replyTo(ack, body) {
 }
 
 async function defaultCanJoin(userId, planId) {
-  const Plan = require('../models/Plan');
-  const PlanUser = require('../models/PlanUser');
-  const { canonicalMembershipRole } = require('../middleware/roleCheck');
-  const plan = await Plan.findById(planId).select('ownerId').lean();
-  if (!plan) return { ok: false };
-  const membership = await PlanUser.findOne({
-    planId: String(plan._id),
-    userId: String(userId),
-  }).select('role').lean();
-  let role = canonicalMembershipRole(membership && membership.role);
-  if (!role && String(plan.ownerId) === String(userId)) role = 'Owner';
-  if (!memberMayJoin(role)) return { ok: false };
-  return { ok: true, planId: String(plan._id) };
+  const membership = await planMembership(userId, planId);
+  if (!membership.ok || !memberMayJoin(membership.role)) return { ok: false };
+  return { ok: true, planId: membership.planId };
+}
+
+async function defaultCanPost(userId, planId) {
+  const membership = await planMembership(userId, planId);
+  if (!membership.ok || !memberMayPost(membership.role)) return { ok: false };
+  return membership;
+}
+
+async function emitChatHistory(socket, planId, loadHistory) {
+  if (!socket || !socket.connected || typeof socket.emit !== 'function') return;
+  let messages;
+  try {
+    messages = await loadHistory(planId);
+  } catch (err) {
+    return;
+  }
+  if (!Array.isArray(messages) || !socket.connected) return;
+  try {
+    socket.emit('chatHistory', {
+      planId: String(planId),
+      messages,
+    });
+  } catch (err) {
+    // History is a convenience. Joining the room still stands.
+  }
 }
 
 async function defaultLoadName(userId) {
@@ -131,7 +153,10 @@ function registerPresence(io, options = {}) {
   const store = options.store || createPresenceStore();
   const authenticate = options.authenticate || verifyClientToken;
   const canJoin = options.canJoin || defaultCanJoin;
+  const canPost = options.canPost || defaultCanPost;
   const loadName = options.loadName || defaultLoadName;
+  const loadHistory = options.loadHistory || loadPlanChat;
+  const saveMessage = options.saveMessage || savePlanChatMessage;
 
   io.use(async (socket, next) => {
     try {
@@ -185,7 +210,86 @@ function registerPresence(io, options = {}) {
       }
       socket.join(presenceRoom(decision.planId));
       io.to(presenceRoom(decision.planId)).emit('presence', moved.presence);
+      await emitChatHistory(socket, decision.planId, loadHistory);
       replyTo(parts.ack, { ok: true });
+    });
+
+    socket.on('loadChat', async (payload, ack) => {
+      const parts = splitAck(payload, ack);
+      const planId = readPlanId(parts.payload);
+      if (!planId) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      let decision;
+      try {
+        decision = normalizeJoin(await canJoin(socket.data.userId, planId), planId);
+      } catch (err) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      if (!decision.ok || !socket.connected) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      await emitChatHistory(socket, decision.planId, loadHistory);
+      replyTo(parts.ack, { ok: true });
+    });
+
+    // Owner and Collaborator only. A Guest may join and read, not post.
+    socket.on('sendMessage', async (payload, ack) => {
+      const parts = splitAck(payload, ack);
+      const planId = readPlanId(parts.payload);
+      const text = readChatText(asObject(parts.payload));
+      if (!planId || !text) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      let decision;
+      try {
+        decision = await canPost(socket.data.userId, planId);
+      } catch (err) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      if (!decision || decision.ok !== true || !socket.connected) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      let name = 'Member';
+      try {
+        const loaded = await loadName(socket.data.userId);
+        if (typeof loaded === 'string' && loaded.trim()) name = loaded.trim();
+      } catch (err) {
+        name = 'Member';
+      }
+      if (!socket.connected) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      let message;
+      try {
+        message = await saveMessage({
+          planId: decision.planId || planId,
+          userId: socket.data.userId,
+          text,
+          name,
+        });
+      } catch (err) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      if (!message || !socket.connected) {
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      const roomId = message.planId || decision.planId || planId;
+      try {
+        io.to(presenceRoom(roomId)).emit('newMessage', message);
+      } catch (err) {
+        // The row is already saved. The ack still returns it.
+      }
+      replyTo(parts.ack, { ok: true, message });
     });
 
     socket.on('editing', (payload, ack) => {
