@@ -185,7 +185,7 @@ function parseModelJson(raw) {
 }
 
 function promptFor(text, type) {
-  const kind = type === 'hotel' ? 'hotel' : type;
+  const kind = type === 'hotel' ? 'hotel' : (type === 'train_ferry' ? 'train/ferry' : type);
   const fields = type === 'hotel'
     ? 'booking reference, confirmation, name, start, and end'
     : 'booking reference, confirmation, origin, destination, start, and end';

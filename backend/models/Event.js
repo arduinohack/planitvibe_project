@@ -29,12 +29,14 @@ const eventSchema = new mongoose.Schema({
   longitude: { type: Number },
   type: {
     type: String,
-    required: true, // 'flight', 'drive', 'hotel', etc. The stored Drive value is drive.
+    required: true, // 'flight', 'drive', 'train_ferry', 'hotel', etc.
     validate: {
       validator(value) {
         return activityTypeWriteError(value) == null;
       },
-      message: 'Activity type car is no longer valid',
+      message(props) {
+        return activityTypeWriteError(props.value) || 'Invalid activity type';
+      },
     },
   },
   cost: { type: Number, default: 0 },

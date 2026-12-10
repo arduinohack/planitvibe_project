@@ -23,7 +23,7 @@ void main() {
         'Reception',
         'Shuttle',
         'Tour',
-        'Train',
+        'Train/Ferry',
         'Walking or Cycling',
       ],
     );
@@ -34,6 +34,9 @@ void main() {
     expect(choices, isNot(contains('car')));
     expect(activityTypeLabel('public_transport'), 'Public Transport');
     expect(activityTypeLabel('walking_or_cycling'), 'Walking or Cycling');
+    expect(activityTypeLabel('train_ferry'), 'Train/Ferry');
+    expect(choices, contains('train_ferry'));
+    expect(choices, isNot(contains('train')));
   });
 
   test('an unknown stored type stays first and is not renamed', () {

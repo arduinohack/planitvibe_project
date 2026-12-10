@@ -141,7 +141,7 @@ Map<String, dynamic> _activityWriteBody({
   if (type == 'hotel' && confirmation != null) {
     body['confirmation'] = confirmation.trim();
   }
-  if (type == 'shuttle' || type == 'train' || type == 'cruise') {
+  if (type == 'shuttle' || type == 'train_ferry' || type == 'cruise') {
     if (origin != null) body['origin'] = origin.trim();
     if (type == 'shuttle' && originCountry != null) {
       body['originCountry'] = originCountry.trim();
@@ -3620,7 +3620,7 @@ class PlanProvider extends ChangeNotifier {
         return Icons.flight;
       case ActivityType.hotel:
         return Icons.hotel;
-      case ActivityType.train:
+      case ActivityType.train_ferry:
         return Icons.train;
       case ActivityType.carRental:
       case ActivityType.carService:

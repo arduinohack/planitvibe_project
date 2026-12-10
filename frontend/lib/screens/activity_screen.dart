@@ -33,8 +33,8 @@ String _activityScreenTypeLabel(ActivityType type) {
   switch (type) {
     case ActivityType.flight:
       return 'Flight';
-    case ActivityType.train:
-      return 'Train';
+    case ActivityType.train_ferry:
+      return 'Train/Ferry';
     case ActivityType.carRental:
       return 'Car Rental';
     case ActivityType.carService:
@@ -180,7 +180,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
       _subActivities = []; // Will be populated below if transit type
       if ([
         ActivityType.flight,
-        ActivityType.train,
+        ActivityType.train_ferry,
         ActivityType.carRental,
         ActivityType.carService,
       ].contains(_type)) {
@@ -188,7 +188,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
         final subTypes =
             {
               ActivityType.flight: ['departure', 'arrival'],
-              ActivityType.train: ['departure', 'arrival'],
+              ActivityType.train_ferry: ['departure', 'arrival'],
               ActivityType.carRental: ['pickup', 'dropoff'],
               ActivityType.carService: ['pickup', 'dropoff'],
             }[_type] ??
@@ -345,7 +345,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
     final supportedSubTypes =
         {
           ActivityType.flight: ['departure', 'arrival'],
-          ActivityType.train: ['departure', 'arrival'],
+          ActivityType.train_ferry: ['departure', 'arrival'],
           ActivityType.carRental: ['pickup', 'dropoff'],
           ActivityType.carService: ['pickup', 'dropoff'],
         }[_type] ??

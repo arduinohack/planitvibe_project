@@ -43,7 +43,7 @@ import 'plan_people_screen.dart';
 
 const activityTypes = [
   'flight',
-  'train',
+  'train_ferry',
   'drive',
   'car_service',
   'public_transport',
@@ -62,7 +62,7 @@ const activityTypes = [
 
 const _activityTypeLabels = {
   'flight': 'Flight',
-  'train': 'Train',
+  'train_ferry': 'Train/Ferry',
   'drive': 'Drive',
   // Stored car rows still display as Drive until migrate-car-to-drive.js runs.
   'car': 'Drive',
@@ -146,7 +146,7 @@ const _placeIdTypes = {
   'cruise',
   'custom',
   'flight',
-  'train',
+  'train_ferry',
   'ferry',
   'bus',
   'transport',
@@ -160,7 +160,7 @@ const _bookingReferenceTypes = {
   'cruise',
   'ferry',
   'shuttle',
-  'train',
+  'train_ferry',
   'car_service',
   'carservice',
   'tour',
@@ -170,15 +170,15 @@ const _bookingReferenceTypes = {
   'car_rental',
 };
 
-const _routePlaceTypes = {'shuttle', 'train', 'cruise'};
+const _routePlaceTypes = {'shuttle', 'train_ferry', 'cruise'};
 
-const _confirmationTypes = {'flight', 'shuttle', 'train', 'cruise', 'hotel'};
+const _confirmationTypes = {'flight', 'shuttle', 'train_ferry', 'cruise', 'hotel'};
 
 const _roomTypes = {'hotel', 'ceremony', 'reception'};
 
 const _serviceProviderTypes = {
   'flight',
-  'train',
+  'train_ferry',
   'carrental',
   'car_rental',
   'car_service',
@@ -5434,7 +5434,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   bool get _usesShuttleFields => _type == 'shuttle';
 
   bool get _usesRoutePlaces =>
-      _type == 'shuttle' || _type == 'train' || _type == 'cruise';
+      _type == 'shuttle' || _type == 'train_ferry' || _type == 'cruise';
 
   bool get _fillsFromConfirmation =>
       _usesFlightFields ||

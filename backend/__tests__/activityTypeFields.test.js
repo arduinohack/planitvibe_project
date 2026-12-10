@@ -111,16 +111,59 @@ describe('activityTypeFields', () => {
     expect(dining.name).toBe('Stay');
   });
 
-  test('train requires both time zones and other types do not', () => {
-    expect(assertTypeRequirements('train', { originTimeZone: 'UTC' })).toBeTruthy();
-    expect(assertTypeRequirements('train', {
+  test('train_ferry requires both time zones and other types do not', () => {
+    expect(ACTIVITY_TYPES).toContain('train_ferry');
+    expect(ACTIVITY_TYPES).not.toContain('train');
+    expect(activityTypeWriteError('train')).toBe('Activity type train is no longer valid');
+    expect(activityTypeWriteError(' Train ')).toBe('Activity type train is no longer valid');
+    expect(activityTypeWriteError('train_ferry')).toBeNull();
+    expect(specificFieldsFor('train_ferry')).toEqual(expect.arrayContaining([
+      'originTimeZone',
+      'destinationTimeZone',
+      'origin',
+      'destination',
+      'confirmation',
+    ]));
+    expect(specificFieldsFor('train_ferry')).not.toContain('roomNumber');
+    expect(specificFieldsFor('train_ferry')).not.toContain('gate');
+    expect(specificFieldsFor('train_ferry')).not.toContain('originCountry');
+    expect(assertTypeRequirements('train_ferry', { originTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('train_ferry', {
       originTimeZone: 'UTC',
       destinationTimeZone: 'Europe/Paris',
     })).toBeNull();
-    expect(assertTypeRequirements('train', {
+    expect(assertTypeRequirements('train_ferry', {
       startTimeZone: 'UTC',
       endTimeZone: 'Europe/Paris',
     })).toBeNull();
+    expect(assertTypeRequirements('train', {})).toBeNull();
+
+    const riding = applyTypeChange(flight, 'train_ferry', {});
+    expect(riding.type).toBe('train_ferry');
+    expect(riding.name).toBe('AA 100');
+    expect(riding.startTime).toBe(flight.startTime);
+    expect(riding.endTime).toBe(flight.endTime);
+    expect(riding.location).toBe('JFK');
+    expect(riding.planId).toBe('plan-1');
+    expect(riding.originTimeZone).toBe('America/New_York');
+    expect(riding.destinationTimeZone).toBe('Europe/Paris');
+    expect(riding.gate).toBeUndefined();
+    expect(riding.baggageClaim).toBeUndefined();
+
+    const cleared = applyTypeChange({
+      ...riding,
+      origin: 'Penn Station',
+      destination: 'Boston',
+      confirmation: 'CONF1',
+    }, 'dining', {});
+    expect(cleared.type).toBe('dining');
+    expect(cleared.name).toBe('AA 100');
+    expect(cleared.location).toBe('JFK');
+    expect(cleared.originTimeZone).toBeUndefined();
+    expect(cleared.destinationTimeZone).toBeUndefined();
+    expect(cleared.origin).toBeUndefined();
+    expect(cleared.destination).toBeUndefined();
+    expect(cleared.confirmation).toBeUndefined();
     expect(assertTypeRequirements('flight', {
       startTimeZone: 'America/New_York',
       endTimeZone: 'Europe/Paris',

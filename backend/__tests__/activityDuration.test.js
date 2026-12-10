@@ -276,7 +276,7 @@ describe('activity start, end, and duration', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({
         name: 'Regional',
-        type: 'train',
+        type: 'train_ferry',
         planId,
         startTime: '2026-07-06T12:00:00.000Z',
         endTime: '2026-07-06T14:00:00.000Z',

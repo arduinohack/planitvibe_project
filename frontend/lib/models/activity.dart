@@ -511,8 +511,9 @@ class Activity {
         return ActivityType.flight;
       case 'hotel':
         return ActivityType.hotel;
-      case 'train':
-        return ActivityType.train;
+      case 'train_ferry':
+      case 'trainferry':
+        return ActivityType.train_ferry;
       case 'carrental':
         return ActivityType.carRental;
       case 'car_service':

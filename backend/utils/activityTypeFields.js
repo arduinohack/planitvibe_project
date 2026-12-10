@@ -24,7 +24,7 @@ const SHARED_FIELDS = [
 // Known stored types. drive, public_transport, and walking_or_cycling are shared fields only.
 const ACTIVITY_TYPES = [
   'flight',
-  'train',
+  'train_ferry',
   'drive',
   'car_service',
   'dining',
@@ -43,16 +43,16 @@ const ACTIVITY_TYPES = [
 // Field → activity types that keep it. Schema default is '' only for customType.
 // drive, public_transport, and walking_or_cycling are omitted: shared fields only.
 const FIELD_TYPES = {
-  originTimeZone: ['flight', 'train'],
-  destinationTimeZone: ['flight', 'train'],
+  originTimeZone: ['flight', 'train_ferry'],
+  destinationTimeZone: ['flight', 'train_ferry'],
   gate: ['flight'],
   baggageClaim: ['flight'],
   roomNumber: ['hotel', 'ceremony', 'reception'],
   customType: ['custom'],
-  origin: ['shuttle', 'train', 'cruise'],
+  origin: ['shuttle', 'train_ferry', 'cruise'],
   originCountry: ['shuttle'],
-  destination: ['shuttle', 'train', 'cruise'],
-  confirmation: ['shuttle', 'flight', 'train', 'cruise', 'hotel'],
+  destination: ['shuttle', 'train_ferry', 'cruise'],
+  confirmation: ['shuttle', 'flight', 'train_ferry', 'cruise', 'hotel'],
 };
 
 const CLEARED_VALUE = {
@@ -63,9 +63,11 @@ function normalizeType(type) {
   return typeof type === 'string' ? type.trim().toLowerCase() : '';
 }
 
-// Retired stored value. drive is the Drive type. Other free-string types stay valid.
+// Retired stored values. drive is Drive. train_ferry is Train/Ferry.
 function activityTypeWriteError(type) {
-  if (normalizeType(type) === 'car') return 'Activity type car is no longer valid';
+  const normalized = normalizeType(type);
+  if (normalized === 'car') return 'Activity type car is no longer valid';
+  if (normalized === 'train') return 'Activity type train is no longer valid';
   return null;
 }
 
@@ -133,7 +135,7 @@ function zonePresent(value) {
 
 function assertTypeRequirements(type, fields) {
   const normalized = normalizeType(type);
-  if (normalized !== 'flight' && normalized !== 'train') return null;
+  if (normalized !== 'flight' && normalized !== 'train_ferry') return null;
 
   const source = fields || {};
   const start = zonePresent(source.startTimeZone) || zonePresent(source.originTimeZone);

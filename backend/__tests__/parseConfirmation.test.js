@@ -382,7 +382,7 @@ describe('parse confirmation', () => {
       end: '2026-07-02T11:40',
     }));
 
-    for (const type of ['train', 'shuttle', 'cruise']) {
+    for (const type of ['train_ferry', 'shuttle', 'cruise']) {
       const parsed = await request(app)
         .post('/api/activities/parse-confirmation')
         .set('Authorization', `Bearer ${ada.token}`)
@@ -420,7 +420,7 @@ describe('parse confirmation', () => {
       .post('/api/activities/parse-confirmation')
       .set('Authorization', `Bearer ${ada.token}`)
       .send({
-        type: 'train',
+        type: 'train_ferry',
         text: [
           'Booking reference: TR441',
           'From: Penn Station',
