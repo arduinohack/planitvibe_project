@@ -233,10 +233,12 @@ describe('free-owner trial and Plus gating', () => {
     expect(await Plan.countDocuments({ ownerId: ada.userId })).toBe(2);
 
     const imported = await request(app)
-      .post(`/api/plans/${first.body.plan._id}/import`)
+      .post('/api/plans/import')
       .set(bearer(ada.token))
       .field('map', JSON.stringify({ name: 'name', type: 'type' }))
-      .field('defaultType', 'dining')
+      .field('type', 'trip')
+      .field('destination', 'Nice')
+      .field('timeZone', 'UTC')
       .attach('file', Buffer.from('name,type\nDinner,dining\n', 'utf8'), 'import.csv');
     expect(imported.status).toBe(402);
     expect(imported.body).toEqual(upgradeBody('trial'));

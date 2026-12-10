@@ -1011,6 +1011,19 @@ function bodyText(body, key) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+// Trip stays trip. Event is the label; the stored type is plan.
+function importStoredType(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (value === 'trip') return 'trip';
+  if (value === 'event' || value === 'plan') return 'plan';
+  return '';
+}
+
+function importPlaceFields(storedType, destination) {
+  if (storedType === 'plan') return { destination, location: destination };
+  return { destination };
+}
+
 function readCsvUpload(req, res) {
   return new Promise((resolve, reject) => {
     csvUpload.single('file')(req, res, (err) => {
@@ -1020,23 +1033,12 @@ function readCsvUpload(req, res) {
   });
 }
 
-// POST /api/plans/:planId/import
-// Owner or Collaborator uploads a CSV. Creates a new plan and one activity per named row.
-router.post('/:planId/import', authMiddleware, async (req, res) => {
-  const { planId } = req.params;
+// POST /api/plans/import
+// Multipart CSV plus type, destination, timeZone, and an optional name.
+// Creates a new plan. Does not read or copy an existing plan.
+router.post('/import', authMiddleware, async (req, res) => {
   try {
-    const source = await Plan.findById(planId);
-    if (!source) {
-      return res.status(404).json({ message: 'Plan not found' });
-    }
-
     const callerId = req.user.userId || req.user.id;
-    const membership = await PlanUser.findOne({ planId, userId: callerId });
-    let role = canonicalMembershipRole(membership && membership.role);
-    if (!role && String(source.ownerId) === String(callerId)) role = 'Owner';
-    if (role !== 'Owner' && role !== 'Collaborator') {
-      return res.status(403).json({ message: 'Only Owner or Collaborator can import a plan' });
-    }
     const ownerGate = await prepareImportCreate(callerId);
     if (ownerGate.status !== 200) {
       return res.status(ownerGate.status).json(planGateBody(ownerGate));
@@ -1064,6 +1066,23 @@ router.post('/:planId/import', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'CSV file and a column map are required' });
     }
 
+    const storedType = importStoredType(bodyText(req.body, 'type'));
+    if (!storedType) {
+      return res.status(400).json({ message: 'Type must be trip or event' });
+    }
+    const destination = bodyText(req.body, 'destination');
+    if (!destination) {
+      return res.status(400).json({ message: 'Destination is required' });
+    }
+    const timeZone = bodyText(req.body, 'timeZone');
+    if (!timeZone) {
+      return res.status(400).json({ message: 'Time zone is required' });
+    }
+    if (!isPlanIanaName(timeZone)) {
+      return res.status(400).json({ message: 'Time zone must be an IANA name' });
+    }
+    const planName = bodyText(req.body, 'name');
+
     const rows = parseCsv(file.buffer.toString('utf8'));
     const headers = rows[0] || [];
     const nameIndex = headerIndex(headers, columnMap.name);
@@ -1074,8 +1093,7 @@ router.post('/:planId/import', authMiddleware, async (req, res) => {
     const startIndex = headerIndex(headers, columnMap.startTime);
     const endIndex = headerIndex(headers, columnMap.endTime);
     const locationIndex = headerIndex(headers, columnMap.location);
-    const zone = planZone(source.timeZone);
-    const planName = bodyText(req.body, 'planName');
+    const zone = planZone(timeZone);
     const defaultType = bodyText(req.body, 'defaultType');
     const typeMapped = typeIndex >= 0;
     if (!typeMapped && !defaultType) {
@@ -1114,13 +1132,10 @@ router.post('/:planId/import', authMiddleware, async (req, res) => {
     const newPlanId = uuidv4();
     const created = new Plan({
       _id: newPlanId,
-      type: source.type,
-      name: planName || await nextImportName(source.name, source.timeZone),
-      destination: source.destination,
-      startDate: source.startDate || null,
-      endDate: source.endDate || null,
-      location: source.location,
-      timeZone: source.timeZone,
+      type: storedType,
+      name: planName || await nextImportName(destination, timeZone),
+      ...importPlaceFields(storedType, destination),
+      timeZone,
       ownerId: callerId,
     });
     await created.save();

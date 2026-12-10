@@ -52,10 +52,21 @@ async function registerAndLogin({ firstName, lastName, email }) {
   };
 }
 
-function postImport(token, planId, csv, filename = 'import.csv') {
-  const req = request(app).post(`/api/plans/${planId}/import`);
+function postImport(token, csv, filename = 'import.csv', fields = {}) {
+  const req = request(app).post('/api/plans/import');
   if (token) req.set('Authorization', `Bearer ${token}`);
-  return req.field('map', columnMap).attach('file', Buffer.from(csv, 'utf8'), filename);
+  const body = {
+    type: 'trip',
+    destination: 'Paris',
+    timeZone: 'Europe/Paris',
+    ...fields,
+  };
+  req.field('map', columnMap)
+    .field('type', body.type)
+    .field('destination', body.destination)
+    .field('timeZone', body.timeZone);
+  if (body.name) req.field('name', body.name);
+  return req.attach('file', Buffer.from(csv, 'utf8'), filename);
 }
 
 async function acceptRole(ownerToken, memberToken, planId, email, role) {
@@ -141,7 +152,7 @@ describe('csv plan import', () => {
     expect(dinner.status).toBe(201);
 
     const stamp = DateTime.now().setZone('Europe/Paris').toFormat('yyyy-MM-dd');
-    const imported = await postImport(ada.token, planId, parisCsv);
+    const imported = await postImport(ada.token, parisCsv);
     expect(imported.status).toBe(201);
     expect(imported.body.planId).toBeTruthy();
     expect(imported.body.planId).not.toBe(planId);
@@ -153,11 +164,12 @@ describe('csv plan import', () => {
     const source = await Plan.findById(planId);
     expect(created.type).toBe('trip');
     expect(created.destination).toBe('Paris');
-    expect(created.location).toBe('Hotel');
+    expect(created.location || '').toBe('');
     expect(created.timeZone).toBe('Europe/Paris');
     expect(created.budget).toBe(0);
-    expect(new Date(created.startDate).toISOString()).toBe(new Date(source.startDate).toISOString());
-    expect(new Date(created.endDate).toISOString()).toBe(new Date(source.endDate).toISOString());
+    expect(created.startDate == null).toBe(true);
+    expect(created.endDate == null).toBe(true);
+    expect(created.sourcePlanId || '').toBe('');
     expect(created.ownerId).toBe(ada.userId);
     expect(created.participants || []).toHaveLength(0);
 
@@ -198,7 +210,6 @@ describe('csv plan import', () => {
     await User.updateOne({ _id: ada.userId }, { $set: { plusActive: true } });
     const again = await postImport(
       ada.token,
-      planId,
       'name,type,startTime,endTime,location\nCafe,dining,2026-06-02 12:00,,Left Bank\n',
     );
     expect(again.status).toBe(201);
@@ -212,7 +223,6 @@ describe('csv plan import', () => {
     );
     const graceImport = await postImport(
       grace.token,
-      planId,
       'name,type,startTime,endTime,location\nMarket,tour,2026-06-03 10:00,,Rue Cler\n',
     );
     expect(graceImport.status).toBe(201);
@@ -258,7 +268,7 @@ describe('csv plan import', () => {
     const beforePlans = await Plan.countDocuments();
     const beforeEvents = await Event.countDocuments();
     const beforeMembers = await PlanUser.countDocuments();
-    const denied = await postImport(ada.token, planId, parisCsv);
+    const denied = await postImport(ada.token, parisCsv, 'import.csv', { timeZone: 'UTC' });
     expect(denied.status).toBe(403);
     expect(denied.body.message).toBe('Subscription or free trial required to create a plan');
     expect(await Plan.countDocuments()).toBe(beforePlans);
@@ -266,33 +276,16 @@ describe('csv plan import', () => {
     expect(await PlanUser.countDocuments()).toBe(beforeMembers);
   });
 
-  test('a collaborator who never started a trial cannot import', async () => {
-    const ada = await registerAndLogin({
-      firstName: 'Ada',
-      lastName: 'Lovelace',
-      email: 'ada@example.com',
-    });
+  test('a user who never started a trial cannot import', async () => {
     const grace = await registerAndLogin({
       firstName: 'Grace',
       lastName: 'Hopper',
       email: 'grace@example.com',
     });
-    const planRes = await request(app)
-      .post('/api/plans')
-      .set('Authorization', `Bearer ${ada.token}`)
-      .send({
-        type: 'trip',
-        name: 'Paris',
-        destination: 'Paris',
-        timeZone: 'UTC',
-      });
-    expect(planRes.status).toBe(201);
-    const planId = planRes.body.plan._id;
-    await acceptRole(ada.token, grace.token, planId, 'grace@example.com', 'Collaborator');
 
     const beforePlans = await Plan.countDocuments();
     const beforeEvents = await Event.countDocuments();
-    const denied = await postImport(grace.token, planId, parisCsv);
+    const denied = await postImport(grace.token, parisCsv);
     expect(denied.status).toBe(403);
     expect(denied.body.message).toBe('Subscription or free trial required to create a plan');
     expect(await Plan.countDocuments()).toBe(beforePlans);
@@ -300,54 +293,8 @@ describe('csv plan import', () => {
     expect(await PlanUser.countDocuments({ userId: grace.userId, role: 'Owner' })).toBe(0);
   });
 
-  test('a guest import is 403 and creates nothing', async () => {
-    const ada = await registerAndLogin({
-      firstName: 'Ada',
-      lastName: 'Lovelace',
-      email: 'ada@example.com',
-    });
-    const alan = await registerAndLogin({
-      firstName: 'Alan',
-      lastName: 'Turing',
-      email: 'alan@example.com',
-    });
-    const planRes = await request(app)
-      .post('/api/plans')
-      .set('Authorization', `Bearer ${ada.token}`)
-      .send({
-        type: 'trip',
-        name: 'Paris',
-        destination: 'Paris',
-        timeZone: 'UTC',
-      });
-    expect(planRes.status).toBe(201);
-    const planId = planRes.body.plan._id;
-    await acceptRole(ada.token, alan.token, planId, 'alan@example.com', 'Guest');
-
-    const beforePlans = await Plan.countDocuments();
-    const beforeEvents = await Event.countDocuments();
-    const denied = await postImport(alan.token, planId, parisCsv);
-    expect(denied.status).toBe(403);
-    expect(denied.body.message).toBe('Only Owner or Collaborator can import a plan');
-    expect(await Plan.countDocuments()).toBe(beforePlans);
-    expect(await Event.countDocuments()).toBe(beforeEvents);
-    expect(await PlanUser.countDocuments({ userId: alan.userId, role: 'Owner' })).toBe(0);
-  });
-
-  test('an unknown plan is 404', async () => {
-    const ada = await registerAndLogin({
-      firstName: 'Ada',
-      lastName: 'Lovelace',
-      email: 'ada@example.com',
-    });
-    const res = await postImport(ada.token, 'missing-plan', parisCsv);
-    expect(res.status).toBe(404);
-    expect(res.body.message).toBe('Plan not found');
-    expect(await Plan.countDocuments()).toBe(0);
-  });
-
   test('import without a token is 401', async () => {
-    const res = await request(app).post('/api/plans/missing-plan/import');
+    const res = await request(app).post('/api/plans/import');
     expect(res.status).toBe(401);
     expect(res.body.message).toBe('No token, authorization denied');
     expect(await Plan.countDocuments()).toBe(0);
@@ -383,19 +330,30 @@ describe('csv plan import', () => {
     });
 
     const imported = await request(app)
-      .post(`/api/plans/${planId}/import`)
+      .post('/api/plans/import')
       .set('Authorization', `Bearer ${ada.token}`)
       .field('map', map)
-      .field('planName', 'Spring trip')
+      .field('type', 'trip')
+      .field('destination', 'Lyon')
+      .field('timeZone', 'Europe/Paris')
+      .field('name', 'Spring trip')
       .field('defaultType', 'dining')
       .attach('file', Buffer.from(csv, 'utf8'), 'import.csv');
 
     expect(imported.status).toBe(201);
+    expect(imported.body.planId).toBeTruthy();
+    expect(imported.body.planId).not.toBe(planId);
     expect(imported.body.name).toBe('Spring trip');
     expect(imported.body.inserted).toBe(1);
     expect(imported.body.skipped).toBe(1);
     const created = await Plan.findById(imported.body.planId);
     expect(created.name).toBe('Spring trip');
+    expect(created.type).toBe('trip');
+    expect(created.destination).toBe('Lyon');
+    expect(created.location || '').toBe('');
+    expect(created.timeZone).toBe('Europe/Paris');
+    expect(created.startDate == null).toBe(true);
+    expect(created.endDate == null).toBe(true);
     expect(created.ownerId).toBe(ada.userId);
     const members = await PlanUser.find({ planId: imported.body.planId });
     expect(members).toHaveLength(1);
@@ -426,10 +384,100 @@ describe('csv plan import', () => {
       });
     expect(planRes.status).toBe(201);
     const before = await Plan.countDocuments();
-    const res = await postImport(ada.token, planRes.body.plan._id, parisCsv, 'sheet.xlsx');
+    const res = await postImport(ada.token, parisCsv, 'sheet.xlsx', { timeZone: 'UTC' });
     expect(res.status).toBe(400);
     expect(res.body.message).toBe('Only a CSV file can be imported');
     expect(await Plan.countDocuments()).toBe(before);
+    expect(await Event.countDocuments()).toBe(0);
+  });
+
+  test('a subscribed user can import an event without an existing plan', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await User.updateOne(
+      { _id: ada.userId },
+      { $set: { tier: 'plus', plusActive: true, subscriptionStatus: 'active' } },
+    );
+
+    const imported = await postImport(
+      ada.token,
+      'name,type\nTalk,tour\n',
+      'import.csv',
+      {
+        type: 'event',
+        destination: 'Hall A',
+        timeZone: 'America/New_York',
+        name: 'Summit',
+      },
+    );
+    expect(imported.status).toBe(201);
+    expect(imported.body.name).toBe('Summit');
+    expect(await Plan.countDocuments()).toBe(1);
+    const created = await Plan.findById(imported.body.planId);
+    expect(created.type).toBe('plan');
+    expect(created.destination).toBe('Hall A');
+    expect(created.location).toBe('Hall A');
+    expect(created.timeZone).toBe('America/New_York');
+    expect(created.ownerId).toBe(ada.userId);
+    const members = await PlanUser.find({ planId: imported.body.planId });
+    expect(members).toHaveLength(1);
+    expect(members[0].role).toBe('Owner');
+    const activities = await Event.find({ planId: imported.body.planId });
+    expect(activities).toHaveLength(1);
+    expect(activities[0].name).toBe('Talk');
+    expect(activities[0].type).toBe('tour');
+
+    const asPlan = await postImport(
+      ada.token,
+      'name,type\nWorkshop,tour\n',
+      'import.csv',
+      { type: 'plan', destination: 'Hall B', timeZone: 'UTC', name: 'Workshop' },
+    );
+    expect(asPlan.status).toBe(201);
+    const stored = await Plan.findById(asPlan.body.planId);
+    expect(stored.type).toBe('plan');
+    expect(stored.location).toBe('Hall B');
+    expect(stored.destination).toBe('Hall B');
+  });
+
+  test('import rejects a missing destination, a bad type, and a bad time zone', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const planRes = await request(app)
+      .post('/api/plans')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'trip',
+        name: 'Paris',
+        destination: 'Paris',
+        timeZone: 'UTC',
+      });
+    expect(planRes.status).toBe(201);
+
+    const missing = await request(app)
+      .post('/api/plans/import')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .field('map', columnMap)
+      .field('type', 'trip')
+      .field('timeZone', 'UTC')
+      .attach('file', Buffer.from(parisCsv, 'utf8'), 'import.csv');
+    expect(missing.status).toBe(400);
+    expect(missing.body.message).toBe('Destination is required');
+
+    const badType = await postImport(ada.token, parisCsv, 'import.csv', { type: 'balloon' });
+    expect(badType.status).toBe(400);
+    expect(badType.body.message).toBe('Type must be trip or event');
+
+    const badZone = await postImport(ada.token, parisCsv, 'import.csv', { timeZone: 'EST' });
+    expect(badZone.status).toBe(400);
+    expect(badZone.body.message).toBe('Time zone must be an IANA name');
+    expect(await Plan.countDocuments()).toBe(1);
     expect(await Event.countDocuments()).toBe(0);
   });
 });
