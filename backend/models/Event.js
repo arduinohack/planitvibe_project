@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
+const { activityTypeWriteError } = require('../utils/activityTypeFields');
 
 const flightLegSchema = new mongoose.Schema({
   origin: { type: String, default: '' },
@@ -26,7 +27,16 @@ const eventSchema = new mongoose.Schema({
   // Stored place point. Weather uses this before a Place ID lookup.
   latitude: { type: Number },
   longitude: { type: Number },
-  type: { type: String, required: true },  // 'flight', 'hotel', etc.
+  type: {
+    type: String,
+    required: true, // 'flight', 'drive', 'hotel', etc. The stored Drive value is drive.
+    validate: {
+      validator(value) {
+        return activityTypeWriteError(value) == null;
+      },
+      message: 'Activity type car is no longer valid',
+    },
+  },
   cost: { type: Number, default: 0 },
   startTime: { type: Date },
   timeZone: { type: String, default: '' }, // Kept equal to startTimeZone for older readers

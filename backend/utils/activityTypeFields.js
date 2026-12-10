@@ -21,7 +21,27 @@ const SHARED_FIELDS = [
   'endTimeZone',
 ];
 
+// Known stored types. drive, public_transport, and walking_or_cycling are shared fields only.
+const ACTIVITY_TYPES = [
+  'flight',
+  'train',
+  'drive',
+  'car_service',
+  'dining',
+  'hotel',
+  'tour',
+  'attraction',
+  'cruise',
+  'ceremony',
+  'reception',
+  'shuttle',
+  'custom',
+  'public_transport',
+  'walking_or_cycling',
+];
+
 // Field → activity types that keep it. Schema default is '' only for customType.
+// drive, public_transport, and walking_or_cycling are omitted: shared fields only.
 const FIELD_TYPES = {
   originTimeZone: ['flight', 'train'],
   destinationTimeZone: ['flight', 'train'],
@@ -41,6 +61,12 @@ const CLEARED_VALUE = {
 
 function normalizeType(type) {
   return typeof type === 'string' ? type.trim().toLowerCase() : '';
+}
+
+// Retired stored value. drive is the Drive type. Other free-string types stay valid.
+function activityTypeWriteError(type) {
+  if (normalizeType(type) === 'car') return 'Activity type car is no longer valid';
+  return null;
 }
 
 function hasOwn(source, field) {
@@ -119,7 +145,9 @@ function assertTypeRequirements(type, fields) {
 }
 
 module.exports = {
+  ACTIVITY_TYPES,
   specificFieldsFor,
   applyTypeChange,
   assertTypeRequirements,
+  activityTypeWriteError,
 };

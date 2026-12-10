@@ -3626,6 +3626,10 @@ class PlanProvider extends ChangeNotifier {
       case ActivityType.carService:
       case ActivityType.drive:
         return Icons.directions_car;
+      case ActivityType.publicTransport:
+        return Icons.directions_transit;
+      case ActivityType.walkingOrCycling:
+        return Icons.directions_walk;
       case ActivityType.taxi:
         return Icons.local_taxi;
       case ActivityType.bus:

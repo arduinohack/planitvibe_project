@@ -44,8 +44,10 @@ import 'plan_people_screen.dart';
 const activityTypes = [
   'flight',
   'train',
-  'car',
+  'drive',
   'car_service',
+  'public_transport',
+  'walking_or_cycling',
   'dining',
   'hotel',
   'tour',
@@ -61,8 +63,12 @@ const activityTypes = [
 const _activityTypeLabels = {
   'flight': 'Flight',
   'train': 'Train',
+  'drive': 'Drive',
+  // Stored car rows still display as Drive until migrate-car-to-drive.js runs.
   'car': 'Drive',
   'car_service': 'Car Service',
+  'public_transport': 'Public Transport',
+  'walking_or_cycling': 'Walking or Cycling',
   'dining': 'Dining',
   'hotel': 'Hotel',
   'tour': 'Tour',
@@ -106,10 +112,11 @@ enum _ActivityInput {
 /// Name, start, end, duration, details, and cost stay above the separator
 /// for every type. These sets are the fields that sit below it.
 const _locationTypes = {
-  'car',
   'drive',
   'car_service',
   'carservice',
+  'public_transport',
+  'walking_or_cycling',
   'dining',
   'hotel',
   'tour',
@@ -124,10 +131,11 @@ const _locationTypes = {
 };
 
 const _placeIdTypes = {
-  'car',
   'drive',
   'car_service',
   'carservice',
+  'public_transport',
+  'walking_or_cycling',
   'shuttle',
   'dining',
   'hotel',
@@ -639,10 +647,15 @@ class _ActivityCardContent {
   const _ActivityCardContent({required this.above, required this.below});
 }
 
+String _readActivityType(String stored) {
+  if (stored.trim().toLowerCase() == 'car') return 'drive';
+  return stored;
+}
+
 String _activityStoredType(Activity activity) {
   final label = activity.typeLabel.trim();
-  if (label.isNotEmpty) return label;
-  return activity.type.name;
+  if (label.isNotEmpty) return _readActivityType(label);
+  return _readActivityType(activity.type.name);
 }
 
 _ActivityCardContent _activityCardContent(
@@ -3829,9 +3842,9 @@ class _ExtraLeg {
 
 String _storedActivityType(Activity? activity) {
   if (activity == null) return activityTypes.first;
-  final stored = activity.typeLabel.trim().isEmpty
+  final stored = _readActivityType(activity.typeLabel.trim().isEmpty
       ? activity.type.name
-      : activity.typeLabel.trim();
+      : activity.typeLabel.trim());
   for (final type in activityTypes) {
     if (type.toLowerCase() == stored.toLowerCase()) return type;
   }

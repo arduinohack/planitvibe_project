@@ -16,6 +16,7 @@ const {
   updateActivity,
   deleteActivity,
 } = require('../routes/events');
+const { ACTIVITY_TYPES } = require('./activityTypeFields');
 
 const XAI_ENDPOINT = 'https://api.x.ai/v1/responses';
 const XAI_MODEL = 'grok-4.7';
@@ -43,22 +44,6 @@ const TYPE_ALIASES = {
   museum: 'attraction',
   sightseeing: 'attraction',
 };
-
-const ACTIVITY_TYPES = [
-  'flight',
-  'train',
-  'car',
-  'car_service',
-  'dining',
-  'hotel',
-  'tour',
-  'attraction',
-  'cruise',
-  'ceremony',
-  'reception',
-  'shuttle',
-  'custom',
-];
 
 const COMMAND_SCHEMA = {
   type: 'object',

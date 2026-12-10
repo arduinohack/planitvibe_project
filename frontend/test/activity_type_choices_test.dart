@@ -2,9 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:planitvibe_frontend/screens/plan_detail_screen.dart';
 
 void main() {
-  test('activity type choices are A to Z and car stays Drive', () {
+  test('activity type choices are A to Z and drive stays Drive', () {
+    expect(activityTypeLabel('drive'), 'Drive');
     expect(activityTypeLabel('car'), 'Drive');
-    final choices = activityTypeChoices('car');
+    final choices = activityTypeChoices('drive');
     expect(
       [for (final type in choices) activityTypeLabel(type)],
       [
@@ -18,14 +19,21 @@ void main() {
         'Drive',
         'Flight',
         'Hotel',
+        'Public Transport',
         'Reception',
         'Shuttle',
         'Tour',
         'Train',
+        'Walking or Cycling',
       ],
     );
-    expect(choices, contains('car'));
-    expect(choices, isNot(contains('drive')));
+    expect(choices, contains('drive'));
+    expect(choices, contains('car_service'));
+    expect(choices, contains('public_transport'));
+    expect(choices, contains('walking_or_cycling'));
+    expect(choices, isNot(contains('car')));
+    expect(activityTypeLabel('public_transport'), 'Public Transport');
+    expect(activityTypeLabel('walking_or_cycling'), 'Walking or Cycling');
   });
 
   test('an unknown stored type stays first and is not renamed', () {

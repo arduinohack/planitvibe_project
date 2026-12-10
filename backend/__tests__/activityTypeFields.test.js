@@ -1,7 +1,9 @@
 const {
+  ACTIVITY_TYPES,
   specificFieldsFor,
   applyTypeChange,
   assertTypeRequirements,
+  activityTypeWriteError,
 } = require('../utils/activityTypeFields');
 
 const flight = {
@@ -179,5 +181,106 @@ describe('activityTypeFields', () => {
     expect(specificFieldsFor('shuttle')).not.toContain('originTimeZone');
     expect(specificFieldsFor('dining')).not.toContain('confirmation');
     expect(assertTypeRequirements('shuttle', {})).toBeNull();
+  });
+
+  test('public transport and walking or cycling are shared fields only', () => {
+    expect(ACTIVITY_TYPES).toEqual(expect.arrayContaining([
+      'drive',
+      'car_service',
+      'public_transport',
+      'walking_or_cycling',
+    ]));
+    expect(ACTIVITY_TYPES).not.toContain('car');
+    expect(specificFieldsFor('drive')).not.toContain('originTimeZone');
+    expect(specificFieldsFor('drive')).not.toContain('destinationTimeZone');
+    expect(specificFieldsFor('drive')).not.toContain('roomNumber');
+
+    for (const type of ['public_transport', 'walking_or_cycling']) {
+      expect(specificFieldsFor(type)).toEqual([]);
+      expect(assertTypeRequirements(type, {})).toBeNull();
+    }
+
+    const transit = applyTypeChange(flight, 'public_transport', {});
+    expect(transit.type).toBe('public_transport');
+    expect(transit.name).toBe('AA 100');
+    expect(transit.startTime).toBe(flight.startTime);
+    expect(transit.endTime).toBe(flight.endTime);
+    expect(transit.location).toBe('JFK');
+    expect(transit.planId).toBe('plan-1');
+    expect(transit.originTimeZone).toBeUndefined();
+    expect(transit.destinationTimeZone).toBeUndefined();
+    expect(transit.gate).toBeUndefined();
+    expect(transit.baggageClaim).toBeUndefined();
+
+    const stay = {
+      type: 'hotel',
+      name: 'Inn',
+      location: 'Paris',
+      cost: 80,
+      roomNumber: '12',
+      startTime: flight.startTime,
+    };
+    const walking = applyTypeChange(stay, 'walking_or_cycling', {});
+    expect(walking.type).toBe('walking_or_cycling');
+    expect(walking.name).toBe('Inn');
+    expect(walking.location).toBe('Paris');
+    expect(walking.cost).toBe(80);
+    expect(walking.startTime).toBe(stay.startTime);
+    expect(walking.roomNumber).toBeUndefined();
+
+    const backToHotel = applyTypeChange(walking, 'hotel', {});
+    expect(backToHotel.name).toBe('Inn');
+    expect(backToHotel.location).toBe('Paris');
+    expect(backToHotel.cost).toBe(80);
+    expect(backToHotel.roomNumber).toBeUndefined();
+
+    const backToFlight = applyTypeChange(transit, 'flight', {
+      originTimeZone: 'America/New_York',
+      destinationTimeZone: 'Europe/Paris',
+    });
+    expect(backToFlight.name).toBe('AA 100');
+    expect(backToFlight.location).toBe('JFK');
+    expect(backToFlight.gate).toBeUndefined();
+    expect(assertTypeRequirements(backToFlight.type, backToFlight)).toBeNull();
+  });
+
+  test('drive keeps shared fields, clears specific fields, and car is rejected', () => {
+    expect(specificFieldsFor('drive')).toEqual([]);
+    expect(assertTypeRequirements('drive', {})).toBeNull();
+    expect(activityTypeWriteError('car')).toBe('Activity type car is no longer valid');
+    expect(activityTypeWriteError(' Car ')).toBe('Activity type car is no longer valid');
+    expect(activityTypeWriteError('drive')).toBeNull();
+    expect(activityTypeWriteError('car_service')).toBeNull();
+    expect(activityTypeWriteError('balloon')).toBeNull();
+
+    const driving = applyTypeChange(flight, 'drive', {});
+    expect(driving.type).toBe('drive');
+    expect(driving.name).toBe('AA 100');
+    expect(driving.startTime).toBe(flight.startTime);
+    expect(driving.endTime).toBe(flight.endTime);
+    expect(driving.location).toBe('JFK');
+    expect(driving.planId).toBe('plan-1');
+    expect(driving.originTimeZone).toBeUndefined();
+    expect(driving.destinationTimeZone).toBeUndefined();
+    expect(driving.gate).toBeUndefined();
+    expect(driving.baggageClaim).toBeUndefined();
+
+    const stay = {
+      type: 'hotel',
+      name: 'Inn',
+      location: 'Paris',
+      cost: 80,
+      roomNumber: '12',
+      bookingReference: 'BK1',
+      startTime: flight.startTime,
+    };
+    const fromHotel = applyTypeChange(stay, 'drive', {});
+    expect(fromHotel.type).toBe('drive');
+    expect(fromHotel.name).toBe('Inn');
+    expect(fromHotel.location).toBe('Paris');
+    expect(fromHotel.cost).toBe(80);
+    expect(fromHotel.bookingReference).toBe('BK1');
+    expect(fromHotel.startTime).toBe(stay.startTime);
+    expect(fromHotel.roomNumber).toBeUndefined();
   });
 });

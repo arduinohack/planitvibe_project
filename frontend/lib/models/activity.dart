@@ -519,7 +519,14 @@ class Activity {
       case 'carservice':
         return ActivityType.carService;
       case 'drive':
+      case 'car':
         return ActivityType.drive;
+      case 'public_transport':
+      case 'publictransport':
+        return ActivityType.publicTransport;
+      case 'walking_or_cycling':
+      case 'walkingorcycling':
+        return ActivityType.walkingOrCycling;
       case 'bus':
         return ActivityType.bus;
       case 'ferry':

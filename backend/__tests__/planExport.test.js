@@ -144,7 +144,7 @@ async function seedPlan(owner) {
   await Event.create({
     _id: 'activity-should-stay-out',
     name: 'Airport',
-    type: 'car',
+    type: 'drive',
     planId,
     ownerId: owner.userId,
     eventNum: 2,
@@ -224,7 +224,7 @@ describe('plan export', () => {
     expect(table[1][9]).toBe('');
     expect(table[2]).toEqual([
       'Airport',
-      'car',
+      'drive',
       '10/05/26 10:00 EDT',
       '10/05/26 11:00 CDT',
       '120',
@@ -272,7 +272,7 @@ describe('plan export', () => {
     expect(sheet).toContain('<t>name</t>');
     expect(sheet).toContain('<t>type</t>');
     expect(sheet).toContain('<t>cost</t>');
-    expect(sheet).toContain('<t>car</t>');
+    expect(sheet).toContain('<t>drive</t>');
     expect(sheet).toContain('<v>12.5</v>');
     expect(sheet).not.toContain('activity-should-stay-out');
   });

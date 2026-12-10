@@ -6,7 +6,7 @@ const Plan = require('../models/Plan');
 const PlanUser = require('../models/PlanUser');
 const authMiddleware = require('../middleware/auth');
 const { canonicalMembershipRole } = require('../middleware/roleCheck');
-const { applyTypeChange, assertTypeRequirements } = require('../utils/activityTypeFields');
+const { applyTypeChange, assertTypeRequirements, activityTypeWriteError } = require('../utils/activityTypeFields');
 const { recordActivityRevision } = require('../utils/recordActivityRevision');
 const { syncPlanDates } = require('../utils/syncPlanDates');
 const { resolveActivitySchedule, resolveActivityZones, compareStoredOrder } = require('../utils/activityTimes');
@@ -164,6 +164,10 @@ async function createActivity(callerId, body) {
     const planId = body && body.planId;
     if (!planId) {
       return { status: 400, body: { message: 'planId is required' } };
+    }
+    const typeError = activityTypeWriteError(body && body.type);
+    if (typeError) {
+      return { status: 400, body: { message: typeError } };
     }
     const archived = await archivedMemberResult(planId, callerId);
     if (archived) return archived;
@@ -520,6 +524,10 @@ router.post('/:id/restore', authMiddleware, async (req, res) => {
     if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
       return res.status(400).json({ message: 'Revision snapshot is missing' });
     }
+    const typeError = activityTypeWriteError(snapshot.type);
+    if (typeError) {
+      return res.status(400).json({ message: typeError });
+    }
     const requirementError = assertTypeRequirements(snapshot.type, snapshot);
     if (requirementError) {
       return res.status(400).json({ message: requirementError.message });
@@ -625,6 +633,10 @@ async function updateActivity(callerId, activityId, body) {
       return { status: 400, body: { message: 'Room name must be text' } };
     }
     const nextType = Object.prototype.hasOwnProperty.call(source, 'type') ? source.type : event.type;
+    const typeError = activityTypeWriteError(nextType);
+    if (typeError) {
+      return { status: 400, body: { message: typeError } };
+    }
     const fields = applyTypeChange(event.toObject(), nextType, source);
     const eventPlan = await planIsEvent(event.planId);
     if (!eventPlan) fields.roomName = null;

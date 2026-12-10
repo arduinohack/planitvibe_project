@@ -41,6 +41,10 @@ String _activityScreenTypeLabel(ActivityType type) {
       return 'Car Service';
     case ActivityType.drive:
       return 'Drive';
+    case ActivityType.publicTransport:
+      return 'Public Transport';
+    case ActivityType.walkingOrCycling:
+      return 'Walking or Cycling';
     case ActivityType.taxi:
       return 'Taxi';
     case ActivityType.bus:
