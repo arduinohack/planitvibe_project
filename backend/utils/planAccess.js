@@ -25,6 +25,7 @@ const AI_MESSAGE = 'Upgrade to Plus to use AI.';
 const ATTACH_MESSAGE = 'Upgrade to Plus to add a file.';
 const EXCESS_MESSAGE = 'This plan is read-only on the free trial. Upgrade to PlanItVibe to edit it.';
 const VERIFY_EMAIL_MESSAGE = 'Verify your email before creating a plan.';
+const IMPORT_CREATE_MESSAGE = 'Subscription or free trial required to create a plan';
 
 function userIdOf(value) {
   if (value == null) return '';
@@ -221,6 +222,14 @@ async function startTrial(userId, now) {
   }
 }
 
+// Import creates an owned plan. Same paid and trial fields as preparePlanCreate,
+// without starting a trial for someone who is not already inside one.
+async function prepareImportCreate(userId) {
+  const user = await loadAccessUser(userId);
+  if (isPlus(user) || trialIsActive(user)) return allowed();
+  return { status: 403, message: IMPORT_CREATE_MESSAGE };
+}
+
 async function preparePlanCreate(userId) {
   const id = userIdOf(userId);
   const [user, plansOwned] = await Promise.all([
@@ -305,12 +314,14 @@ module.exports = {
   ATTACH_MESSAGE,
   EXCESS_MESSAGE,
   VERIFY_EMAIL_MESSAGE,
+  IMPORT_CREATE_MESSAGE,
   excessPlanIds,
   hasActivePaidSubscription,
   showAdsFor,
   showAdsForUserId,
   accessSummary,
   preparePlanCreate,
+  prepareImportCreate,
   preparePlanRecall,
   preparePlanDelete,
   prepareExport,

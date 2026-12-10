@@ -206,6 +206,10 @@ describe('csv plan import', () => {
     expect(again.body.inserted).toBe(1);
     expect(again.body.skipped).toBe(0);
 
+    await User.updateOne(
+      { _id: grace.userId },
+      { $set: { tier: 'plus', plusActive: true, subscriptionStatus: 'active' } },
+    );
     const graceImport = await postImport(
       grace.token,
       planId,
@@ -219,6 +223,81 @@ describe('csv plan import', () => {
     expect(graceMembers[0].role).toBe('Owner');
     expect(await PlanUser.findOne({ planId: graceImport.body.planId, userId: ada.userId })).toBeNull();
     expect(await PlanUser.findOne({ planId: graceImport.body.planId, userId: alan.userId })).toBeNull();
+  });
+
+  test('a past trial with no subscription cannot import', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const planRes = await request(app)
+      .post('/api/plans')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'trip',
+        name: 'Paris',
+        destination: 'Paris',
+        timeZone: 'UTC',
+      });
+    expect(planRes.status).toBe(201);
+    const planId = planRes.body.plan._id;
+    await User.updateOne(
+      { _id: ada.userId },
+      {
+        $set: {
+          tier: 'trial',
+          plusActive: false,
+          subscriptionStatus: '',
+          trialStartedAt: new Date('2020-01-01T00:00:00.000Z'),
+          trialEndsAt: new Date('2020-01-15T00:00:00.000Z'),
+        },
+      },
+    );
+
+    const beforePlans = await Plan.countDocuments();
+    const beforeEvents = await Event.countDocuments();
+    const beforeMembers = await PlanUser.countDocuments();
+    const denied = await postImport(ada.token, planId, parisCsv);
+    expect(denied.status).toBe(403);
+    expect(denied.body.message).toBe('Subscription or free trial required to create a plan');
+    expect(await Plan.countDocuments()).toBe(beforePlans);
+    expect(await Event.countDocuments()).toBe(beforeEvents);
+    expect(await PlanUser.countDocuments()).toBe(beforeMembers);
+  });
+
+  test('a collaborator who never started a trial cannot import', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const grace = await registerAndLogin({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace@example.com',
+    });
+    const planRes = await request(app)
+      .post('/api/plans')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'trip',
+        name: 'Paris',
+        destination: 'Paris',
+        timeZone: 'UTC',
+      });
+    expect(planRes.status).toBe(201);
+    const planId = planRes.body.plan._id;
+    await acceptRole(ada.token, grace.token, planId, 'grace@example.com', 'Collaborator');
+
+    const beforePlans = await Plan.countDocuments();
+    const beforeEvents = await Event.countDocuments();
+    const denied = await postImport(grace.token, planId, parisCsv);
+    expect(denied.status).toBe(403);
+    expect(denied.body.message).toBe('Subscription or free trial required to create a plan');
+    expect(await Plan.countDocuments()).toBe(beforePlans);
+    expect(await Event.countDocuments()).toBe(beforeEvents);
+    expect(await PlanUser.countDocuments({ userId: grace.userId, role: 'Owner' })).toBe(0);
   });
 
   test('a guest import is 403 and creates nothing', async () => {

@@ -45,6 +45,7 @@ const { findActivityWithPlace } = require('../utils/activityPlace');
 const { spansByPlanId } = require('../utils/activityDateSpan');
 const {
   preparePlanCreate,
+  prepareImportCreate,
   preparePlanRecall,
   preparePlanDelete,
   prepareExport,
@@ -1035,6 +1036,10 @@ router.post('/:planId/import', authMiddleware, async (req, res) => {
     if (!role && String(source.ownerId) === String(callerId)) role = 'Owner';
     if (role !== 'Owner' && role !== 'Collaborator') {
       return res.status(403).json({ message: 'Only Owner or Collaborator can import a plan' });
+    }
+    const ownerGate = await prepareImportCreate(callerId);
+    if (ownerGate.status !== 200) {
+      return res.status(ownerGate.status).json(planGateBody(ownerGate));
     }
 
     let file;
