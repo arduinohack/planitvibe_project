@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../api/plan_title_image.dart';
+import '../config/config.dart';
 import '../config/constants.dart';
 import '../models/activity.dart';
 import '../models/activity_reaction.dart';
@@ -790,24 +791,74 @@ _ActivityCardContent _activityCardContent(
   return _ActivityCardContent(above: above, below: below);
 }
 
+bool _isDirectionsStop(Activity activity) {
+  if (activity.googlePlaceId.trim().isNotEmpty) return true;
+  return (activity.location?.trim().isNotEmpty ?? false);
+}
+
+String _directionsPlaceText(Activity activity) {
+  final location = activity.location?.trim() ?? '';
+  if (location.isNotEmpty) return location;
+  final name = activity.name.trim();
+  if (name.isNotEmpty) return name;
+  return activity.googlePlaceId.trim();
+}
+
+/// Nearest earlier row in [sorted] that has a place id or a location.
+Activity? _priorDirectionsStop(List<Activity> sorted, Activity activity) {
+  final id = activity.id?.trim() ?? '';
+  var index = id.isEmpty
+      ? -1
+      : sorted.lastIndexWhere((item) => (item.id?.trim() ?? '') == id);
+  if (index < 0) {
+    index = sorted.lastIndexWhere((item) => identical(item, activity));
+  }
+  if (index < 0) return null;
+  for (var earlier = index - 1; earlier >= 0; earlier--) {
+    if (_isDirectionsStop(sorted[earlier])) return sorted[earlier];
+  }
+  return null;
+}
+
+/// True when Maps should start from the device. That is no prior stop, no
+/// start time, or now is on or after the start minus [bufferHours].
+bool _directionsFromCurrentLocation({
+  required Activity activity,
+  required Activity? prior,
+  required int bufferHours,
+  required DateTime now,
+}) {
+  if (prior == null) return true;
+  final start = activity.startTime;
+  if (start == null) return true;
+  final hours = bufferHours < 0 ? 0 : bufferHours;
+  final bufferStart = start.toUtc().subtract(Duration(hours: hours));
+  return !now.toUtc().isBefore(bufferStart);
+}
+
 /// Driving directions when the activity has a stored Google Place ID.
 /// The maps URL is built on the device from that id. Opening it still needs a maps app.
-Uri? _activityDirectionsUri(Activity activity) {
+/// [originStop] adds that stop as the driving origin.
+Uri? _activityDirectionsUri(Activity activity, {Activity? originStop}) {
   final placeId = activity.googlePlaceId.trim();
   if (placeId.isEmpty) return null;
-  final location = activity.location?.trim() ?? '';
-  final name = activity.name.trim();
-  final destination = location.isNotEmpty
-      ? location
-      : name.isNotEmpty
-          ? name
-          : placeId;
-  return Uri.https('www.google.com', '/maps/dir/', {
+  final destination = _directionsPlaceText(activity);
+  if (destination.isEmpty) return null;
+  final query = <String, String>{
     'api': '1',
     'destination': destination,
     'destination_place_id': placeId,
     'travelmode': 'driving',
-  });
+  };
+  if (originStop != null) {
+    final origin = _directionsPlaceText(originStop);
+    if (origin.isNotEmpty) {
+      query['origin'] = origin;
+      final originPlaceId = originStop.googlePlaceId.trim();
+      if (originPlaceId.isNotEmpty) query['origin_place_id'] = originPlaceId;
+    }
+  }
+  return Uri.https('www.google.com', '/maps/dir/', query);
 }
 
 class _PlusArrowIcon extends StatelessWidget {
@@ -2820,9 +2871,35 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   }
 
   Future<void> _openDirections(Activity activity) async {
-    final uri = _activityDirectionsUri(activity);
-    if (uri == null) return;
+    if (_activityDirectionsUri(activity) == null) return;
     final messenger = ScaffoldMessenger.of(context);
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final bufferHours = await AppConfig.directionsBufferHours(
+      userProvider.currentUserId,
+    );
+    if (!mounted) return;
+    final sorted = activitiesByUtcStart(planProvider.itineraryActivities);
+    final prior = _priorDirectionsStop(sorted, activity);
+    final fromCurrent = _directionsFromCurrentLocation(
+      activity: activity,
+      prior: prior,
+      bufferHours: bufferHours,
+      now: DateTime.now(),
+    );
+    final uri = fromCurrent
+        ? _activityDirectionsUri(activity)
+        : _activityDirectionsUri(activity, originStop: prior);
+    if (uri == null) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          fromCurrent ? 'From current location' : 'From prior activity location',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!opened && mounted) {
