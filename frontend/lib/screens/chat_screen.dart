@@ -7,6 +7,7 @@ class ChatScreen extends StatefulWidget {
   final String planId;
   final bool canSend;
   final bool guest;
+  final bool unavailable;
   final PlanPresenceConnection connection;
   final String? currentUserId;
 
@@ -16,6 +17,7 @@ class ChatScreen extends StatefulWidget {
     required this.canSend,
     required this.connection,
     this.guest = false,
+    this.unavailable = false,
     this.currentUserId,
   });
 
@@ -32,6 +34,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _messageController.addListener(_onDraftChanged);
+    if (widget.unavailable) return;
     widget.connection.watchChat(
       onHistory: _applyHistory,
       onMessage: _appendMessage,
@@ -96,6 +99,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.unavailable) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Chat')),
+        body: const Center(child: Text('Chat is not available.')),
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     final draft = _messageController.text.trim();
     return Scaffold(

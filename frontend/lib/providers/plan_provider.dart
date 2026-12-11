@@ -314,6 +314,7 @@ Plan _planWithSourceId(Plan plan, String sourcePlanId) {
     linkStart: plan.linkStart,
     linkEnd: plan.linkEnd,
     hiddenFields: plan.hiddenFields,
+    guestChatMode: plan.guestChatMode,
     status: plan.status,
     archiveDescription: plan.archiveDescription,
     archivedAt: plan.archivedAt,
@@ -348,6 +349,7 @@ Plan _planWithOwner(Plan plan, String ownerId) {
     linkStart: plan.linkStart,
     linkEnd: plan.linkEnd,
     hiddenFields: plan.hiddenFields,
+    guestChatMode: plan.guestChatMode,
     status: plan.status,
     archiveDescription: plan.archiveDescription,
     archivedAt: plan.archivedAt,
@@ -397,6 +399,7 @@ Plan _planKeepingActivitySpan(
     linkStart: updated.linkStart,
     linkEnd: updated.linkEnd,
     hiddenFields: updated.hiddenFields,
+    guestChatMode: updated.guestChatMode,
     status: updated.status,
     archiveDescription: updated.archiveDescription,
     archivedAt: updated.archivedAt,
@@ -2608,6 +2611,55 @@ class PlanProvider extends ChangeNotifier {
       return PlanUpdateResult(status: 200, plan: reloaded ?? updated);
     } catch (e) {
       logger.e('Error updating plan: $e');
+      return const PlanUpdateResult();
+    }
+  }
+
+  /// PUT /api/plans/:planId/guest-chat-mode. Owner or Collaborator only.
+  /// [guestChatMode] is interact, read_only, or none.
+  Future<PlanUpdateResult> updateGuestChatMode({
+    required String planId,
+    required String guestChatMode,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const PlanUpdateResult(status: 401);
+      }
+      final response = await http.put(
+        Uri.parse('$backendBaseUrl$apiPlans/$planId/guest-chat-mode'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({'guestChatMode': guestChatMode}),
+      );
+      if (response.statusCode != 200) {
+        return PlanUpdateResult(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body),
+        );
+      }
+      final data = json.decode(response.body);
+      final planJson = data is Map ? data['plan'] : null;
+      if (planJson is! Map) return const PlanUpdateResult(status: 200);
+      final updated = Plan.fromJson(Map<String, dynamic>.from(planJson));
+      _plans = [
+        for (final plan in _plans)
+          if (plan.id == planId)
+            _planKeepingActivitySpan(updated, plan)
+          else
+            plan,
+      ];
+      notifyListeners();
+      await _reloadPlan(planId, token);
+      Plan? reloaded;
+      for (final plan in _plans) {
+        if (plan.id == planId) reloaded = plan;
+      }
+      return PlanUpdateResult(status: 200, plan: reloaded ?? updated);
+    } catch (e) {
+      logger.e('Error updating guest chat mode: $e');
       return const PlanUpdateResult();
     }
   }

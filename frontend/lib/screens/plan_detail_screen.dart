@@ -3103,8 +3103,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       MaterialPageRoute(
         builder: (context) => ChatScreen(
           planId: plan.id,
-          canSend: canAddActivity(role),
-          guest: role == 'Guest',
+          canSend: guestChatAllowsSend(role, plan.guestChatMode),
+          guest: storedRoleIsGuest(role),
+          unavailable: guestChatUnavailable(role, plan.guestChatMode),
           connection: connection,
           currentUserId: userProvider.currentUserId ?? _selfId,
         ),
@@ -3116,6 +3117,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   Widget build(BuildContext context) {
     final planProvider = Provider.of<PlanProvider>(context);
     final shownPlan = _shownPlan(planProvider);
+    final viewerId = context.watch<UserProvider>().currentUserId;
+    final appBarRole = planProvider.viewerStoredRole(shownPlan.id, viewerId);
+    final hideChat = guestChatUnavailable(appBarRole, shownPlan.guestChatMode);
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -3124,13 +3128,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           maxLines: 1,
         ),
         actions: [
-          TextButton(
-            onPressed: () => _openChat(shownPlan),
-            child: const Text(
-              'Chat',
-              style: TextStyle(color: Colors.white),
+          if (!hideChat)
+            TextButton(
+              onPressed: () => _openChat(shownPlan),
+              child: const Text(
+                'Chat',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
-          ),
           TextButton(
             onPressed: () => _openPeople(shownPlan),
             child: const Text(
@@ -6926,6 +6931,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   late final bool _openedAutoStart;
   late final bool _openedAutoEnd;
   late final Set<String> _openedHidden;
+  late final String _openedGuestChatMode;
+  late String _guestChatMode;
   late final String _openedRoomLabel;
   late final String _openedType;
   late String _type;
@@ -6977,6 +6984,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _openedAutoStart = _autoStart;
     _openedAutoEnd = _autoEnd;
     _openedHidden = Set<String>.from(_hiddenFields);
+    _guestChatMode = guestChatModeOf(plan.guestChatMode);
+    _openedGuestChatMode = _guestChatMode;
     _openedRoomLabel = _roomLabelController.text.trim();
   }
 
@@ -7013,6 +7022,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         _autoStart != _openedAutoStart ||
         _autoEnd != _openedAutoEnd ||
         !_sameHidden(_hiddenFields, _openedHidden) ||
+        _guestChatMode != _openedGuestChatMode ||
         _type != _openedType ||
         (isEventPlan(_type) &&
             _roomLabelController.text.trim() != _openedRoomLabel);
@@ -7140,6 +7150,36 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     if (result.status != 200 || result.plan == null) {
       setState(() => _error = result.error ?? 'Could not update plan');
       return;
+    }
+    if (_guestChatMode != _openedGuestChatMode) {
+      final modeResult = await planProvider.updateGuestChatMode(
+        planId: widget.plan.id,
+        guestChatMode: _guestChatMode,
+        token: userProvider.token,
+      );
+      if (!mounted) return;
+      if (modeResult.status == 401) {
+        await _endSession();
+        return;
+      }
+      if (modeResult.status == 403) {
+        messenger.showSnackBar(const SnackBar(content: Text('Not allowed')));
+        return;
+      }
+      if (modeResult.status == 402) {
+        await showPlusUpgradeDialog(
+          context,
+          message: modeResult.error ?? 'Upgrade to Plus to edit this plan.',
+          token: userProvider.token,
+        );
+        return;
+      }
+      if (modeResult.status != 200 || modeResult.plan == null) {
+        setState(
+          () => _error = modeResult.error ?? 'Could not update guest chat',
+        );
+        return;
+      }
     }
     _budgetController.text = _costBoxText(result.plan!.budget);
     Navigator.pop(context);
@@ -7295,6 +7335,41 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             title: const Text('Auto-calculate end date'),
             value: _autoEnd,
             onChanged: (value) => setState(() => _autoEnd = value),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text(
+              'Guest chat',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: guestChatInteract,
+                    label: Text('Full interaction'),
+                  ),
+                  ButtonSegment(
+                    value: guestChatReadOnly,
+                    label: Text('Read only'),
+                  ),
+                  ButtonSegment(
+                    value: guestChatNone,
+                    label: Text('None'),
+                  ),
+                ],
+                selected: {_guestChatMode},
+                onSelectionChanged: (next) {
+                  setState(() => _guestChatMode = next.first);
+                },
+              ),
+            ),
           ),
           const Padding(
             padding: EdgeInsets.only(top: 12),

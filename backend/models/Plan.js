@@ -14,6 +14,12 @@ const planSchema = new mongoose.Schema({
   location: { type: String, required: function() { return this.type === 'plan'; } },  // Venue for events
   budget: { type: Number, default: 0 },
   hiddenFields: { type: [String], default: [] },
+  // How Guests use plan chat. Owner and Collaborator are unchanged.
+  guestChatMode: {
+    type: String,
+    enum: ['interact', 'read_only', 'none'],
+    default: 'read_only',
+  },
   planningState: { type: String, enum: ['initial', 'reviewing', 'complete'], default: 'initial' },
   timeZone: { type: String, required: false },
   // Event plans only. Trip updates leave this alone.

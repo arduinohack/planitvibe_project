@@ -7,6 +7,23 @@ const { canonicalMembershipRole } = require('../middleware/roleCheck');
 const { memberDisplayName, memberMayPost } = require('./presence');
 
 const CHAT_HISTORY_LIMIT = 50;
+const GUEST_CHAT_MODES = new Set(['interact', 'read_only', 'none']);
+
+function normalizeGuestChatMode(value) {
+  return GUEST_CHAT_MODES.has(value) ? value : 'read_only';
+}
+
+// Owner and Collaborator always may read. A Guest may read unless the mode is none.
+function guestMayReadChat(role, mode) {
+  if (role !== 'Guest') return true;
+  return mode === 'interact' || mode === 'read_only';
+}
+
+// Owner and Collaborator always may post. A Guest may post only in interact.
+function guestMaySendChat(role, mode) {
+  if (role === 'Owner' || role === 'Collaborator') return true;
+  return role === 'Guest' && mode === 'interact';
+}
 
 function mongoReady() {
   const mongoose = require('mongoose');
@@ -45,7 +62,7 @@ async function planMembership(userId, planId) {
   const requested = typeof planId === 'string' ? planId.trim() : '';
   const uid = userId == null ? '' : String(userId).trim();
   if (!requested || !uid) return { ok: false };
-  const plan = await Plan.findById(requested).select('ownerId').lean();
+  const plan = await Plan.findById(requested).select('ownerId guestChatMode').lean();
   if (!plan) return { ok: false };
   const membership = await PlanUser.findOne({
     planId: String(plan._id),
@@ -54,7 +71,12 @@ async function planMembership(userId, planId) {
   let role = canonicalMembershipRole(membership && membership.role);
   if (!role && String(plan.ownerId) === uid) role = 'Owner';
   if (!role) return { ok: false };
-  return { ok: true, planId: String(plan._id), role };
+  return {
+    ok: true,
+    planId: String(plan._id),
+    role,
+    guestChatMode: normalizeGuestChatMode(plan.guestChatMode),
+  };
 }
 
 async function loadPlanChat(planId) {
@@ -95,6 +117,9 @@ async function removePlanChat(planId) {
 module.exports = {
   CHAT_HISTORY_LIMIT,
   CHAT_TEXT_MAX,
+  normalizeGuestChatMode,
+  guestMayReadChat,
+  guestMaySendChat,
   planMembership,
   readChatText,
   loadPlanChat,

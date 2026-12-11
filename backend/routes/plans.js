@@ -7,7 +7,12 @@ const ActivityRevision = require('../models/ActivityRevision');
 const SupportLog = require('../models/SupportLog');
 const { Event } = require('../models/Event');
 const { removePlanReactions } = require('../utils/activityReactions');
-const { loadPlanChat, removePlanChat } = require('../utils/planChat');
+const {
+  loadPlanChat,
+  removePlanChat,
+  normalizeGuestChatMode,
+  guestMayReadChat,
+} = require('../utils/planChat');
 const { compareStoredOrder } = require('../utils/activityTimes');
 const authMiddleware = require('../middleware/auth.js');  // Add this line for token verification
 const { checkPermission } = require('../utils/permissions');
@@ -240,11 +245,12 @@ router.get('/:planId', authMiddleware, async (req, res) => {
   }
 });
 
-// Recent plan chat. Owner, Collaborator, and Guest may read. Posting is the socket.
+// Recent plan chat. Owner and Collaborator may always read.
+// A Guest may read when guestChatMode is interact or read_only. Posting is the socket.
 router.get('/:planId/chat', authMiddleware, async (req, res) => {
   const planId = String(req.params.planId || '');
   try {
-    const plan = await Plan.findById(planId).select('ownerId');
+    const plan = await Plan.findById(planId).select('ownerId guestChatMode');
     if (!plan) {
       return res.status(404).json({ message: 'Plan not found' });
     }
@@ -253,10 +259,47 @@ router.get('/:planId/chat', authMiddleware, async (req, res) => {
     if (!role) {
       return res.status(403).json({ message: 'Not authorized to read plan chat' });
     }
+    if (!guestMayReadChat(role, normalizeGuestChatMode(plan.guestChatMode))) {
+      return res.status(403).json({ message: 'Chat is not available.' });
+    }
     const messages = await loadPlanChat(planId);
     return res.json({ messages });
   } catch (err) {
     console.error('Plan chat error:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// PUT /api/plans/:planId/guest-chat-mode { guestChatMode }
+// Owner or Collaborator only. A Guest cannot change how Guests use chat.
+router.put('/:planId/guest-chat-mode', authMiddleware, async (req, res) => {
+  const planId = String(req.params.planId || '');
+  try {
+    const plan = await Plan.findById(planId);
+    if (!plan) {
+      return res.status(404).json({ message: 'Plan not found' });
+    }
+    const callerId = req.user.userId || req.user.id;
+    const role = await callerPlanRole(plan, callerId);
+    if (role !== 'Owner' && role !== 'Collaborator') {
+      return res.status(403).json({ message: 'Only Owner or Collaborator can change guest chat' });
+    }
+    const gate = await prepareEdit(callerId, planId);
+    if (gate.status !== 200) {
+      return res.status(gate.status).json({ message: gate.message });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const mode = normalizeGuestChatMode(body.guestChatMode);
+    if (body.guestChatMode !== mode) {
+      return res.status(400).json({
+        message: 'Guest chat mode must be interact, read_only, or none',
+      });
+    }
+    plan.guestChatMode = mode;
+    await plan.save();
+    return res.json({ guestChatMode: plan.guestChatMode, plan });
+  } catch (err) {
+    console.error('Guest chat mode error:', err);
     return res.status(500).json({ message: 'Server error' });
   }
 });
@@ -1931,6 +1974,7 @@ router.post('/:planId/copy', authMiddleware, async (req, res) => {
       location: source.location,
       budget: source.budget,
       hiddenFields: Array.isArray(source.hiddenFields) ? source.hiddenFields : [],
+      guestChatMode: normalizeGuestChatMode(source.guestChatMode),
       roomLabel: source.type === 'plan'
         ? (String(source.roomLabel || '').trim() || 'Room')
         : undefined,

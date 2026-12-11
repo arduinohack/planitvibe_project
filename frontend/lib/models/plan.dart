@@ -399,6 +399,44 @@ bool guestCannotSeeField(String? storedRole, List<String> hiddenFields, String f
   return hiddenFields.contains(field);
 }
 
+/// Plan chat for Guests. Missing and unknown values stay read-only.
+const String guestChatInteract = 'interact';
+const String guestChatReadOnly = 'read_only';
+const String guestChatNone = 'none';
+
+String guestChatModeOf(String? value) {
+  switch (value?.trim()) {
+    case guestChatInteract:
+    case guestChatReadOnly:
+    case guestChatNone:
+      return value!.trim();
+    default:
+      return guestChatReadOnly;
+  }
+}
+
+bool storedRoleIsGuest(String? storedRole) {
+  switch (storedRole?.trim().toLowerCase()) {
+    case 'guest':
+    case 'wanderer':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/// Owner and Collaborator can send. A Guest can send only in interact mode.
+bool guestChatAllowsSend(String? storedRole, String? mode) {
+  final role = storedRole?.trim();
+  if (role == 'Owner' || role == 'Collaborator') return true;
+  return storedRoleIsGuest(storedRole) && guestChatModeOf(mode) == guestChatInteract;
+}
+
+/// A Guest in none mode cannot open or read plan chat.
+bool guestChatUnavailable(String? storedRole, String? mode) {
+  return storedRoleIsGuest(storedRole) && guestChatModeOf(mode) == guestChatNone;
+}
+
 String _stringValue(dynamic value, {String fallback = ''}) {
   if (value == null) return fallback;
   if (value is Map) {
@@ -464,6 +502,7 @@ class Plan {
   final DateTime? linkStart;
   final DateTime? linkEnd;
   final List<String> hiddenFields;
+  final String guestChatMode;
   final String status;
   final String archiveDescription;
   final DateTime? archivedAt;
@@ -500,6 +539,7 @@ class Plan {
     this.linkStart,
     this.linkEnd,
     this.hiddenFields = const [],
+    this.guestChatMode = guestChatReadOnly,
     this.status = 'active',
     this.archiveDescription = '',
     this.archivedAt,
@@ -537,6 +577,7 @@ class Plan {
       linkStart: linkStart,
       linkEnd: linkEnd,
       hiddenFields: hiddenFields,
+      guestChatMode: guestChatMode,
       status: status,
       archiveDescription: archiveDescription,
       archivedAt: archivedAt,
@@ -589,6 +630,7 @@ class Plan {
       linkStart: _dateValue(json['linkStart']),
       linkEnd: _dateValue(json['linkEnd']),
       hiddenFields: _stringList(json['hiddenFields']),
+      guestChatMode: guestChatModeOf(json['guestChatMode']?.toString()),
       status: _stringValue(json['status'], fallback: 'active'),
       archiveDescription: _stringValue(json['archiveDescription']),
       archivedAt: _dateValue(json['archivedAt']),

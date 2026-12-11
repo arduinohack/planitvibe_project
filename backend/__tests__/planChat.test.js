@@ -8,7 +8,7 @@ const Plan = require('../models/Plan');
 const PlanUser = require('../models/PlanUser');
 const ChatMessage = require('../models/ChatMessage');
 const { CHAT_TEXT_MAX } = require('../models/ChatMessage');
-const { registerPresence, presenceRoom } = require('../realtime/presence');
+const { registerPresence, presenceRoom, chatRoom } = require('../realtime/presence');
 const { CHAT_HISTORY_LIMIT } = require('../utils/planChat');
 
 jest.setTimeout(30000);
@@ -177,7 +177,7 @@ describe('plan chat', () => {
 
     const broadcast = harness.emitted.filter((row) => row.event === 'newMessage');
     expect(broadcast).toHaveLength(1);
-    expect(broadcast[0].room).toBe(presenceRoom('plan-1'));
+    expect(broadcast[0].room).toBe(chatRoom('plan-1'));
     expect(broadcast[0].payload).toEqual(posted.message);
 
     const saved = await ChatMessage.find({ planId: 'plan-1' }).lean();
@@ -339,5 +339,201 @@ describe('GET /api/plans/:planId/chat', () => {
       name: 'Ada Tester',
       text: 'Saved before restart',
     });
+  });
+});
+
+describe('guest chat mode', () => {
+  async function seed() {
+    await makeUser('alice', 'Ada', 'ada-mode@example.com');
+    await makeUser('bob', 'Grace', 'grace-mode@example.com');
+    await makeUser('gus', 'Guest', 'gus-mode@example.com');
+    await makeUser('eve', 'Eve', 'eve-mode@example.com');
+    const plan = await Plan.create({
+      _id: 'plan-1',
+      type: 'trip',
+      name: 'Paris',
+      destination: 'Paris',
+      ownerId: 'alice',
+      timeZone: 'UTC',
+    });
+    await PlanUser.create({ planId: 'plan-1', userId: 'bob', role: 'Collaborator' });
+    await PlanUser.create({ planId: 'plan-1', userId: 'gus', role: 'Guest' });
+    await ChatMessage.create({
+      planId: 'plan-1',
+      userId: 'alice',
+      text: 'Already posted',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    return plan;
+  }
+
+  function putMode(userId, mode) {
+    const req = request(app)
+      .put('/api/plans/plan-1/guest-chat-mode')
+      .set('Authorization', `Bearer ${sign(userId)}`);
+    if (mode === undefined) return req.send({});
+    return req.send({ guestChatMode: mode });
+  }
+
+  test('defaults to read_only, persists, and a Guest cannot change it', async () => {
+    const plan = await seed();
+    expect(plan.guestChatMode).toBe('read_only');
+
+    const missing = await request(app)
+      .put('/api/plans/missing-plan/guest-chat-mode')
+      .set('Authorization', `Bearer ${sign('alice')}`)
+      .send({ guestChatMode: 'none' });
+    expect(missing.status).toBe(404);
+
+    const guest = await putMode('gus', 'interact');
+    expect(guest.status).toBe(403);
+    const outsider = await putMode('eve', 'none');
+    expect(outsider.status).toBe(403);
+    const invalid = await putMode('alice', 'hidden');
+    expect(invalid.status).toBe(400);
+    expect((await Plan.findById('plan-1')).guestChatMode).toBe('read_only');
+
+    const owner = await putMode('alice', 'interact');
+    expect(owner.status).toBe(200);
+    expect(owner.body.guestChatMode).toBe('interact');
+    expect((await Plan.findById('plan-1')).guestChatMode).toBe('interact');
+
+    const collaborator = await putMode('bob', 'none');
+    expect(collaborator.status).toBe(200);
+    expect(collaborator.body.guestChatMode).toBe('none');
+    const saved = await Plan.findById('plan-1');
+    expect(saved.guestChatMode).toBe('none');
+
+    const read = await request(app)
+      .get('/api/plans/plan-1')
+      .set('Authorization', `Bearer ${sign('alice')}`);
+    expect(read.status).toBe(200);
+    expect(read.body.plan.guestChatMode).toBe('none');
+  });
+
+  test('a Guest in interact mode can send and read', async () => {
+    await seed();
+    await Plan.updateOne({ _id: 'plan-1' }, { guestChatMode: 'interact' });
+    const harness = createHarness();
+    const guest = await harness.connect(sign('gus'));
+    expect(await emitAck(guest.socket, 'join', { planId: 'plan-1' })).toEqual({ ok: true });
+    expect(guest.socket.rooms.has(chatRoom('plan-1'))).toBe(true);
+
+    const posted = await emitAck(guest.socket, 'sendMessage', {
+      planId: 'plan-1',
+      text: 'I can post',
+    });
+    expect(posted.ok).toBe(true);
+    expect(posted.message).toMatchObject({
+      planId: 'plan-1',
+      userId: 'gus',
+      text: 'I can post',
+    });
+    expect(harness.emitted.filter((row) => row.event === 'newMessage')).toEqual([
+      expect.objectContaining({ room: chatRoom('plan-1'), payload: posted.message }),
+    ]);
+
+    const again = await harness.connect(sign('gus'));
+    expect(await emitAck(again.socket, 'loadChat', { planId: 'plan-1' })).toEqual({ ok: true });
+    const history = again.socket.direct.find((row) => row.event === 'chatHistory');
+    expect(history.payload.messages.map((row) => row.text)).toEqual([
+      'Already posted',
+      'I can post',
+    ]);
+
+    const httpGuest = await request(app)
+      .get('/api/plans/plan-1/chat')
+      .set('Authorization', `Bearer ${sign('gus')}`);
+    expect(httpGuest.status).toBe(200);
+    expect(httpGuest.body.messages.map((row) => row.text)).toEqual([
+      'Already posted',
+      'I can post',
+    ]);
+  });
+
+  test('a Guest in read_only mode can read but cannot send', async () => {
+    await seed();
+    await Plan.updateOne({ _id: 'plan-1' }, { guestChatMode: 'read_only' });
+    const harness = createHarness();
+    const guest = await harness.connect(sign('gus'));
+    expect(await emitAck(guest.socket, 'join', { planId: 'plan-1' })).toEqual({ ok: true });
+    expect(guest.socket.rooms.has(chatRoom('plan-1'))).toBe(true);
+    expect(await emitAck(guest.socket, 'sendMessage', {
+      planId: 'plan-1',
+      text: 'Still blocked',
+    })).toEqual({ ok: false });
+    expect(await ChatMessage.countDocuments({ planId: 'plan-1' })).toBe(1);
+
+    expect(await emitAck(guest.socket, 'loadChat', { planId: 'plan-1' })).toEqual({ ok: true });
+    const history = guest.socket.direct.filter((row) => row.event === 'chatHistory');
+    expect(history[history.length - 1].payload.messages.map((row) => row.text)).toEqual([
+      'Already posted',
+    ]);
+
+    const httpGuest = await request(app)
+      .get('/api/plans/plan-1/chat')
+      .set('Authorization', `Bearer ${sign('gus')}`);
+    expect(httpGuest.status).toBe(200);
+    expect(httpGuest.body.messages).toHaveLength(1);
+  });
+
+  test('a Guest in none mode cannot see or send chat; planners still can', async () => {
+    await seed();
+    await Plan.updateOne({ _id: 'plan-1' }, { guestChatMode: 'none' });
+    const harness = createHarness();
+    const guest = await harness.connect(sign('gus'));
+    expect(await emitAck(guest.socket, 'join', { planId: 'plan-1' })).toEqual({ ok: true });
+    expect(guest.socket.rooms.has(presenceRoom('plan-1'))).toBe(true);
+    expect(guest.socket.rooms.has(chatRoom('plan-1'))).toBe(false);
+    expect(guest.socket.direct.filter((row) => row.event === 'chatHistory')).toHaveLength(0);
+    expect(await emitAck(guest.socket, 'sendMessage', {
+      planId: 'plan-1',
+      text: 'No access',
+    })).toEqual({ ok: false });
+    expect(await emitAck(guest.socket, 'loadChat', { planId: 'plan-1' })).toEqual({ ok: false });
+    expect(guest.socket.direct.filter((row) => row.event === 'chatHistory')).toHaveLength(0);
+    expect(await ChatMessage.countDocuments({ text: 'No access' })).toBe(0);
+
+    const alice = await harness.connect(sign('alice'));
+    expect(await emitAck(alice.socket, 'join', { planId: 'plan-1' })).toEqual({ ok: true });
+    expect(alice.socket.rooms.has(chatRoom('plan-1'))).toBe(true);
+    const history = alice.socket.direct.find((row) => row.event === 'chatHistory');
+    expect(history.payload.messages.map((row) => row.text)).toEqual(['Already posted']);
+    const posted = await emitAck(alice.socket, 'sendMessage', {
+      planId: 'plan-1',
+      text: 'Planners still post',
+    });
+    expect(posted.ok).toBe(true);
+    expect(harness.emitted.filter((row) => row.event === 'newMessage')[0].room)
+      .toBe(chatRoom('plan-1'));
+
+    const bob = await harness.connect(sign('bob'));
+    expect(await emitAck(bob.socket, 'loadChat', { planId: 'plan-1' })).toEqual({ ok: true });
+    const bobHistory = bob.socket.direct.find((row) => row.event === 'chatHistory');
+    expect(bobHistory.payload.messages.map((row) => row.text)).toEqual([
+      'Already posted',
+      'Planners still post',
+    ]);
+
+    const httpGuest = await request(app)
+      .get('/api/plans/plan-1/chat')
+      .set('Authorization', `Bearer ${sign('gus')}`);
+    expect(httpGuest.status).toBe(403);
+    expect(httpGuest.body.message).toBe('Chat is not available.');
+
+    const httpOwner = await request(app)
+      .get('/api/plans/plan-1/chat')
+      .set('Authorization', `Bearer ${sign('alice')}`);
+    expect(httpOwner.status).toBe(200);
+    expect(httpOwner.body.messages.map((row) => row.text)).toEqual([
+      'Already posted',
+      'Planners still post',
+    ]);
+
+    const httpCollaborator = await request(app)
+      .get('/api/plans/plan-1/chat')
+      .set('Authorization', `Bearer ${sign('bob')}`);
+    expect(httpCollaborator.status).toBe(200);
+    expect(httpCollaborator.body.messages).toHaveLength(2);
   });
 });

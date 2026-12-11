@@ -3,7 +3,6 @@ const { Server } = require('socket.io');
 const {
   createPresenceStore,
   memberMayJoin,
-  memberMayPost,
   memberDisplayName,
 } = require('../utils/presence');
 const {
@@ -11,10 +10,17 @@ const {
   readChatText,
   loadPlanChat,
   savePlanChatMessage,
+  normalizeGuestChatMode,
+  guestMayReadChat,
+  guestMaySendChat,
 } = require('../utils/planChat');
 
 function presenceRoom(planId) {
   return `plan:${planId}`;
+}
+
+function chatRoom(planId) {
+  return `chat:${planId}`;
 }
 
 function readHandshakeToken(socket) {
@@ -93,12 +99,19 @@ function replyTo(ack, body) {
 async function defaultCanJoin(userId, planId) {
   const membership = await planMembership(userId, planId);
   if (!membership.ok || !memberMayJoin(membership.role)) return { ok: false };
-  return { ok: true, planId: membership.planId };
+  return {
+    ok: true,
+    planId: membership.planId,
+    role: membership.role,
+    guestChatMode: membership.guestChatMode,
+  };
 }
 
 async function defaultCanPost(userId, planId) {
   const membership = await planMembership(userId, planId);
-  if (!membership.ok || !memberMayPost(membership.role)) return { ok: false };
+  if (!membership.ok || !guestMaySendChat(membership.role, membership.guestChatMode)) {
+    return { ok: false };
+  }
   return membership;
 }
 
@@ -128,11 +141,31 @@ async function defaultLoadName(userId) {
 }
 
 function normalizeJoin(result, requestedId) {
-  if (result === true) return { ok: true, planId: requestedId };
+  if (result === true) {
+    return { ok: true, planId: requestedId, role: '', guestChatMode: 'read_only' };
+  }
   if (!result || result.ok !== true) return { ok: false };
   const planId = result.planId != null ? String(result.planId) : requestedId;
   if (!planId) return { ok: false };
-  return { ok: true, planId };
+  return {
+    ok: true,
+    planId,
+    role: typeof result.role === 'string' ? result.role : '',
+    guestChatMode: normalizeGuestChatMode(result.guestChatMode),
+  };
+}
+
+function mayReadChat(decision) {
+  if (!decision || decision.ok !== true) return false;
+  return guestMayReadChat(decision.role, decision.guestChatMode);
+}
+
+function joinChatRoom(socket, planId) {
+  if (socket && typeof socket.join === 'function') socket.join(chatRoom(planId));
+}
+
+function leaveChatRoom(socket, planId) {
+  if (socket && typeof socket.leave === 'function') socket.leave(chatRoom(planId));
 }
 
 function presenceCors(allows) {
@@ -210,7 +243,12 @@ function registerPresence(io, options = {}) {
       }
       socket.join(presenceRoom(decision.planId));
       io.to(presenceRoom(decision.planId)).emit('presence', moved.presence);
-      await emitChatHistory(socket, decision.planId, loadHistory);
+      if (mayReadChat(decision)) {
+        joinChatRoom(socket, decision.planId);
+        await emitChatHistory(socket, decision.planId, loadHistory);
+      } else {
+        leaveChatRoom(socket, decision.planId);
+      }
       replyTo(parts.ack, { ok: true });
     });
 
@@ -232,11 +270,17 @@ function registerPresence(io, options = {}) {
         replyTo(parts.ack, { ok: false });
         return;
       }
+      if (!mayReadChat(decision)) {
+        leaveChatRoom(socket, decision.planId);
+        replyTo(parts.ack, { ok: false });
+        return;
+      }
+      joinChatRoom(socket, decision.planId);
       await emitChatHistory(socket, decision.planId, loadHistory);
       replyTo(parts.ack, { ok: true });
     });
 
-    // Owner and Collaborator only. A Guest may join and read, not post.
+    // Owner and Collaborator may post. A Guest may post only when the mode is interact.
     socket.on('sendMessage', async (payload, ack) => {
       const parts = splitAck(payload, ack);
       const planId = readPlanId(parts.payload);
@@ -285,7 +329,7 @@ function registerPresence(io, options = {}) {
       }
       const roomId = message.planId || decision.planId || planId;
       try {
-        io.to(presenceRoom(roomId)).emit('newMessage', message);
+        io.to(chatRoom(roomId)).emit('newMessage', message);
       } catch (err) {
         // The row is already saved. The ack still returns it.
       }
@@ -365,6 +409,7 @@ module.exports = {
   verifyClientToken,
   readHandshakeToken,
   presenceRoom,
+  chatRoom,
   setReactionIo,
   emitPlanReaction,
 };
