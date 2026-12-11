@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/plan.dart';
 import '../models/plan_member.dart';
 import '../models/plan_role_label.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
+import '../utils/distribution_list.dart';
 import 'login_screen.dart';
 
 class PlanPeopleScreen extends StatefulWidget {
@@ -26,6 +28,9 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
   String? _removingEmail;
   String? _assigningEmail;
   String? _resendingEmail;
+  String _listFormat = 'plain';
+  bool _includeGuests = true;
+  bool _copying = false;
 
   @override
   void initState() {
@@ -381,6 +386,89 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
     );
   }
 
+  Future<void> _copyDistributionList() async {
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _copying = true);
+    final result = await planProvider.fetchDistributionList(
+      widget.plan.id,
+      userProvider.token,
+      format: _listFormat,
+      includeGuests: _includeGuests,
+    );
+    if (!mounted) return;
+    setState(() => _copying = false);
+    if (result.status == 401) {
+      await _endSession(userProvider, planProvider, navigator);
+      return;
+    }
+    if (result.status != 200) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not copy the list')),
+      );
+      return;
+    }
+    final text = distributionPasteText(
+      emails: result.emails,
+      labeled: result.labeled,
+      format: _listFormat,
+    );
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not copy the list')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(content: Text(copiedAddressesMessage(result.emails.length))),
+    );
+  }
+
+  Widget _distributionListControls(String planType) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: 'plain', label: Text('Emails')),
+              ButtonSegment(value: 'labeled', label: Text('Names and roles')),
+            ],
+            selected: {_listFormat},
+            onSelectionChanged: _copying
+                ? null
+                : (selected) {
+                    setState(() => _listFormat = selected.first);
+                  },
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(includeAudienceTitle(planType)),
+          value: _includeGuests,
+          onChanged: _copying
+              ? null
+              : (value) => setState(() => _includeGuests = value),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: _copying ? null : _copyDistributionList,
+            child: const Text('Copy distribution list'),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _body({
     required List<PlanMember> members,
     required String planType,
@@ -417,6 +505,11 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (mayCopyDistributionList(callerRole)) ...[
+          _distributionListControls(planType),
+          if (members.isNotEmpty || roles.isNotEmpty)
+            const SizedBox(height: 8),
+        ],
         for (final member in members)
           _memberTile(member, planType, callerRole, planTimeZone),
         if (roles.isNotEmpty) ...[

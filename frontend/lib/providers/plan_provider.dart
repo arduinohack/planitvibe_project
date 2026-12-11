@@ -253,6 +253,20 @@ class PlanMembersRead {
   });
 }
 
+class DistributionListRead {
+  final int? status;
+  final List<String> emails;
+  final String labeled;
+  final String? error;
+
+  const DistributionListRead({
+    this.status,
+    this.emails = const [],
+    this.labeled = '',
+    this.error,
+  });
+}
+
 class PlanItineraryRead {
   final int? status;
   final List<Activity> activities;
@@ -1377,6 +1391,58 @@ class PlanProvider extends ChangeNotifier {
       _planMembers = [];
       notifyListeners();
       return null;
+    }
+  }
+
+  /// GET /api/plans/:planId/distribution-list. Does not change the member list.
+  Future<DistributionListRead> fetchDistributionList(
+    String planId,
+    String? token, {
+    String format = 'plain',
+    bool includeGuests = true,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const DistributionListRead(status: 401);
+      }
+      final response = await http.get(
+        Uri.parse(
+          backendBaseUrl +
+              apiPlanDistributionList.replaceAll('{planId}', planId),
+        ).replace(queryParameters: {
+          'format': format,
+          'includeGuests': includeGuests ? 'true' : 'false',
+        }),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) {
+        return DistributionListRead(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body),
+        );
+      }
+      final dynamic data = json.decode(response.body);
+      if (data is! Map) {
+        return DistributionListRead(status: response.statusCode);
+      }
+      final emails = <String>[];
+      final rawEmails = data['emails'];
+      if (rawEmails is List) {
+        for (final item in rawEmails) {
+          if (item is! String) continue;
+          final email = item.trim();
+          if (email.isNotEmpty) emails.add(email);
+        }
+      }
+      final labeled = data['labeled'];
+      return DistributionListRead(
+        status: 200,
+        emails: emails,
+        labeled: labeled is String ? labeled : '',
+      );
+    } catch (e) {
+      logger.e('Error fetching distribution list: $e');
+      return const DistributionListRead();
     }
   }
 

@@ -36,6 +36,7 @@ const String apiPlansItinerary = '/api/plans/{planId}/itinerary';
 const String apiPlanWarnings = '/api/plans/{planId}/warnings';
 const String apiPlanUsers = '/api/plans/{planId}/users';
 const String apiPlanMembers = '/api/plans/{planId}/members';
+const String apiPlanDistributionList = '/api/plans/{planId}/distribution-list';
 const String apiPlanReassign = '/api/plans/{planId}/reassign-coordinator';
 const String apiPlanPlaceMap = '/api/plans/{planId}/place-map';
 const String apiPlanTitleImage = '/api/plans/{planId}/title-image';

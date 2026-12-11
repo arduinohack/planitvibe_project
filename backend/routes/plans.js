@@ -17,6 +17,11 @@ const { compareStoredOrder } = require('../utils/activityTimes');
 const authMiddleware = require('../middleware/auth.js');  // Add this line for token verification
 const { checkPermission } = require('../utils/permissions');
 const { roleCheck, canonicalMembershipRole } = require('../middleware/roleCheck');
+const {
+  buildDistributionList,
+  distributionFormat,
+  distributionGuests,
+} = require('../utils/distributionList');
 const { DateTime, IANAZone } = require('luxon');  // For time zone/DST in Day Numbers
 const { v4: uuidv4 } = require('uuid');
 const { notifyUsers } = require('../utils/notifications');
@@ -404,6 +409,61 @@ function memberInstant(value) {
 function pendingInstant(invite) {
   return memberInstant(invite.invitedAt) || memberInstant(invite.createdAt);
 }
+
+// GET /api/plans/:planId/distribution-list?format=plain|labeled&includeGuests=true|false
+// Owner or Collaborator. Accepted members only. The caller is left off.
+// includeGuests defaults to true. False leaves out Guests and Attendees.
+// Both strings are returned so the app can switch format without another request.
+router.get('/:planId/distribution-list', roleCheck(['Owner', 'Collaborator']), async (req, res) => {
+  const { planId } = req.params;
+  const format = distributionFormat(req.query);
+  if (format.error) return res.status(400).json({ message: format.error });
+  const guests = distributionGuests(req.query);
+  if (guests.error) return res.status(400).json({ message: guests.error });
+
+  try {
+    const plan = await Plan.findById(planId).select('type').lean();
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+
+    const callerId = String(req.user.userId || req.user.id);
+    const caller = await User.findById(callerId).select('email').lean();
+    const callerEmail = caller && typeof caller.email === 'string'
+      ? caller.email.trim().toLowerCase()
+      : '';
+    const memberships = await PlanUser.find({ planId }).select('userId role').lean();
+    const ids = [];
+    for (const row of memberships) {
+      const id = row.userId ? String(row.userId) : '';
+      if (!id || id === callerId) continue;
+      ids.push(id);
+    }
+    const users = ids.length
+      ? await User.find({ _id: { $in: ids } }).select('firstName lastName email').lean()
+      : [];
+    const userById = new Map(users.map((user) => [String(user._id), user]));
+    const people = [];
+    for (const row of memberships) {
+      const id = row.userId ? String(row.userId) : '';
+      if (!id || id === callerId) continue;
+      const user = userById.get(id);
+      if (!user) continue;
+      const email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+      if (callerEmail && email === callerEmail) continue;
+      people.push({
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        role: row.role,
+      });
+    }
+    return res.json(buildDistributionList(people, plan.type, {
+      includeGuests: guests.includeGuests,
+    }));
+  } catch (err) {
+    console.error('Distribution list error:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
 
 // GET /api/plans/:planId/members
 // Owner, Collaborator, or Guest. Owner and Collaborator see accepted people,
