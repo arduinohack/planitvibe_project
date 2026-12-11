@@ -480,4 +480,107 @@ describe('csv plan import', () => {
     expect(await Plan.countDocuments()).toBe(1);
     expect(await Event.countDocuments()).toBe(0);
   });
+
+  test('a supplied name that the caller owns returns 409 and a new name still imports', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const planRes = await request(app)
+      .post('/api/plans')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'trip',
+        name: 'Spring trip',
+        destination: 'Paris',
+        timeZone: 'Europe/Paris',
+      });
+    expect(planRes.status).toBe(201);
+    const planId = planRes.body.plan._id;
+
+    const beforePlans = await Plan.countDocuments();
+    const beforeEvents = await Event.countDocuments();
+    const conflict = await postImport(ada.token, parisCsv, 'import.csv', { name: 'Spring trip' });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body).toEqual({
+      existingPlanId: planId,
+      existingPlanName: 'Spring trip',
+      message: 'A plan named Spring trip already exists',
+    });
+    expect(await Plan.countDocuments()).toBe(beforePlans);
+    expect(await Event.countDocuments()).toBe(beforeEvents);
+    expect(await Plan.findById(planId)).toBeTruthy();
+
+    const imported = await postImport(ada.token, parisCsv, 'import.csv', { name: 'Autumn trip' });
+    expect(imported.status).toBe(201);
+    expect(imported.body.name).toBe('Autumn trip');
+    expect(imported.body.planId).not.toBe(planId);
+    expect(imported.body.inserted).toBe(3);
+    const created = await Plan.findById(imported.body.planId);
+    expect(created.ownerId).toBe(ada.userId);
+    expect(await Event.countDocuments({ planId: imported.body.planId })).toBe(3);
+    expect(await Plan.findById(planId)).toBeTruthy();
+  });
+
+  test('an empty plan name does not conflict, and another member\'s plan does not either', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const grace = await registerAndLogin({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace@example.com',
+    });
+    const alan = await registerAndLogin({
+      firstName: 'Alan',
+      lastName: 'Turing',
+      email: 'alan@example.com',
+    });
+    const planRes = await request(app)
+      .post('/api/plans')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'trip',
+        name: 'Harbor',
+        destination: 'Paris',
+        timeZone: 'Europe/Paris',
+      });
+    expect(planRes.status).toBe(201);
+    const planId = planRes.body.plan._id;
+    await acceptRole(ada.token, grace.token, planId, 'grace@example.com', 'Collaborator');
+    await acceptRole(ada.token, alan.token, planId, 'alan@example.com', 'Guest');
+    await User.updateOne(
+      { _id: grace.userId },
+      { $set: { tier: 'plus', plusActive: true, subscriptionStatus: 'active' } },
+    );
+    await User.updateOne(
+      { _id: alan.userId },
+      { $set: { tier: 'plus', plusActive: true, subscriptionStatus: 'active' } },
+    );
+
+    const stamp = DateTime.now().setZone('Europe/Paris').toFormat('yyyy-MM-dd');
+    const generated = await postImport(ada.token, parisCsv, 'import.csv', { name: '   ' });
+    expect(generated.status).toBe(201);
+    expect(generated.body.name).toBe(`Paris ${stamp} 1`);
+
+    const graceImport = await postImport(grace.token, parisCsv, 'import.csv', { name: 'Harbor' });
+    expect(graceImport.status).toBe(201);
+    expect(graceImport.body.name).toBe('Harbor');
+    expect(graceImport.body.planId).not.toBe(planId);
+    const gracePlan = await Plan.findById(graceImport.body.planId);
+    expect(gracePlan.ownerId).toBe(grace.userId);
+
+    const alanImport = await postImport(alan.token, parisCsv, 'import.csv', { name: 'Harbor' });
+    expect(alanImport.status).toBe(201);
+    expect(alanImport.body.planId).not.toBe(planId);
+    expect((await Plan.findById(alanImport.body.planId)).ownerId).toBe(alan.userId);
+
+    const adaPlan = await Plan.findById(planId);
+    expect(adaPlan.name).toBe('Harbor');
+    expect(adaPlan.ownerId).toBe(ada.userId);
+    expect(await Plan.countDocuments({ name: 'Harbor' })).toBe(3);
+  });
 });

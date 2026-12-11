@@ -1124,6 +1124,21 @@ router.post('/import', authMiddleware, async (req, res) => {
       activities.push(activity);
     }
 
+    // A supplied name that the caller already owns is a conflict.
+    // An empty name is generated later and is not checked.
+    if (planName) {
+      const existing = await Plan.findOne({ name: planName, ownerId: callerId })
+        .select('_id name')
+        .lean();
+      if (existing) {
+        return res.status(409).json({
+          existingPlanId: String(existing._id),
+          existingPlanName: existing.name,
+          message: `A plan named ${existing.name} already exists`,
+        });
+      }
+    }
+
     const gate = await preparePlanCreate(callerId);
     if (gate.status !== 200) {
       return res.status(gate.status).json(planGateBody(gate));
