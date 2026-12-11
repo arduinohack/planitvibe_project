@@ -560,6 +560,10 @@ importForm.addEventListener('submit', async (event) => {
   if (!typeMapped) payload.append('defaultType', defaultTypeSelect.value);
 
   setMessage('Importing…');
+  await sendImport(payload);
+});
+
+async function sendImport(payload) {
   const response = await fetch(`${apiBase()}/api/plans/import`, {
     method: 'POST',
     headers: authHeaders(),
@@ -575,6 +579,37 @@ importForm.addEventListener('submit', async (event) => {
     setMessage('Not allowed.', true);
     return;
   }
+  if (response.status === 409 && body.existingPlanId) {
+    const planLabel = body.existingPlanName || 'this plan';
+    const overwrite = window.confirm(
+      `A plan named '${planLabel}' already exists. Overwrite it (the old plan will be deleted) or cancel?`,
+    );
+    if (!overwrite) {
+      setMessage('');
+      return;
+    }
+    const removed = await fetch(`${apiBase()}/api/plans/${encodeURIComponent(body.existingPlanId)}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    const removedBody = await readJson(removed);
+    if (removed.status === 401) {
+      endSession();
+      setMessage('Log in again.', true);
+      return;
+    }
+    if (removed.status === 409) {
+      setMessage(removedBody.message || 'Plan is still shared with someone else', true);
+      return;
+    }
+    if (!removed.ok) {
+      setMessage(removedBody.message || 'Could not delete the existing plan.', true);
+      return;
+    }
+    setMessage('Importing…');
+    await sendImport(payload);
+    return;
+  }
   if (response.status !== 201) {
     setMessage(body.message || 'Could not import the CSV.', true);
     return;
@@ -584,7 +619,7 @@ importForm.addEventListener('submit', async (event) => {
   clearColumnChoices();
   setImportSuccess(body.name || 'plan', body.inserted, body.skipped);
   await loadPlans();
-});
+}
 
 exportButton.addEventListener('click', () => {
   fieldMessage.textContent = '';
