@@ -4,9 +4,11 @@ const { activityTypeWriteError } = require('../utils/activityTypeFields');
 
 const flightLegSchema = new mongoose.Schema({
   origin: { type: String, default: '' },
+  originCode: { type: String, default: '' },
   originTimeZone: { type: String, default: '' },
   departure: { type: Date },
   destination: { type: String, default: '' },
+  destinationCode: { type: String, default: '' },
   destinationTimeZone: { type: String, default: '' },
   arrival: { type: Date },
   durationMinutes: { type: Number },

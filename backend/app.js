@@ -95,6 +95,9 @@ app.use('/api/attachments', attachmentRouter);
 // Place search. Auth is on the route. Owner or Collaborator only.
 app.use('/api/places', require('./routes/places'));
 
+// Airport codes. Auth is on the route. The client caches the full list.
+app.use('/api/airports', require('./routes/airports'));
+
 // Mount invites routes WITH authMiddleware (protects all /api/invites/*)
 app.use('/api/invites', authMiddleware, authenticatedLimiter, invitesRouter);
 

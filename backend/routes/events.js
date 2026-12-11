@@ -19,6 +19,11 @@ const {
 } = require('../utils/activityChain');
 const { applyFlightLegs, activityZoneError, zoneNameError } = require('../utils/flightLegs');
 const { parseConfirmation } = require('../utils/parseConfirmation');
+const Airport = require('../models/Airport');
+const {
+  applyParsedAirportCodes,
+  codesInConfirmation,
+} = require('../utils/airports');
 const { confirmationFieldsFromModel } = require('../utils/xaiConfirmation');
 const { getAiClient } = require('../utils/aiProvider');
 const { prepareEdit, prepareAi } = require('../utils/planAccess');
@@ -325,7 +330,10 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
     if (typeof req.body?.text !== 'string') {
       return res.status(400).json({ message: 'Text is required' });
     }
-    const parsed = parseConfirmation(req.body.text, type);
+    const parsed = await confirmationWithAirportCodes(
+      parseConfirmation(req.body.text, type),
+      type,
+    );
     let client = null;
     try {
       client = await getAiClient(req.user);
@@ -348,7 +356,9 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
           message: 'Insufficient AI credits',
         });
       }
-      if (modeled) return res.json(modeled);
+      if (modeled) {
+        return res.json(await confirmationWithAirportCodes(modeled, type));
+      }
     }
     return res.json(parsed);
   } catch (error) {
@@ -356,6 +366,15 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
     return res.status(500).json({ message: 'Server error' });
   }
 });
+
+async function confirmationWithAirportCodes(found, type) {
+  if (type !== 'flight' || !found || found.insufficientCredits) return found;
+  const codes = codesInConfirmation(found);
+  const rows = codes.length
+    ? await Airport.find({ code: { $in: codes } }).select('code name city').lean()
+    : [];
+  return applyParsedAirportCodes(found, rows);
+}
 
 async function loadActivityForMember(activityId, callerId) {
   const event = await Event.findById(activityId).select('planId').lean();

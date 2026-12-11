@@ -9,6 +9,8 @@ const Invitation = require('../models/Invitation');
 const { Event } = require('../models/Event');
 const ActivityRevision = require('../models/ActivityRevision');
 const SupportLog = require('../models/SupportLog');
+const AirportImport = require('../models/AirportImport');
+const { WEEK_MS } = require('../utils/airportImport');
 const { logSupport } = require('../utils/logSupport');
 const { recordActivityRevision } = require('../utils/recordActivityRevision');
 const {
@@ -294,6 +296,46 @@ router.delete('/activities/:activityId', async (req, res) => {
     res.json({ message: 'Activity deleted' });
   } catch (err) {
     console.error(`Admin delete activity failed: ${err.message}`);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+function airportImportView(row) {
+  return {
+    id: row._id,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt || null,
+    status: row.status,
+    source: row.source,
+    inserted: row.inserted || 0,
+    updated: row.updated || 0,
+    skipped: row.skipped || 0,
+    message: row.message || '',
+  };
+}
+
+// GET /api/admin/airport-imports. Newest first. Admin only.
+router.get('/airport-imports', async (req, res) => {
+  try {
+    const docs = await AirportImport.find({})
+      .sort({ startedAt: -1 })
+      .limit(20)
+      .lean();
+    const last = await AirportImport.findOne({ status: 'ok' })
+      .sort({ finishedAt: -1 })
+      .select('finishedAt')
+      .lean();
+    const lastSuccessAt = last && last.finishedAt ? last.finishedAt : null;
+    const nextDueAt = lastSuccessAt
+      ? new Date(new Date(lastSuccessAt).getTime() + WEEK_MS)
+      : null;
+    res.json({
+      imports: docs.map(airportImportView),
+      lastSuccessAt,
+      nextDueAt,
+    });
+  } catch (err) {
+    console.error(`Admin airport imports failed: ${err.message}`);
     res.status(500).json({ message: 'Server error' });
   }
 });

@@ -12,6 +12,7 @@ import '../config/config.dart';
 import '../config/constants.dart';
 import '../models/activity.dart';
 import '../models/activity_reaction.dart';
+import '../models/airport.dart';
 import '../models/plan.dart';
 import '../models/plan_member.dart';
 import '../models/plan_role_label.dart';
@@ -22,6 +23,8 @@ import '../utils/ai_command_history.dart';
 import '../utils/activity_chain.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/activity_time.dart';
+import '../utils/airport_catalog.dart';
+import '../utils/airports.dart';
 import '../utils/details_markdown.dart';
 import '../utils/event_rooms.dart';
 import '../utils/itinerary_cache.dart';
@@ -32,6 +35,7 @@ import '../utils/plus_upgrade.dart';
 import '../utils/place_suggestion_lines.dart';
 import '../utils/plan_pdf.dart';
 import '../widgets/activity_attachments.dart';
+import '../widgets/airport_code_field.dart';
 import '../widgets/compact_date_time_picker.dart';
 import '../widgets/plan_kind_fields.dart';
 import '../widgets/activity_weather_line.dart';
@@ -662,11 +666,11 @@ Widget? _flightLegCardLine(
     spans.addAll(_cardZoneClockSpans(instant, zone));
   }
 
-  addPiece(leg.origin);
+  addPiece(codedPlaceLabel(leg.originCode, leg.origin));
   addClock(leg.departure, departureZone);
   final minutes = _shownLegMinutes(leg);
   if (minutes != null) addPiece('$minutes min');
-  addPiece(leg.destination);
+  addPiece(codedPlaceLabel(leg.destinationCode, leg.destination));
   addClock(leg.arrival, arrivalZone);
   if (spans.isEmpty) return null;
   return Text.rich(
@@ -3668,7 +3672,9 @@ class _ActivityFields {
 
 class _ExtraLeg {
   final TextEditingController origin;
+  final TextEditingController originCode;
   final TextEditingController destination;
+  final TextEditingController destinationCode;
   final TextEditingController duration;
   DateTime? departure;
   DateTime? arrival;
@@ -3677,19 +3683,25 @@ class _ExtraLeg {
 
   _ExtraLeg({
     String origin = '',
+    String originCode = '',
     String destination = '',
+    String destinationCode = '',
     String duration = '',
     this.departure,
     this.arrival,
     this.originZone = 'UTC',
     this.destinationZone = 'UTC',
   }) : origin = TextEditingController(text: origin),
+       originCode = TextEditingController(text: originCode),
        destination = TextEditingController(text: destination),
+       destinationCode = TextEditingController(text: destinationCode),
        duration = TextEditingController(text: duration);
 
   void dispose() {
     origin.dispose();
+    originCode.dispose();
     destination.dispose();
+    destinationCode.dispose();
     duration.dispose();
   }
 }
@@ -4543,7 +4555,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final TextEditingController _bookingReferenceController;
   late final TextEditingController _confirmationController;
   late final TextEditingController _originController;
+  late final TextEditingController _originCodeController;
   late final TextEditingController _destinationController;
+  late final TextEditingController _destinationCodeController;
   late final TextEditingController _shuttleOriginController;
   late final TextEditingController _shuttleOriginCountryController;
   late final TextEditingController _shuttleDestinationController;
@@ -4633,7 +4647,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     );
     _confirmationController = TextEditingController();
     _originController = TextEditingController();
+    _originCodeController = TextEditingController();
     _destinationController = TextEditingController();
+    _destinationCodeController = TextEditingController();
     _shuttleOriginController = TextEditingController(text: activity?.origin ?? '');
     _shuttleOriginCountryController = TextEditingController(
       text: activity?.originCountry ?? '',
@@ -4688,6 +4704,12 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     }
     _mirrorDurationParts();
     _openedForm = _formSignature();
+    if (_usesFlightFields) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _ensureAirports();
+      });
+    }
   }
 
   bool _sameUtcMinute(DateTime? a, DateTime? b) {
@@ -4751,7 +4773,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _formToken(_bookingReferenceController.text),
       _formToken(_confirmationController.text),
       _formToken(_originController.text),
+      _formToken(_originCodeController.text),
       _formToken(_destinationController.text),
+      _formToken(_destinationCodeController.text),
       _formToken(_shuttleOriginController.text),
       _formToken(_shuttleOriginCountryController.text),
       _formToken(_shuttleDestinationController.text),
@@ -4772,7 +4796,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     for (final leg in _extraLegs) {
       parts.addAll([
         _formToken(leg.origin.text),
+        _formToken(leg.originCode.text),
         _formToken(leg.destination.text),
+        _formToken(leg.destinationCode.text),
         _formToken(leg.duration.text),
         _clockToken(leg.departure),
         _clockToken(leg.arrival),
@@ -4834,7 +4860,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     }
     final first = activity.legs.first;
     _originController.text = first.origin;
+    _originCodeController.text = first.originCode;
     _destinationController.text = first.destination;
+    _destinationCodeController.text = first.destinationCode;
     _start = first.departure;
     _end = first.arrival;
     final firstOrigin = first.originTimeZone.trim();
@@ -4869,7 +4897,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _extraLegs.add(
         _ExtraLeg(
           origin: leg.origin,
+          originCode: leg.originCode,
           destination: leg.destination,
+          destinationCode: leg.destinationCode,
           duration: durationText,
           departure: leg.departure,
           arrival: arrival,
@@ -4956,7 +4986,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _bookingReferenceController.dispose();
     _confirmationController.dispose();
     _originController.dispose();
+    _originCodeController.dispose();
     _destinationController.dispose();
+    _destinationCodeController.dispose();
     _shuttleOriginController.dispose();
     _shuttleOriginCountryController.dispose();
     _shuttleDestinationController.dispose();
@@ -5182,6 +5214,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     return _destinationController.text.trim();
   }
 
+  String _lastDestinationCode() {
+    if (_extraLegs.isNotEmpty) {
+      return _extraLegs.last.destinationCode.text.trim();
+    }
+    return _destinationCodeController.text.trim();
+  }
+
   String _lastDestinationZone() {
     if (_extraLegs.isNotEmpty) return _extraLegs.last.destinationZone;
     return _endZone;
@@ -5216,9 +5255,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     return [
       FlightLeg(
         origin: _originController.text.trim(),
+        originCode: _originCodeController.text.trim(),
         originTimeZone: _startZone,
         departure: _start,
         destination: _destinationController.text.trim(),
+        destinationCode: _destinationCodeController.text.trim(),
         destinationTimeZone: _endZone,
         arrival: _end,
         durationMinutes: _wholeMinutes(_legDurationController.text),
@@ -5226,9 +5267,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       for (final leg in _extraLegs)
         FlightLeg(
           origin: leg.origin.text.trim(),
+          originCode: leg.originCode.text.trim(),
           originTimeZone: leg.originZone,
           departure: leg.departure,
           destination: leg.destination.text.trim(),
+          destinationCode: leg.destinationCode.text.trim(),
           destinationTimeZone: leg.destinationZone,
           arrival: leg.arrival,
           durationMinutes: _wholeMinutes(leg.duration.text),
@@ -5238,11 +5281,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
 
   void _addLeg() {
     final previous = _lastDestinationText();
+    final previousCode = _lastDestinationCode();
     final previousZone = _lastDestinationZone();
     setState(() {
       _extraLegs.add(
         _ExtraLeg(
           origin: previous,
+          originCode: previousCode,
           originZone: previousZone,
           destinationZone: previousZone,
         ),
@@ -5261,7 +5306,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       if (index <= 0) {
         final next = _extraLegs.removeAt(0);
         _originController.text = next.origin.text;
+        _originCodeController.text = next.originCode.text;
         _destinationController.text = next.destination.text;
+        _destinationCodeController.text = next.destinationCode.text;
         _start = next.departure;
         _end = next.arrival;
         _startZone = next.originZone;
@@ -5541,8 +5588,16 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       if (origin != null && origin.isNotEmpty) {
         _originController.text = origin;
       }
+      final originCode = values['originCode'];
+      if (originCode != null && originCode.isNotEmpty) {
+        _originCodeController.text = originCode.trim().toUpperCase();
+      }
       if (destination != null && destination.isNotEmpty) {
         _destinationController.text = destination;
+      }
+      final destinationCode = values['destinationCode'];
+      if (destinationCode != null && destinationCode.isNotEmpty) {
+        _destinationCodeController.text = destinationCode.trim().toUpperCase();
       }
       _syncFlightLocation();
       if (_nameController.text.trim().isEmpty) {
@@ -5939,6 +5994,75 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     });
   }
 
+  Future<void> _ensureAirports() async {
+    final token = Provider.of<UserProvider>(context, listen: false).token;
+    final plans = Provider.of<PlanProvider>(context, listen: false);
+    await airportCatalog.ensureLoaded(
+      token: token,
+      fetch: (version) => plans.fetchAirports(token, version: version),
+    );
+    if (!mounted) return;
+    if (_formSignature() != _openedForm) _fillAirportNames();
+    setState(() {});
+  }
+
+  void _fillAirportNames() {
+    void fill(TextEditingController code, TextEditingController name) {
+      final match = airportForCompletedCode(airportCatalog.airports, code.text);
+      if (match == null) return;
+      final current = name.text.trim();
+      if (current.isEmpty || current.toUpperCase() == match.code) {
+        name.text = match.name;
+      }
+    }
+
+    fill(_originCodeController, _originController);
+    fill(_destinationCodeController, _destinationController);
+    for (final leg in _extraLegs) {
+      fill(leg.originCode, leg.origin);
+      fill(leg.destinationCode, leg.destination);
+    }
+    _syncFlightLocation();
+  }
+
+  void _useAirport(TextEditingController name, Airport airport) {
+    name.text = airport.name;
+    _syncFlightLocation();
+    setState(() => _error = null);
+  }
+
+  Widget _airportCodeField({
+    required TextEditingController controller,
+    required String label,
+    required String tooltip,
+    required String hint,
+    required ValueChanged<Airport> onAirport,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _textTooltip(
+              tooltip,
+              AirportCodeField(
+                controller: controller,
+                airports: airportCatalog.airports,
+                label: label,
+                onAirport: onAirport,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 8),
+            child: _FieldHint(hint),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _textField(
     TextEditingController controller,
     String label, {
@@ -6041,6 +6165,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           setState(() => _error = null);
         },
       ),
+      _airportCodeField(
+        controller: _originCodeController,
+        label: 'Origin code',
+        tooltip: 'Airport code of the origin',
+        hint: 'Optional 3-letter code. Choosing one fills the origin.',
+        onAirport: (airport) => _useAirport(_originController, airport),
+      ),
       _UtcDateTimePicker(
         id: 'leg-1-departure',
         label: 'Departure',
@@ -6066,6 +6197,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           _syncFlightLocation();
           setState(() => _error = null);
         },
+      ),
+      _airportCodeField(
+        controller: _destinationCodeController,
+        label: 'Destination code',
+        tooltip: 'Airport code of the destination',
+        hint: 'Optional 3-letter code. Choosing one fills the destination.',
+        onAirport: (airport) => _useAirport(_destinationController, airport),
       ),
       _textField(
         _legDurationController,
@@ -6094,6 +6232,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           hint: 'Where this leg starts.',
           onChanged: (_) => setState(() => _error = null),
         ),
+        _airportCodeField(
+          controller: _extraLegs[index].originCode,
+          label: 'Origin code',
+          tooltip: 'Airport code of the origin',
+          hint: 'Optional 3-letter code. Choosing one fills the origin.',
+          onAirport: (airport) => _useAirport(_extraLegs[index].origin, airport),
+        ),
         _UtcDateTimePicker(
           id: 'leg-${index + 2}-departure',
           label: 'Departure',
@@ -6119,6 +6264,14 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
             _syncFlightLocation();
             setState(() => _error = null);
           },
+        ),
+        _airportCodeField(
+          controller: _extraLegs[index].destinationCode,
+          label: 'Destination code',
+          tooltip: 'Airport code of the destination',
+          hint: 'Optional 3-letter code. Choosing one fills the destination.',
+          onAirport: (airport) =>
+              _useAirport(_extraLegs[index].destination, airport),
         ),
         _textField(
           _extraLegs[index].duration,
@@ -6455,6 +6608,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
                     onChanged: (value) {
                       if (value == null) return;
                       setState(() => _type = value);
+                      if (value == 'flight') _ensureAirports();
                     },
                   ),
                 ),

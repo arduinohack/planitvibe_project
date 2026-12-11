@@ -45,18 +45,22 @@ int? _storedLegMinutes(dynamic value) {
 
 class FlightLeg {
   final String origin;
+  final String originCode;
   final String originTimeZone;
   final DateTime? departure;
   final String destination;
+  final String destinationCode;
   final String destinationTimeZone;
   final DateTime? arrival;
   final int? durationMinutes;
 
   const FlightLeg({
     this.origin = '',
+    this.originCode = '',
     this.originTimeZone = '',
     this.departure,
     this.destination = '',
+    this.destinationCode = '',
     this.destinationTimeZone = '',
     this.arrival,
     this.durationMinutes,
@@ -65,6 +69,9 @@ class FlightLeg {
   factory FlightLeg.fromJson(Map<String, dynamic> json) {
     return FlightLeg(
       origin: json['origin'] == null ? '' : json['origin'].toString().trim(),
+      originCode: json['originCode'] == null
+          ? ''
+          : json['originCode'].toString().trim(),
       originTimeZone: json['originTimeZone'] == null
           ? ''
           : json['originTimeZone'].toString().trim(),
@@ -72,6 +79,9 @@ class FlightLeg {
       destination: json['destination'] == null
           ? ''
           : json['destination'].toString().trim(),
+      destinationCode: json['destinationCode'] == null
+          ? ''
+          : json['destinationCode'].toString().trim(),
       destinationTimeZone: json['destinationTimeZone'] == null
           ? ''
           : json['destinationTimeZone'].toString().trim(),
@@ -83,9 +93,11 @@ class FlightLeg {
   Map<String, dynamic> toJson() {
     return {
       'origin': origin,
+      'originCode': originCode,
       'originTimeZone': originTimeZone,
       'departure': departure?.toIso8601String(),
       'destination': destination,
+      'destinationCode': destinationCode,
       'destinationTimeZone': destinationTimeZone,
       'arrival': arrival?.toIso8601String(),
       'durationMinutes': durationMinutes,

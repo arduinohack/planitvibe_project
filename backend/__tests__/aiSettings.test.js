@@ -477,7 +477,9 @@ describe('confirmation paste uses the user key', () => {
     expect(parsed.body).toEqual({
       bookingReference: 'CONF-88',
       origin: 'JFK',
+      originCode: 'JFK',
       destination: 'LAX',
+      destinationCode: 'LAX',
       start: '2026-07-02T08:15',
       end: '2026-07-02T11:40',
     });

@@ -89,6 +89,10 @@ const appNav = document.getElementById('app-nav');
 const logsPage = document.getElementById('logs-page');
 const settingsPage = document.getElementById('settings-page');
 const allowedPage = document.getElementById('allowed-emails-page');
+const airportsPage = document.getElementById('airports-page');
+const airportsSummary = document.getElementById('airports-summary');
+const airportsStatus = document.getElementById('airports-status');
+const airportsBody = document.getElementById('airports-body');
 const allowedStatus = document.getElementById('allowed-status');
 const allowedBody = document.getElementById('allowed-body');
 const inviteModeLineEl = document.getElementById('invite-mode-line');
@@ -433,6 +437,7 @@ function formatLogMessage(event, message) {
 function currentPage() {
   if (location.hash === '#settings') return 'settings';
   if (location.hash === '#allowed-emails') return 'allowed-emails';
+  if (location.hash === '#airports') return 'airports';
   return 'logs';
 }
 
@@ -441,6 +446,7 @@ function showPage() {
   logsPage.hidden = page !== 'logs';
   settingsPage.hidden = page !== 'settings';
   allowedPage.hidden = page !== 'allowed-emails';
+  airportsPage.hidden = page !== 'airports';
   for (const link of appNav.querySelectorAll('a')) {
     const active = link.getAttribute('href') === `#${page}`;
     if (active) link.setAttribute('aria-current', 'page');
@@ -449,6 +455,7 @@ function showPage() {
   updateCreatedAtHeader();
   if (page === 'logs' && loadedLogs.length) renderLogs(loadedLogs);
   if (page === 'allowed-emails') loadAllowedEmails();
+  if (page === 'airports') loadAirportImports();
 }
 
 async function readBody(response) {
@@ -1255,6 +1262,88 @@ function renderAllowedEmails(emails) {
     tr.append(emailCell, noteCell, addedCell, accountCell, invitedCell, actionCell);
     allowedBody.appendChild(tr);
   }
+}
+
+function airportSourceLabel(source) {
+  if (source === 'script') return 'Manual';
+  if (source === 'schedule') return 'Weekly';
+  return source == null ? '' : String(source);
+}
+
+function airportStatusLabel(status) {
+  if (status === 'ok') return 'Succeeded';
+  if (status === 'error') return 'Failed';
+  if (status === 'running') return 'Running';
+  return status == null ? '' : String(status);
+}
+
+function renderAirportImports(body) {
+  const imports = Array.isArray(body.imports) ? body.imports : [];
+  airportsBody.replaceChildren();
+  const last = body.lastSuccessAt ? formatCreatedAt(body.lastSuccessAt) : '';
+  const next = body.nextDueAt ? formatCreatedAt(body.nextDueAt) : '';
+  const dueNow = body.nextDueAt && new Date(body.nextDueAt).getTime() <= Date.now();
+  if (!last) {
+    airportsSummary.textContent = 'No successful import yet. The server checks about once an hour and imports when the last success is more than a week old.';
+  } else if (dueNow) {
+    airportsSummary.textContent = `Last successful import ${last}. It is due. The server imports on its next check.`;
+  } else {
+    airportsSummary.textContent = `Last successful import ${last}. The server imports again after ${next}.`;
+  }
+  if (!imports.length) {
+    airportsStatus.textContent = 'No imports yet.';
+    return;
+  }
+  airportsStatus.textContent = '';
+  for (const row of imports) {
+    const tr = document.createElement('tr');
+    const values = [
+      formatCreatedAt(row.startedAt),
+      row.finishedAt ? formatCreatedAt(row.finishedAt) : '',
+      airportStatusLabel(row.status),
+      cellText(row.inserted),
+      cellText(row.updated),
+      cellText(row.skipped),
+      airportSourceLabel(row.source),
+      cellText(row.message),
+    ];
+    for (const value of values) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      tr.appendChild(cell);
+    }
+    airportsBody.appendChild(tr);
+  }
+}
+
+async function loadAirportImports() {
+  airportsStatus.classList.remove('is-error');
+  airportsStatus.textContent = '';
+  airportsSummary.textContent = '';
+  airportsBody.replaceChildren();
+  let response;
+  try {
+    response = await fetch(`${API}/api/admin/airport-imports`, { headers: authHeaders() });
+  } catch (err) {
+    airportsStatus.classList.add('is-error');
+    airportsStatus.textContent = 'Could not reach the API.';
+    return;
+  }
+  const body = await readBody(response);
+  if (response.status === 401) {
+    clearToken();
+    clearSelectedUser();
+    clearExplorer();
+    showLoggedIn(false);
+    loginError.textContent = messageFrom(body, 'Login expired.');
+    return;
+  }
+  if (!response.ok) {
+    airportsStatus.classList.add('is-error');
+    airportsStatus.textContent = messageFrom(body, 'Could not load airport imports.');
+    return;
+  }
+  renderAirportImports(body);
 }
 
 async function loadAllowedEmails(options) {

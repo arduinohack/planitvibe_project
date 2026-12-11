@@ -49,6 +49,7 @@ const String apiPlaceAutocomplete = '/api/places/autocomplete';
 const String apiPlaceSelect = '/api/places/select';
 const String apiPlanInvite = '/api/plans/{planId}/invite';
 const String apiPlanInviteResend = '/api/plans/{planId}/invite/resend';
+const String apiAirports = '/api/airports';
 const String apiActivities = '/api/activities';
 const String apiAttachments = '/api/attachments';
 const String apiActivitiesAlias = '/api/events';

@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { normalizeAirportCode } = require('./airports');
 const { logModelAttempt, recordAiUsage } = require('./aiUsage');
 const {
   INSUFFICIENT_MESSAGE,
@@ -49,6 +50,8 @@ const TRAVEL_SCHEMA = {
     'confirmation',
     'origin',
     'destination',
+    'originCode',
+    'destinationCode',
     'start',
     'end',
   ],
@@ -57,6 +60,8 @@ const TRAVEL_SCHEMA = {
     confirmation: { type: ['string', 'null'] },
     origin: { type: ['string', 'null'] },
     destination: { type: ['string', 'null'] },
+    originCode: { type: ['string', 'null'] },
+    destinationCode: { type: ['string', 'null'] },
     start: { type: ['string', 'null'] },
     end: { type: ['string', 'null'] },
   },
@@ -103,6 +108,14 @@ function monthInText(source, month) {
     return true;
   }
   return hasTokenNumber(source, month);
+}
+
+function airportCodeValue(value, source) {
+  const parsed = normalizeAirportCode(value);
+  if (!parsed.code) return '';
+  const pattern = new RegExp(`(^|[^A-Za-z])${parsed.code}([^A-Za-z]|$)`, 'i');
+  if (!pattern.test(String(source || ''))) return '';
+  return parsed.code;
 }
 
 function textValue(value, source) {
@@ -156,6 +169,12 @@ function onlyFound(model, source, type) {
   const destination = textValue(model.destination, source);
   if (origin) found.origin = origin;
   if (destination) found.destination = destination;
+  if (type === 'flight') {
+    const originCode = airportCodeValue(model.originCode, source);
+    const destinationCode = airportCodeValue(model.destinationCode, source);
+    if (originCode) found.originCode = originCode;
+    if (destinationCode) found.destinationCode = destinationCode;
+  }
   return found;
 }
 
@@ -188,10 +207,10 @@ function promptFor(text, type) {
   const kind = type === 'hotel' ? 'hotel' : (type === 'train_ferry' ? 'train/ferry' : type);
   const fields = type === 'hotel'
     ? 'booking reference, confirmation, name, start, and end'
-    : 'booking reference, confirmation, origin, destination, start, and end';
+    : 'booking reference, confirmation, origin, destination, originCode, destinationCode, start, and end';
   const placeRule = type === 'hotel'
     ? 'Do not return an origin or a destination.'
-    : 'Copy origin and destination as written.';
+    : 'Copy origin and destination as written. When a three-letter airport code is written, put it in originCode or destinationCode.';
   return [
     `Read this ${kind} confirmation.`,
     `Return only ${fields} when that value is written in the text.`,

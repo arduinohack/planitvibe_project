@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import '../config/constants.dart'; // Add this line for backendBaseUrl
 // Add this line for UserProvider (token)
 import 'package:flutter/material.dart'; // Added: Required for Icon
+import '../models/airport.dart';
 import '../models/membership_tier.dart';
 import '../models/plan.dart'; // Your Plan model
 import '../models/plan_template.dart';
@@ -61,9 +62,11 @@ Map<String, dynamic> _flightLegBody(FlightLeg leg) {
   final arrival = leg.arrival;
   return {
     'origin': leg.origin,
+    'originCode': leg.originCode,
     'originTimeZone': leg.originTimeZone,
     'departure': departure == null ? null : _activityInstant(departure),
     'destination': leg.destination,
+    'destinationCode': leg.destinationCode,
     'destinationTimeZone': leg.destinationTimeZone,
     'arrival': arrival == null ? null : _activityInstant(arrival),
     'durationMinutes': leg.durationMinutes,
@@ -2340,6 +2343,51 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  /// GET /api/airports. The full list, or 304 when [version] still matches.
+  Future<AirportListRead> fetchAirports(
+    String? token, {
+    String version = '',
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const AirportListRead(status: 401);
+      }
+      final headers = <String, String>{'Authorization': 'Bearer $token'};
+      if (version.isNotEmpty) headers['If-None-Match'] = version;
+      final response = await http.get(
+        Uri.parse(backendBaseUrl + apiAirports),
+        headers: headers,
+      );
+      if (response.statusCode == 304) {
+        return AirportListRead(status: 304, version: version);
+      }
+      if (response.statusCode != 200) {
+        return AirportListRead(status: response.statusCode);
+      }
+      final dynamic data = json.decode(response.body);
+      if (data is! Map) return AirportListRead(status: response.statusCode);
+      final airports = <Airport>[];
+      final raw = data['airports'];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is! Map) continue;
+          final airport = Airport.fromJson(Map<String, dynamic>.from(item));
+          if (airport.code.isEmpty) continue;
+          airports.add(airport);
+        }
+      }
+      final storedVersion = data['version'];
+      return AirportListRead(
+        status: 200,
+        version: storedVersion is String ? storedVersion : '',
+        airports: airports,
+      );
+    } catch (e) {
+      logger.e('Error fetching airports: $e');
+      return const AirportListRead();
+    }
+  }
+
   /// POST /api/activities/parse-confirmation. Reads pasted text and does not save.
   Future<ConfirmationParse> parseConfirmation({
     required String text,
@@ -2371,6 +2419,8 @@ class PlanProvider extends ChangeNotifier {
         'confirmation',
         'origin',
         'destination',
+        'originCode',
+        'destinationCode',
         'name',
         'start',
         'end',
