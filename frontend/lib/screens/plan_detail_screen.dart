@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:board_datetime_picker/board_datetime_picker.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -32,6 +30,7 @@ import '../utils/plus_upgrade.dart';
 import '../utils/place_suggestion_lines.dart';
 import '../utils/plan_pdf.dart';
 import '../widgets/activity_attachments.dart';
+import '../widgets/compact_date_time_picker.dart';
 import '../widgets/plan_kind_fields.dart';
 import '../widgets/activity_weather_line.dart';
 import '../widgets/itinerary_ad_banner.dart';
@@ -325,15 +324,6 @@ bool canEditPlan(String? storedRole) {
   return role == 'Owner' || role == 'Collaborator';
 }
 
-DateTime _clampCalendarDate(int year, int month, int day) {
-  final date = DateTime(year, month, day);
-  final first = DateTime(2000);
-  final last = DateTime(2100);
-  if (date.isBefore(first)) return first;
-  if (date.isAfter(last)) return last;
-  return date;
-}
-
 String _dateTimeButtonLabel(
   DateTime? instant,
   String? zone, {
@@ -346,27 +336,44 @@ String _dateTimeButtonLabel(
   return itineraryClockLabel(instant, named);
 }
 
+DateTime _wallClock(DateTime value) {
+  return DateTime(value.year, value.month, value.day, value.hour, value.minute);
+}
+
+DateTime _instantInZone(DateTime wall, String zone) {
+  return instantFromWall(
+    year: wall.year,
+    month: wall.month,
+    day: wall.day,
+    hour: wall.hour,
+    minute: wall.minute,
+    zone: zone,
+  );
+}
+
+String _pickerZoneLabel(DateTime wall, String zone) {
+  return zoneDaylightLabel(_instantInZone(wall, zone), zone);
+}
+
 Future<DateTime?> _pickDateAndTime(
   BuildContext context, {
   required String label,
   required DateTime? instant,
   required String? zone,
-}) {
+}) async {
   final named = zone?.trim() ?? '';
   final clockZone = named.isEmpty ? 'UTC' : named;
   final seeded = instant ?? DateTime.now().toUtc();
   final wall = wallValue(seeded, clockZone);
-  final clock = wall ?? seeded.toUtc();
-  return showDialog<DateTime>(
+  final clock = _wallClock(wall ?? seeded.toUtc());
+  final picked = await showCompactDateTimeDialog(
     context: context,
-    builder: (context) => _ZoneDateTimeDialog(
-      title: label,
-      zone: clockZone,
-      date: _clampCalendarDate(clock.year, clock.month, clock.day),
-      hour: clock.hour,
-      minute: clock.minute,
-    ),
+    title: label,
+    initial: clock,
+    subtitle: (value) => _pickerZoneLabel(value, clockZone),
   );
+  if (picked == null) return null;
+  return _instantInZone(picked, clockZone);
 }
 
 /// Activity start and flight departure. An empty instant uses the activity
@@ -379,7 +386,7 @@ Future<DateTime?> _pickStartTime(
   required String planTimeZone,
   DateTime? aboveInstant,
   DateTime? fallbackStart,
-}) {
+}) async {
   final named = zone?.trim() ?? '';
   final clockZone = named.isEmpty ? 'UTC' : named;
   final planZone = planTimeZone.trim().isEmpty ? 'UTC' : planTimeZone.trim();
@@ -388,19 +395,63 @@ Future<DateTime?> _pickStartTime(
       fallbackStart ??
       defaultChainStart(existingStarts: const [], planTimeZone: planZone);
   final wall = wallValue(seeded, clockZone);
-  final clock = wall ?? seeded.toUtc();
-  return showDialog<DateTime>(
+  final clock = _wallClock(wall ?? seeded.toUtc());
+  final picked = await showCompactDateTimeDialog(
     context: context,
-    builder: (context) => _StartTimePanel(
-      title: label,
-      zone: clockZone,
-      planTimeZone: planZone,
-      date: _clampCalendarDate(clock.year, clock.month, clock.day),
-      hour: clock.hour,
-      minute: clock.minute,
-      aboveInstant: aboveInstant,
-    ),
+    title: label,
+    initial: clock,
+    subtitle: (value) => _pickerZoneLabel(value, clockZone),
+    header: (value, replace) {
+      final current = _instantInZone(value, clockZone);
+      void showInstant(DateTime next) {
+        final shown = wallValue(next.toUtc(), clockZone);
+        if (shown == null) return;
+        replace(_wallClock(shown));
+      }
+
+      final sameDayEnabled = aboveInstant != null;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          ActionChip(
+            label: const Text('Same day'),
+            tooltip: sameDayEnabled
+                ? 'Use the day of the activity above. Keeps this time, or that activity’s end time.'
+                : 'No activity is above this one.',
+            onPressed: sameDayEnabled
+                ? () {
+                    final next = sameDayKeepingTime(
+                      above: aboveInstant,
+                      current: current,
+                      zone: clockZone,
+                    );
+                    if (next == null) return;
+                    showInstant(next);
+                  }
+                : null,
+          ),
+          ActionChip(
+            label: const Text('+30 min'),
+            tooltip: '30 minutes later',
+            onPressed: () => showInstant(shiftByMinutes(current, 30)),
+          ),
+          ActionChip(
+            label: const Text('+1 hour'),
+            tooltip: 'One hour later',
+            onPressed: () => showInstant(shiftByMinutes(current, 60)),
+          ),
+          ActionChip(
+            label: const Text('Next morning 8:30'),
+            tooltip: '8:30 AM the next day in the plan time zone.',
+            onPressed: () => showInstant(nextPlanMorning(current, planZone)),
+          ),
+        ],
+      );
+    },
   );
+  if (picked == null) return null;
+  return _instantInZone(picked, clockZone);
 }
 
 /// Last itinerary row that has a time. Its end, or its start when the end is empty.
@@ -965,329 +1016,6 @@ int? _wholeMinutes(String text) {
   final trimmed = text.trim();
   if (!RegExp(r'^\d+$').hasMatch(trimmed)) return null;
   return int.tryParse(trimmed);
-}
-
-class _ZoneDateTimeDialog extends StatefulWidget {
-  final String title;
-  final String zone;
-  final DateTime date;
-  final int hour;
-  final int minute;
-
-  const _ZoneDateTimeDialog({
-    required this.title,
-    required this.zone,
-    required this.date,
-    required this.hour,
-    required this.minute,
-  });
-
-  @override
-  State<_ZoneDateTimeDialog> createState() => _ZoneDateTimeDialogState();
-}
-
-class _ZoneDateTimeDialogState extends State<_ZoneDateTimeDialog> {
-  late DateTime _date;
-  late int _hour;
-  late int _minute;
-
-  @override
-  void initState() {
-    super.initState();
-    _date = widget.date;
-    _hour = widget.hour;
-    _minute = widget.minute;
-  }
-
-  String get _zoneLabel {
-    final instant = instantFromWall(
-      year: _date.year,
-      month: _date.month,
-      day: _date.day,
-      hour: _hour,
-      minute: _minute,
-      zone: widget.zone,
-    );
-    return zoneDaylightLabel(instant, widget.zone);
-  }
-
-  void _confirm() {
-    final instant = instantFromWall(
-      year: _date.year,
-      month: _date.month,
-      day: _date.day,
-      hour: _hour,
-      minute: _minute,
-      zone: widget.zone,
-    );
-    Navigator.pop(context, instant);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 360,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(_zoneLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
-              SizedBox(
-                height: 340,
-                child: CalendarDatePicker(
-                  initialDate: _date,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime(2100),
-                  onDateChanged: (picked) {
-                    setState(() {
-                      _date = _clampCalendarDate(picked.year, picked.month, picked.day);
-                    });
-                  },
-                ),
-              ),
-              const Text('Time', style: TextStyle(fontWeight: FontWeight.w600)),
-              SizedBox(
-                height: 160,
-                child: CupertinoTheme(
-                  data: CupertinoThemeData(
-                    brightness: Theme.of(context).brightness,
-                    textTheme: CupertinoTextThemeData(
-                      dateTimePickerTextStyle: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  child: CupertinoDatePicker(
-                    mode: CupertinoDatePickerMode.time,
-                    use24hFormat: true,
-                    initialDateTime: DateTime(
-                      widget.date.year,
-                      widget.date.month,
-                      widget.date.day,
-                      widget.hour,
-                      widget.minute,
-                    ),
-                    onDateTimeChanged: (picked) {
-                      if (picked.hour == _hour && picked.minute == _minute) {
-                        return;
-                      }
-                      setState(() {
-                        _hour = picked.hour;
-                        _minute = picked.minute;
-                      });
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        TextButton(onPressed: _confirm, child: const Text('Confirm')),
-      ],
-    );
-  }
-}
-
-class _StartTimePanel extends StatefulWidget {
-  final String title;
-  final String zone;
-  final String planTimeZone;
-  final DateTime date;
-  final int hour;
-  final int minute;
-  final DateTime? aboveInstant;
-
-  const _StartTimePanel({
-    required this.title,
-    required this.zone,
-    required this.planTimeZone,
-    required this.date,
-    required this.hour,
-    required this.minute,
-    required this.aboveInstant,
-  });
-
-  @override
-  State<_StartTimePanel> createState() => _StartTimePanelState();
-}
-
-class _StartTimePanelState extends State<_StartTimePanel> {
-  late DateTime _date;
-  late int _hour;
-  late int _minute;
-  int _wheelEpoch = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _date = widget.date;
-    _hour = widget.hour;
-    _minute = widget.minute;
-  }
-
-  DateTime get _instant => instantFromWall(
-    year: _date.year,
-    month: _date.month,
-    day: _date.day,
-    hour: _hour,
-    minute: _minute,
-    zone: widget.zone,
-  );
-
-  String get _zoneLabel => zoneDaylightLabel(_instant, widget.zone);
-
-  void _showInstant(DateTime instant) {
-    final clock = clockInZone(instant.toUtc(), widget.zone);
-    setState(() {
-      _date = _clampCalendarDate(clock.year, clock.month, clock.day);
-      _hour = clock.hour;
-      _minute = clock.minute;
-      _wheelEpoch++;
-    });
-  }
-
-  void _sameDay() {
-    final next = sameDayKeepingTime(
-      above: widget.aboveInstant,
-      current: _instant,
-      zone: widget.zone,
-    );
-    if (next == null) return;
-    _showInstant(next);
-  }
-
-  void _shift(int minutes) => _showInstant(shiftByMinutes(_instant, minutes));
-
-  void _nextMorning() =>
-      _showInstant(nextPlanMorning(_instant, widget.planTimeZone));
-
-  void _confirm() => Navigator.pop(context, _instant);
-
-  @override
-  Widget build(BuildContext context) {
-    final sameDayEnabled = widget.aboveInstant != null;
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 400,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ActionChip(
-                    label: const Text('Same day'),
-                    tooltip: sameDayEnabled
-                        ? 'Use the day of the activity above. Keeps this time, or that activity’s end time.'
-                        : 'No activity is above this one.',
-                    onPressed: sameDayEnabled ? _sameDay : null,
-                  ),
-                  ActionChip(
-                    label: const Text('+30 min'),
-                    tooltip: '30 minutes later',
-                    onPressed: () => _shift(30),
-                  ),
-                  ActionChip(
-                    label: const Text('+1 hour'),
-                    tooltip: 'One hour later',
-                    onPressed: () => _shift(60),
-                  ),
-                  ActionChip(
-                    label: const Text('Next morning 8:30'),
-                    tooltip: '8:30 AM the next day in the plan time zone.',
-                    onPressed: _nextMorning,
-                  ),
-                ],
-              ),
-              SizedBox(
-                height: 300,
-                child: CalendarDatePicker(
-                  key: ValueKey('day-$_wheelEpoch'),
-                  initialDate: _date,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime(2100),
-                  onDateChanged: (picked) {
-                    setState(() {
-                      _date = _clampCalendarDate(
-                        picked.year,
-                        picked.month,
-                        picked.day,
-                      );
-                    });
-                  },
-                ),
-              ),
-              Row(
-                children: [
-                  const Text(
-                    'Time',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const Spacer(),
-                  Text(
-                    _zoneLabel,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-              SizedBox(
-                height: 160,
-                child: CupertinoTheme(
-                  data: CupertinoThemeData(
-                    brightness: Theme.of(context).brightness,
-                    textTheme: CupertinoTextThemeData(
-                      dateTimePickerTextStyle: Theme.of(
-                        context,
-                      ).textTheme.titleLarge,
-                    ),
-                  ),
-                  child: CupertinoDatePicker(
-                    key: ValueKey('time-$_wheelEpoch'),
-                    mode: CupertinoDatePickerMode.time,
-                    use24hFormat: true,
-                    initialDateTime: DateTime(
-                      _date.year,
-                      _date.month,
-                      _date.day,
-                      _hour,
-                      _minute,
-                    ),
-                    onDateTimeChanged: (picked) {
-                      if (picked.hour == _hour && picked.minute == _minute) {
-                        return;
-                      }
-                      setState(() {
-                        _hour = picked.hour;
-                        _minute = picked.minute;
-                      });
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        TextButton(onPressed: _confirm, child: const Text('Confirm')),
-      ],
-    );
-  }
 }
 
 class _UtcDateTimePicker extends StatelessWidget {
@@ -4661,77 +4389,6 @@ class _SuggestPlacesSheetState extends State<_SuggestPlacesSheet> {
   }
 }
 
-class _ActivityTimePickerSheet extends StatefulWidget {
-  final String pickerKey;
-  final DateTime initialDate;
-  final ValueChanged<DateTime> onChanged;
-
-  const _ActivityTimePickerSheet({
-    required this.pickerKey,
-    required this.initialDate,
-    required this.onChanged,
-  });
-
-  @override
-  State<_ActivityTimePickerSheet> createState() =>
-      _ActivityTimePickerSheetState();
-}
-
-class _ActivityTimePickerSheetState extends State<_ActivityTimePickerSheet> {
-  var _moved = false;
-
-  bool _sameWall(DateTime a, DateTime b) {
-    return a.year == b.year &&
-        a.month == b.month &&
-        a.day == b.day &&
-        a.hour == b.hour &&
-        a.minute == b.minute;
-  }
-
-  void _picked(DateTime picked) {
-    if (!_moved && _sameWall(picked, widget.initialDate)) return;
-    _moved = true;
-    widget.onChanged(picked);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BoardDateTimePickerWidget(
-              key: ValueKey(widget.pickerKey),
-              pickerType: DateTimePickerType.datetime,
-              breakpoint: 4000,
-              initialDate: widget.initialDate,
-              minimumDate: DateTime(2000),
-              maximumDate: DateTime(2100, 12, 31, 23, 59),
-              options: const BoardDateTimeOptions(
-                languages: BoardPickerLanguages.en(),
-                useAmpm: false,
-              ),
-              customCloseButtonBuilder: (context, modal, onClose) =>
-                  const SizedBox.shrink(),
-              onChanged: _picked,
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Done'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _ActivityFormDialog extends StatefulWidget {
   final String title;
   final String actionLabel;
@@ -4803,7 +4460,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   bool _endZonePicked = false;
   String _placeZone = '';
   bool _pickerEditsEnd = false;
-  int _pickerGeneration = 0;
   DateTime? _start;
   DateTime? _end;
   bool _startChanged = false;
@@ -5224,7 +4880,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _startZonePicked = true;
       if (!_endZoneCustom) _endZone = zone;
       _error = null;
-      if (!_pickerEditsEnd) _pickerGeneration++;
     });
   }
 
@@ -5235,7 +4890,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _endZoneCustom = true;
       _endZonePicked = true;
       _error = null;
-      if (_pickerEditsEnd) _pickerGeneration++;
     });
   }
 
@@ -5249,7 +4903,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _startZone = zone;
       _startZonePicked = true;
       _error = null;
-      if (!_pickerEditsEnd) _pickerGeneration++;
     });
   }
 
@@ -5258,7 +4911,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       final index = _extraLegs.length - 1;
       if (_extraLegs[index].destinationZone == zone) return;
       _onExtraDestinationZone(index, zone);
-      if (_pickerEditsEnd) setState(() => _pickerGeneration++);
       return;
     }
     _onEndZone(zone);
@@ -5275,7 +4927,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     );
     _startZone = zones.startZone;
     _endZone = zones.endZone;
-    if (_pickerEditsEnd) _pickerGeneration++;
   }
 
   /// A Search places match with an IANA zone sets the activity end zone.
@@ -5288,17 +4939,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     }
     _placeZone = next;
     if (_usesFlightFields && _extraLegs.isNotEmpty) {
-      final changed = _extraLegs.last.destinationZone != next;
       _extraLegs.last.destinationZone = next;
       _endZonePicked = true;
-      if (changed && _pickerEditsEnd) _pickerGeneration++;
       return;
     }
-    final changed = _endZone != next;
     _endZone = next;
     _endZoneCustom = true;
     _endZonePicked = true;
-    if (changed && _pickerEditsEnd) _pickerGeneration++;
   }
 
   void _setStart(DateTime instant) {
@@ -5314,7 +4961,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           _endChanged = true;
         }
         _syncShownDuration();
-        if (_pickerEditsEnd) _pickerGeneration++;
       });
       return;
     }
@@ -5331,9 +4977,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       if (next.durationMinutes != null || movedEnd) {
         _end = next.end;
         _endChanged = true;
-      }
-      if (_pickerEditsEnd && (next.durationMinutes != null || movedEnd)) {
-        _pickerGeneration++;
       }
     });
   }
@@ -5367,7 +5010,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _start = null;
       _startChanged = true;
       _error = null;
-      if (!_pickerEditsEnd) _pickerGeneration++;
     });
   }
 
@@ -5377,7 +5019,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _endChanged = true;
       if (!_usesFlightFields) _setDurationFields(null);
       _error = null;
-      if (_pickerEditsEnd) _pickerGeneration++;
     });
   }
 
@@ -5423,7 +5064,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _end = next.end;
       _endChanged = true;
       _error = null;
-      if (_pickerEditsEnd) _pickerGeneration++;
     });
   }
 
@@ -5857,7 +5497,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     }
     _syncShownDuration();
     _mirrorDurationParts();
-    _pickerGeneration++;
     _error = null;
   }
 
@@ -6492,38 +6131,25 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     return abbr;
   }
 
-  void _onClockPicked(bool editingEnd, DateTime picked) {
-    final zone = editingEnd ? _lastDestinationZone() : _startZone;
-    final instant = _utcFromWall(picked, zone);
-    final current = editingEnd ? _spanEnd : _start;
-    if (_sameUtcMinute(current, instant)) return;
-    if (editingEnd) {
+  Future<void> _openClockPicker(bool end) async {
+    setState(() => _pickerEditsEnd = end);
+    final wall = _visiblePickerWall(end);
+    final zone = end ? _lastDestinationZone() : _startZone;
+    final named = zone.trim().isEmpty ? 'UTC' : zone.trim();
+    final picked = await showCompactDateTimeDialog(
+      context: context,
+      title: end ? 'End' : 'Start',
+      initial: wall,
+      subtitle: (value) => zoneDaylightLabel(_utcFromWall(value, named), named),
+    );
+    if (picked == null || !mounted) return;
+    final instant = _utcFromWall(picked, named);
+    if (_sameUtcMinute(_utcFromWall(wall, named), instant)) return;
+    if (end) {
       _setSheetEnd(instant);
       return;
     }
     _setStart(instant);
-  }
-
-  void _openClockPicker(bool end) {
-    setState(() => _pickerEditsEnd = end);
-    final wall = _visiblePickerWall(end);
-    final generation = _pickerGeneration;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: _ActivityTimePickerSheet(
-            pickerKey: '${end ? 'end' : 'start'}|$generation',
-            initialDate: wall,
-            onChanged: (picked) => _onClockPicked(end, picked),
-          ),
-        );
-      },
-    );
   }
 
   void _setSheetEnd(DateTime instant) {
@@ -6537,7 +6163,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   void _clearSheetEnd() {
     if (_usesFlightFields && _extraLegs.isNotEmpty) {
       _clearExtraArrival(_extraLegs.length - 1);
-      if (_pickerEditsEnd) setState(() => _pickerGeneration++);
       return;
     }
     _clearEnd();
