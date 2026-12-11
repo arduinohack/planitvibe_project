@@ -89,7 +89,7 @@ extension ActivityTypeExtension on ActivityType {
     ActivityType.walkingOrCycling: (
       icon: Icons.directions_walk,
       spPresence: false,
-      activityLabel: 'Walking or Cycling',
+      activityLabel: 'Walking/Cycling',
       serviceProviderLabel: '',
       bookingReferenceLabel: '',
     ),

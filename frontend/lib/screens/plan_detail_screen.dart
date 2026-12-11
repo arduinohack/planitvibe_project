@@ -68,7 +68,7 @@ const _activityTypeLabels = {
   'car': 'Drive',
   'car_service': 'Car Service',
   'public_transport': 'Public Transport',
-  'walking_or_cycling': 'Walking or Cycling',
+  'walking_or_cycling': 'Walking/Cycling',
   'dining': 'Dining',
   'hotel': 'Hotel',
   'tour': 'Tour',

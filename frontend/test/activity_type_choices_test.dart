@@ -24,7 +24,7 @@ void main() {
         'Shuttle',
         'Tour',
         'Train/Ferry',
-        'Walking or Cycling',
+        'Walking/Cycling',
       ],
     );
     expect(choices, contains('drive'));
@@ -33,7 +33,7 @@ void main() {
     expect(choices, contains('walking_or_cycling'));
     expect(choices, isNot(contains('car')));
     expect(activityTypeLabel('public_transport'), 'Public Transport');
-    expect(activityTypeLabel('walking_or_cycling'), 'Walking or Cycling');
+    expect(activityTypeLabel('walking_or_cycling'), 'Walking/Cycling');
     expect(activityTypeLabel('train_ferry'), 'Train/Ferry');
     expect(choices, contains('train_ferry'));
     expect(choices, isNot(contains('train')));
