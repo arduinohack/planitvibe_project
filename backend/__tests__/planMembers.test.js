@@ -116,7 +116,7 @@ describe('GET /api/plans/:planId/members', () => {
     expect(res.status).toBe(403);
   });
 
-  test('Owner, Collaborator, and Guest see accepted people and pending invites', async () => {
+  test('Owner and Collaborator see pending invites, and a Guest sees accepted people only', async () => {
     const ada = await registerAndLogin({
       firstName: 'Ada',
       lastName: 'Lovelace',
@@ -178,7 +178,7 @@ describe('GET /api/plans/:planId/members', () => {
       { $set: { resetToken: 'secret-reset-token', resetTokenExpiry: new Date() } },
     );
 
-    for (const token of [ada.token, grace.token, alan.token]) {
+    for (const token of [ada.token, grace.token]) {
       const res = await request(app)
         .get(`/api/plans/${planId}/members`)
         .set('Authorization', `Bearer ${token}`);
@@ -248,6 +248,24 @@ describe('GET /api/plans/:planId/members', () => {
       );
     }
 
+    const guestRes = await request(app)
+      .get(`/api/plans/${planId}/members`)
+      .set('Authorization', `Bearer ${alan.token}`);
+    expect(guestRes.status).toBe(200);
+    expect(guestRes.body.members.map((row) => row.email).sort()).toEqual([
+      'ada@example.com',
+      'alan@example.com',
+      'grace@example.com',
+    ]);
+    for (const row of guestRes.body.members) {
+      expect(row.status).toBe('accepted');
+    }
+    const guestText = JSON.stringify(guestRes.body);
+    expect(guestText).not.toContain('eve@example.com');
+    expect(guestText).not.toContain('new.person@example.com');
+    expect(guestText).not.toMatch(/password1/i);
+    expect(guestText).not.toMatch(/secret-reset-token/);
+
     const outsider = await request(app)
       .get(`/api/plans/${planId}/members`)
       .set('Authorization', `Bearer ${eve.token}`);
@@ -302,37 +320,139 @@ describe('GET /api/plans/:planId/members', () => {
     const stored = await Invitation.findById(declinedInvite.body.invitation._id).lean();
     expect(stored.status).toBe('rejected');
 
-    for (const token of [ada.token, alan.token]) {
+    const res = await request(app)
+      .get(`/api/plans/${planId}/members`)
+      .set('Authorization', `Bearer ${ada.token}`);
+    expect(res.status).toBe(200);
+
+    const bodyText = JSON.stringify(res.body);
+    expect(bodyText).not.toMatch(/password1/i);
+    expect(bodyText).not.toMatch(/secret-reset-token/);
+    expect(bodyText.toLowerCase()).not.toContain('password');
+    expect(bodyText.toLowerCase()).not.toContain('resettoken');
+    expect(bodyText).not.toContain(ada.token);
+    expect(bodyText).not.toContain(grace.token);
+
+    const byEmail = Object.fromEntries(
+      res.body.members.map((row) => [row.email, row]),
+    );
+    expect(res.body.members).toHaveLength(3);
+    expect(memberKeys(byEmail['grace@example.com'])).toEqual(expectedMemberKeys('rejected'));
+    expect(byEmail['grace@example.com']).toMatchObject({
+      name: 'Grace Hopper',
+      email: 'grace@example.com',
+      role: 'Collaborator',
+      status: 'rejected',
+      invitedAt: new Date(stored.updatedAt).toISOString(),
+    });
+    expect(byEmail['grace@example.com'].acceptedAt).toBeUndefined();
+    expect(byEmail['ada@example.com'].status).toBe('accepted');
+    expect(byEmail['ada@example.com'].invitedAt).toBeUndefined();
+    expect(byEmail['alan@example.com'].status).toBe('accepted');
+
+    const guestRes = await request(app)
+      .get(`/api/plans/${planId}/members`)
+      .set('Authorization', `Bearer ${alan.token}`);
+    expect(guestRes.status).toBe(200);
+    expect(guestRes.body.members.map((row) => row.email).sort()).toEqual([
+      'ada@example.com',
+      'alan@example.com',
+    ]);
+    expect(guestRes.body.members.every((row) => row.status === 'accepted')).toBe(true);
+    const guestText = JSON.stringify(guestRes.body);
+    expect(guestText).not.toContain('grace@example.com');
+    expect(guestText).not.toMatch(/secret-reset-token/);
+  });
+
+  test('a Guest omits pending, resent, and removed people; Owner and Collaborator keep them', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    const grace = await registerAndLogin({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace@example.com',
+    });
+    const alan = await registerAndLogin({
+      firstName: 'Alan',
+      lastName: 'Turing',
+      email: 'alan@example.com',
+    });
+    const ken = await registerAndLogin({
+      firstName: 'Ken',
+      lastName: 'Allen',
+      email: 'ken@example.com',
+    });
+    const planId = await createPlan(ada.token);
+    await acceptInvite(planId, ada.token, 'grace@example.com', 'Collaborator', grace.token);
+    await acceptInvite(planId, ada.token, 'alan@example.com', 'Guest', alan.token);
+    await acceptInvite(planId, ada.token, 'ken@example.com', 'Guest', ken.token);
+
+    const pending = await request(app)
+      .post(`/api/plans/${planId}/invite`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ email: 'eve@example.com', role: 'Guest' });
+    expect(pending.status).toBe(201);
+    const resent = await request(app)
+      .post(`/api/plans/${planId}/invite/resend`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ email: 'eve@example.com' });
+    expect(resent.status).toBe(200);
+
+    const declined = await request(app)
+      .post(`/api/plans/${planId}/invite`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ email: 'mary@example.com', role: 'Collaborator' });
+    expect(declined.status).toBe(201);
+    await Invitation.updateOne(
+      { _id: declined.body.invitation._id },
+      { $set: { status: 'rejected' } },
+    );
+
+    const removed = await request(app)
+      .delete(`/api/plans/${planId}/members`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ email: 'ken@example.com' });
+    expect(removed.status).toBe(200);
+    expect(await PlanUser.findOne({ planId, userId: ken.userId })).toBeNull();
+    expect(await Invitation.findOne({
+      planId,
+      userId: ken.userId,
+      status: 'accepted',
+    })).toBeTruthy();
+
+    async function emailsFor(token) {
       const res = await request(app)
         .get(`/api/plans/${planId}/members`)
         .set('Authorization', `Bearer ${token}`);
       expect(res.status).toBe(200);
-
-      const bodyText = JSON.stringify(res.body);
-      expect(bodyText).not.toMatch(/password1/i);
-      expect(bodyText).not.toMatch(/secret-reset-token/);
-      expect(bodyText.toLowerCase()).not.toContain('password');
-      expect(bodyText.toLowerCase()).not.toContain('resettoken');
-      expect(bodyText).not.toContain(ada.token);
-      expect(bodyText).not.toContain(grace.token);
-
-      const byEmail = Object.fromEntries(
-        res.body.members.map((row) => [row.email, row]),
-      );
-      expect(res.body.members).toHaveLength(3);
-      expect(memberKeys(byEmail['grace@example.com'])).toEqual(expectedMemberKeys('rejected'));
-      expect(byEmail['grace@example.com']).toMatchObject({
-        name: 'Grace Hopper',
-        email: 'grace@example.com',
-        role: 'Collaborator',
-        status: 'rejected',
-        invitedAt: new Date(stored.updatedAt).toISOString(),
-      });
-      expect(byEmail['grace@example.com'].acceptedAt).toBeUndefined();
-      expect(byEmail['ada@example.com'].status).toBe('accepted');
-      expect(byEmail['ada@example.com'].invitedAt).toBeUndefined();
-      expect(byEmail['alan@example.com'].status).toBe('accepted');
+      return res.body.members;
     }
+
+    const fullEmails = [
+      'ada@example.com',
+      'alan@example.com',
+      'eve@example.com',
+      'grace@example.com',
+      'mary@example.com',
+    ];
+    for (const token of [ada.token, grace.token]) {
+      const rows = await emailsFor(token);
+      expect(rows.map((row) => row.email).sort()).toEqual(fullEmails);
+      expect(rows.find((row) => row.email === 'eve@example.com').status).toBe('pending');
+      expect(rows.find((row) => row.email === 'mary@example.com').status).toBe('rejected');
+      expect(rows.some((row) => row.email === 'ken@example.com')).toBe(false);
+    }
+
+    const guestRows = await emailsFor(alan.token);
+    expect(guestRows.map((row) => row.email).sort()).toEqual([
+      'ada@example.com',
+      'alan@example.com',
+      'grace@example.com',
+    ]);
+    expect(guestRows.every((row) => row.status === 'accepted')).toBe(true);
   });
 
   test('a pending row shows the latest invite, and resend replaces the older time', async () => {

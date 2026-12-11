@@ -363,9 +363,10 @@ function pendingInstant(invite) {
 }
 
 // GET /api/plans/:planId/members
-// Owner, Collaborator, or Guest. Accepted people, pending invitations, and
-// declined invitations. Pending invitedAt is the latest invite. Accepted
-// lastActivityAt is the newest activity revision that person made on this plan.
+// Owner, Collaborator, or Guest. Owner and Collaborator see accepted people,
+// pending invitations, and declined invitations. A Guest sees accepted people
+// only. Pending invitedAt is the latest invite. Accepted lastActivityAt is the
+// newest activity revision that person made on this plan.
 router.get('/:planId/members', roleCheck(['Owner', 'Collaborator', 'Guest']), async (req, res) => {
   const { planId } = req.params;
   logger.info('In Get /api/plans/{planId}/members - lists accepted, pending, and declined people');
@@ -482,7 +483,11 @@ router.get('/:planId/members', roleCheck(['Owner', 'Collaborator', 'Guest']), as
       remember(id, email);
     }
 
-    res.json({ members });
+    const callerRole = canonicalMembershipRole(req.planUser && req.planUser.role);
+    const visible = callerRole === 'Guest'
+      ? members.filter((item) => item.status === 'accepted')
+      : members;
+    res.json({ members: visible });
   } catch (err) {
     console.error('List members error:', err);
     res.status(500).json({ msg: 'Server error' });
