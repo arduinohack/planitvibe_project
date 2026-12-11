@@ -781,13 +781,49 @@ class _PlusArrowIcon extends StatelessWidget {
   }
 }
 
+List<String> _locationZones(List<Activity> activities, String planZone) {
+  return [
+    for (final activity in activities)
+      activityLocationTimeZone(activity, planZone),
+  ];
+}
+
 List<String?> _dayHeaders(
+  List<Activity> activities,
   List<_ShownActivityTimes> times,
   String planZone,
 ) {
   return planItineraryDayHeaders(
     [for (final time in times) time.start],
     planTimeZone: planZone,
+    locationTimeZones: _locationZones(activities, planZone),
+  );
+}
+
+List<PlanItineraryDay> _daySpan(
+  List<Activity> activities,
+  List<_ShownActivityTimes> times,
+  String planZone,
+) {
+  return planItinerarySpan(
+    starts: [for (final time in times) time.start],
+    ends: [for (final time in times) time.end ?? time.start],
+    planTimeZone: planZone,
+    locationTimeZones: _locationZones(activities, planZone),
+  );
+}
+
+List<List<int>> _dayIndexes(
+  List<Activity> activities,
+  List<_ShownActivityTimes> times,
+  List<PlanItineraryDay> days,
+  String planZone,
+) {
+  return planItineraryDayIndexes(
+    starts: [for (final time in times) time.start],
+    days: days,
+    planTimeZone: planZone,
+    locationTimeZones: _locationZones(activities, planZone),
   );
 }
 
@@ -2045,17 +2081,18 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           mapsByPlace: mapsByPlace,
         );
       } else {
-        final shownTimes = _shownActivityTimes(activities);
-        final dayHeaders = _dayHeaders(shownTimes, plan.timeZone);
+        final ordered = activitiesByUtcStart(activities);
+        final shownTimes = _shownActivityTimes(ordered);
+        final dayHeaders = _dayHeaders(ordered, shownTimes, plan.timeZone);
         rows = <PlanPdfRow>[
-          for (var index = 0; index < activities.length; index++)
+          for (var index = 0; index < ordered.length; index++)
             _pdfActivityRow(
-              activities[index],
+              ordered[index],
               shownTimes[index],
               dayHeaders[index],
               plan.timeZone,
               hiddenFields: hiddenFields,
-              mapImage: mapsByPlace[activities[index].googlePlaceId.trim()],
+              mapImage: mapsByPlace[ordered[index].googlePlaceId.trim()],
             ),
         ];
       }
@@ -2342,7 +2379,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         children: blocks,
       );
     }
-    final start = indexes.first;
     blocks.add(
       ReorderableListView.builder(
         key: ValueKey('day-${day.number}'),
@@ -2352,7 +2388,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         buildDefaultDragHandles: false,
         itemCount: indexes.length,
         onReorderItem: (oldIndex, newIndex) {
-          _reorderActivities(start + oldIndex, start + newIndex);
+          _reorderWithinSlots(indexes, oldIndex, newIndex);
         },
         itemBuilder: (context, localIndex) {
           final index = indexes[localIndex];
@@ -3115,11 +3151,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final shown = _shownPlan(planProvider);
     final activities = activitiesByUtcStart(planProvider.itineraryActivities);
     final shownTimes = _shownActivityTimes(activities);
-    final daySpan = planItinerarySpan(
-      starts: [for (final time in shownTimes) time.start],
-      ends: [for (final time in shownTimes) time.end ?? time.start],
-      planTimeZone: shown.timeZone,
-    );
+    final daySpan = _daySpan(activities, shownTimes, shown.timeZone);
     if (daySpan.isEmpty) return;
     final result = await showModalBottomSheet<Object>(
       context: context,
@@ -3350,15 +3382,12 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           final canChange = canAddActivity(storedRole);
           final trialLabel = viewer.planAccess?.trialEndsLabel;
           final shownTimes = _shownActivityTimes(activities);
-          final daySpan = planItinerarySpan(
-            starts: [for (final time in shownTimes) time.start],
-            ends: [for (final time in shownTimes) time.end ?? time.start],
-            planTimeZone: shown.timeZone,
-          );
-          final dayIndexes = planItineraryDayIndexes(
-            starts: [for (final time in shownTimes) time.start],
-            days: daySpan,
-            planTimeZone: shown.timeZone,
+          final daySpan = _daySpan(activities, shownTimes, shown.timeZone);
+          final dayIndexes = _dayIndexes(
+            activities,
+            shownTimes,
+            daySpan,
+            shown.timeZone,
           );
           final selectedDay = daySpan.any((day) => day.number == _itineraryDay)
               ? _itineraryDay
@@ -3588,7 +3617,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                 _itineraryActivityList(
                   activities: activities,
                   shownTimes: shownTimes,
-                  dayHeaders: _dayHeaders(shownTimes, shown.timeZone),
+                  dayHeaders: _dayHeaders(
+                    activities,
+                    shownTimes,
+                    shown.timeZone,
+                  ),
                   planZone: shown.timeZone,
                   canChange: canChange,
                   hiddenFields: hiddenFields,
@@ -3665,20 +3698,12 @@ List<PlanPdfRow> _eventPdfRows({
     }
   }
 
-  final daySpan = planItinerarySpan(
-    starts: [for (final time in shownTimes) time.start],
-    ends: [for (final time in shownTimes) time.end ?? time.start],
-    planTimeZone: planZone,
-  );
+  final daySpan = _daySpan(activities, shownTimes, planZone);
   if (daySpan.isEmpty) {
     addIndexes(1, [for (var index = 0; index < activities.length; index++) index]);
     return rows;
   }
-  final dayIndexes = planItineraryDayIndexes(
-    starts: [for (final time in shownTimes) time.start],
-    days: daySpan,
-    planTimeZone: planZone,
-  );
+  final dayIndexes = _dayIndexes(activities, shownTimes, daySpan, planZone);
   for (var dayIndex = 0; dayIndex < daySpan.length; dayIndex++) {
     addIndexes(daySpan[dayIndex].number, dayIndexes[dayIndex]);
   }

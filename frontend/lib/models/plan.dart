@@ -95,6 +95,100 @@ DateTime _ymdDate(String value) {
   );
 }
 
+int _dayNumber(String dayKey, String origin) {
+  return _ymdDate(dayKey).difference(_ymdDate(origin)).inDays + 1;
+}
+
+const _legCalendarTypes = <String>{
+  'flight',
+  'train',
+  'trainferry',
+  'shuttle',
+  'cruise',
+};
+
+String _calendarTypeKey(Activity activity) {
+  final stored = activity.typeLabel.trim();
+  final raw = stored.isNotEmpty ? stored : activity.type.name;
+  return raw.toLowerCase().replaceAll('_', '');
+}
+
+/// Leg whose destination zone dates a flight, train, shuttle, or cruise.
+/// The start sits on the latest departure at or before it. A start before
+/// every dated departure uses the first leg. A start after every dated
+/// departure uses the last leg. A missing start uses the last leg.
+FlightLeg? _legForCalendarDay(Activity activity) {
+  if (!_legCalendarTypes.contains(_calendarTypeKey(activity))) return null;
+  final legs = activity.legs;
+  if (legs.isEmpty) return null;
+  final start = activity.startTime;
+  if (start == null) return legs.last;
+  final startUtc = start.toUtc();
+  var chosen = -1;
+  var dated = 0;
+  var startIsAfterDated = true;
+  for (var index = 0; index < legs.length; index++) {
+    final departure = legs[index].departure;
+    if (departure == null) continue;
+    dated++;
+    if (departure.toUtc().isAfter(startUtc)) {
+      startIsAfterDated = false;
+    } else {
+      chosen = index;
+    }
+  }
+  if (dated == 0 || chosen < 0) return legs.first;
+  if (startIsAfterDated) return legs.last;
+  return legs[chosen];
+}
+
+/// Time zone that chooses this activity's calendar day.
+/// A place selected from search wins when both its id and [Activity.endTimeZone]
+/// are set. A flight, train, shuttle, or cruise with legs uses the destination
+/// zone of the leg that contains [Activity.startTime], or the last leg when
+/// the start is after every leg. Otherwise [Activity.endTimeZone] is used.
+/// A blank result is [planTimeZone].
+String activityLocationTimeZone(Activity activity, String planTimeZone) {
+  final endZone = activity.endTimeZone.trim();
+  if (activity.googlePlaceId.trim().isNotEmpty && endZone.isNotEmpty) {
+    return endZone;
+  }
+  final leg = _legForCalendarDay(activity);
+  if (leg != null) {
+    final zone = leg.destinationTimeZone.trim();
+    if (zone.isNotEmpty) return zone;
+  }
+  if (endZone.isNotEmpty) return endZone;
+  return planTimeZone;
+}
+
+String _itineraryZone(
+  int index, {
+  List<String>? locationTimeZones,
+  required String planTimeZone,
+}) {
+  if (locationTimeZones != null &&
+      index >= 0 &&
+      index < locationTimeZones.length) {
+    final zone = locationTimeZones[index].trim();
+    if (zone.isNotEmpty) return zone;
+  }
+  return planTimeZone;
+}
+
+String? _itineraryDayKey(
+  DateTime? instant,
+  String zone, {
+  String? deviceTimeZone,
+}) {
+  if (instant == null) return null;
+  return formatPlanHeaderDate(
+    instant,
+    planTimeZone: zone,
+    deviceTimeZone: deviceTimeZone,
+  );
+}
+
 const _weekdayAbbreviations = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const _monthAbbreviations = [
@@ -122,27 +216,32 @@ String _dayMonthLabel(String dayKey) {
 }
 
 /// Day headers for an itinerary and the PDF. The first activity that has a
-/// start is Day 1. A later calendar day keeps the gap, so six days later is
-/// Day 7. The same calendar day keeps that number and does not repeat the
-/// header. A dated label is `Day 1 · Mon 20-Oct`: the English weekday and the
-/// calendar date in [planTimeZone], with no leading zero and a three-letter
-/// month. An activity with no start stays `Day 1` until a date exists. An
-/// empty plan zone uses [deviceTimeZone], then the device zone.
+/// start is Day 1, dated in its own zone. A later activity is dated in its
+/// own zone, and the gap is kept, so six days later is Day 7. The same
+/// calendar day keeps that number and does not repeat the header. A dated
+/// label is `Day 1 · Mon 20-Oct`: the English weekday and the calendar date,
+/// with no leading zero and a three-letter month. Each date uses the matching
+/// entry in [locationTimeZones] when that entry is non-empty, and
+/// [planTimeZone] otherwise. An empty zone uses [deviceTimeZone], then the
+/// device zone. An activity with no start stays `Day 1` until a date exists.
 List<String?> planItineraryDayHeaders(
   List<DateTime?> starts, {
   String planTimeZone = '',
   String? deviceTimeZone,
+  List<String>? locationTimeZones,
 }) {
   final headers = List<String?>.filled(starts.length, null);
   final dayKeys = <String?>[
-    for (final start in starts)
-      start == null
-          ? null
-          : formatPlanHeaderDate(
-              start,
-              planTimeZone: planTimeZone,
-              deviceTimeZone: deviceTimeZone,
-            ),
+    for (var index = 0; index < starts.length; index++)
+      _itineraryDayKey(
+        starts[index],
+        _itineraryZone(
+          index,
+          locationTimeZones: locationTimeZones,
+          planTimeZone: planTimeZone,
+        ),
+        deviceTimeZone: deviceTimeZone,
+      ),
   ];
   String? origin;
   for (final key in dayKeys) {
@@ -158,7 +257,7 @@ List<String?> planItineraryDayHeaders(
     previousDay = dayKey;
     final number = origin == null || dayKey == null
         ? 1
-        : _ymdDate(dayKey).difference(_ymdDate(origin)).inDays + 1;
+        : _dayNumber(dayKey, origin);
     headers[index] = dayKey == null
         ? 'Day $number'
         : 'Day $number · ${_weekdayAbbreviation(dayKey)} ${_dayMonthLabel(dayKey)}';
@@ -180,46 +279,58 @@ class PlanItineraryDay {
   });
 }
 
-/// Every calendar day from the earliest start through the latest end, in the
-/// plan time zone. A day with no activity is included. Empty when nothing has
-/// a start. An empty plan zone uses [deviceTimeZone], then the device zone.
+/// Every calendar day from the earliest start through the latest end.
+/// Day 1 is the first start's calendar date, not the earliest date. A later
+/// start on an earlier calendar date is included, and its number can be less
+/// than 1. A day with no activity is included. Empty when nothing has a
+/// start. Each instant uses the matching entry in [locationTimeZones] when
+/// that entry is non-empty, and [planTimeZone] otherwise. An empty zone uses
+/// [deviceTimeZone], then the device zone.
 List<PlanItineraryDay> planItinerarySpan({
   required List<DateTime?> starts,
   required List<DateTime?> ends,
   String planTimeZone = '',
   String? deviceTimeZone,
+  List<String>? locationTimeZones,
 }) {
-  String? keyOf(DateTime? instant) {
-    if (instant == null) return null;
-    return formatPlanHeaderDate(
+  String? keyAt(int index, DateTime? instant) {
+    return _itineraryDayKey(
       instant,
-      planTimeZone: planTimeZone,
+      _itineraryZone(
+        index,
+        locationTimeZones: locationTimeZones,
+        planTimeZone: planTimeZone,
+      ),
       deviceTimeZone: deviceTimeZone,
     );
   }
 
   String? origin;
-  String? last;
-  for (final start in starts) {
-    final key = keyOf(start);
+  String? earliest;
+  String? latest;
+  for (var index = 0; index < starts.length; index++) {
+    final key = keyAt(index, starts[index]);
     if (key == null) continue;
-    if (origin == null || key.compareTo(origin) < 0) origin = key;
-    if (last == null || key.compareTo(last) > 0) last = key;
+    origin ??= key;
+    if (earliest == null || key.compareTo(earliest) < 0) earliest = key;
+    if (latest == null || key.compareTo(latest) > 0) latest = key;
   }
-  if (origin == null || last == null) return const [];
-  var latest = last;
+  if (origin == null || earliest == null || latest == null) return const [];
+  final dayOrigin = origin;
+  final first = earliest;
+  var last = latest;
   final count = ends.length < starts.length ? ends.length : starts.length;
   for (var index = 0; index < count; index++) {
-    final key = keyOf(ends[index]) ?? keyOf(starts[index]);
-    if (key != null && key.compareTo(latest) > 0) latest = key;
+    final key = keyAt(index, ends[index]) ?? keyAt(index, starts[index]);
+    if (key != null && key.compareTo(last) > 0) last = key;
   }
 
   final days = <PlanItineraryDay>[];
-  var cursor = _ymdDate(origin);
-  final endDate = _ymdDate(latest);
-  var number = 1;
+  var cursor = _ymdDate(first);
+  final endDate = _ymdDate(last);
   while (!cursor.isAfter(endDate)) {
     final key = _ymd(cursor.year, cursor.month, cursor.day);
+    final number = _dayNumber(key, dayOrigin);
     days.add(
       PlanItineraryDay(
         number: number,
@@ -229,30 +340,35 @@ List<PlanItineraryDay> planItinerarySpan({
       ),
     );
     cursor = DateTime.utc(cursor.year, cursor.month, cursor.day + 1);
-    number++;
   }
   return days;
 }
 
 /// Activity indexes for each day in [days], in [starts] order. A day with no
-/// start is an empty list. A null start is not placed on a day.
+/// start is an empty list. A null start is not placed on a day. Each start
+/// uses the matching entry in [locationTimeZones] when that entry is
+/// non-empty, and [planTimeZone] otherwise.
 List<List<int>> planItineraryDayIndexes({
   required List<DateTime?> starts,
   required List<PlanItineraryDay> days,
   String planTimeZone = '',
   String? deviceTimeZone,
+  List<String>? locationTimeZones,
 }) {
   final buckets = <String, List<int>>{
     for (final day in days) day.dayKey: <int>[],
   };
   for (var index = 0; index < starts.length; index++) {
-    final start = starts[index];
-    if (start == null) continue;
-    final key = formatPlanHeaderDate(
-      start,
-      planTimeZone: planTimeZone,
+    final key = _itineraryDayKey(
+      starts[index],
+      _itineraryZone(
+        index,
+        locationTimeZones: locationTimeZones,
+        planTimeZone: planTimeZone,
+      ),
       deviceTimeZone: deviceTimeZone,
     );
+    if (key == null) continue;
     final bucket = buckets[key];
     if (bucket != null) bucket.add(index);
   }
