@@ -45,15 +45,27 @@ describe('mail copy', () => {
   });
 
   test('invite, accept, and welcome mail use labels and names', () => {
+    const notice = 'This invite is for the PlanItVibe beta test. More directions will come when we go live.';
     const invite = inviteeMail({
       planName: 'Paris',
       planType: 'trip',
       storedRole: 'Guest',
     });
     expect(invite).toContain('as Traveler');
+    expect(invite).toContain('Check app to accept.');
+    expect(invite.endsWith(notice)).toBe(true);
     expect(invite).not.toMatch(/undefined/);
     expect(invite).not.toMatch(/Collaborator/);
     expect(invite).not.toMatch(/\bGuest\b/);
+
+    const withLink = inviteeMail({
+      planName: 'Paris',
+      planType: 'trip',
+      storedRole: 'Guest',
+      signupUrl: 'https://planitvibe.com/signup?email=ada%40example.com',
+    });
+    expect(withLink).toContain('https://planitvibe.com/signup?email=ada%40example.com');
+    expect(withLink.endsWith(notice)).toBe(true);
 
     const invited = inviterMail({
       personName: 'Grace Hopper',
@@ -62,6 +74,7 @@ describe('mail copy', () => {
     });
     expect(invited).toBe('Invited Grace Hopper as Co-Planner.');
     expect(invited).not.toMatch(/Collaborator/);
+    expect(invited).not.toContain(notice);
 
     const accepted = acceptedMail({
       personName: 'Alan Turing',

@@ -31,11 +31,13 @@ function namedPlan(planName, planType) {
   return `a ${planKind(planType)}`;
 }
 
+const BETA_NOTICE = 'This invite is for the PlanItVibe beta test. More directions will come when we go live.';
+
 function inviteeMail({ planName, planType, storedRole, signupUrl }) {
   const role = mailRoleLabel(planType, storedRole);
   const base = `You've been invited to "${namedPlan(planName, planType)}" as ${role} on PlanItVibe!`;
-  if (signupUrl) return `${base} ${signupUrl}`;
-  return `${base} Check app to accept.`;
+  const next = signupUrl ? `${base} ${signupUrl}` : `${base} Check app to accept.`;
+  return `${next} ${BETA_NOTICE}`;
 }
 
 function inviterMail({ personName, planType, storedRole }) {
