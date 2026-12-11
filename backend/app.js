@@ -98,6 +98,9 @@ app.use('/api/places', require('./routes/places'));
 // Airport codes. Auth is on the route. The client caches the full list.
 app.use('/api/airports', require('./routes/airports'));
 
+// Airline codes. Auth is on the route. The client caches the full list.
+app.use('/api/airlines', require('./routes/airlines'));
+
 // Mount invites routes WITH authMiddleware (protects all /api/invites/*)
 app.use('/api/invites', authMiddleware, authenticatedLimiter, invitesRouter);
 

@@ -1,3 +1,5 @@
+const { normalizeFlightNumber } = require('./airlines');
+
 const MONTHS = {
   january: 1,
   jan: 1,
@@ -212,6 +214,11 @@ function parseConfirmation(text, type) {
       if (route) {
         remember(found, 'origin', route[1]);
         remember(found, 'destination', route[2]);
+      }
+      const flightLine = line.match(/^(?:flight(?:\s*(?:number|no\.?|#))?|flt)\b\s*[:#-]?\s*(.+)$/i);
+      if (flightLine) {
+        const flightNumber = normalizeFlightNumber(flightLine[1]);
+        if (flightNumber.number) remember(found, 'flightNumber', flightNumber.number);
       }
     }
 

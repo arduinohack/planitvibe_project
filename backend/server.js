@@ -66,6 +66,8 @@ if (require.main === module) {
   startTemplateReportDigest();
   const { startAirportImport } = require('./utils/airportImport');
   startAirportImport();
+  const { startAirlineImport } = require('./utils/airlineImport');
+  startAirlineImport();
 }
 
 module.exports = app;

@@ -53,6 +53,7 @@ class FlightLeg {
   final String destinationTimeZone;
   final DateTime? arrival;
   final int? durationMinutes;
+  final String flightNumber;
 
   const FlightLeg({
     this.origin = '',
@@ -64,6 +65,7 @@ class FlightLeg {
     this.destinationTimeZone = '',
     this.arrival,
     this.durationMinutes,
+    this.flightNumber = '',
   });
 
   factory FlightLeg.fromJson(Map<String, dynamic> json) {
@@ -87,6 +89,9 @@ class FlightLeg {
           : json['destinationTimeZone'].toString().trim(),
       arrival: _parsedInstant(json['arrival']),
       durationMinutes: _storedLegMinutes(json['durationMinutes']),
+      flightNumber: json['flightNumber'] == null
+          ? ''
+          : json['flightNumber'].toString().trim(),
     );
   }
 
@@ -101,6 +106,7 @@ class FlightLeg {
       'destinationTimeZone': destinationTimeZone,
       'arrival': arrival?.toIso8601String(),
       'durationMinutes': durationMinutes,
+      'flightNumber': flightNumber,
     };
   }
 }

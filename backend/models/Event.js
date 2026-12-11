@@ -12,6 +12,7 @@ const flightLegSchema = new mongoose.Schema({
   destinationTimeZone: { type: String, default: '' },
   arrival: { type: Date },
   durationMinutes: { type: Number },
+  flightNumber: { type: String, default: '' },
 }, { _id: false });
 
 // Main Event schema (recursive for sub-events)

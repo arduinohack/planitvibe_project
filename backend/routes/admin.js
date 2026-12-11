@@ -10,7 +10,9 @@ const { Event } = require('../models/Event');
 const ActivityRevision = require('../models/ActivityRevision');
 const SupportLog = require('../models/SupportLog');
 const AirportImport = require('../models/AirportImport');
+const AirlineImport = require('../models/AirlineImport');
 const { WEEK_MS } = require('../utils/airportImport');
+const { WEEK_MS: AIRLINE_WEEK_MS } = require('../utils/airlineImport');
 const { logSupport } = require('../utils/logSupport');
 const { recordActivityRevision } = require('../utils/recordActivityRevision');
 const {
@@ -336,6 +338,46 @@ router.get('/airport-imports', async (req, res) => {
     });
   } catch (err) {
     console.error(`Admin airport imports failed: ${err.message}`);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+function airlineImportView(row) {
+  return {
+    id: row._id,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt || null,
+    status: row.status,
+    source: row.source,
+    inserted: row.inserted || 0,
+    updated: row.updated || 0,
+    skipped: row.skipped || 0,
+    message: row.message || '',
+  };
+}
+
+// GET /api/admin/airline-imports. Newest first. Admin only.
+router.get('/airline-imports', async (req, res) => {
+  try {
+    const docs = await AirlineImport.find({})
+      .sort({ startedAt: -1 })
+      .limit(20)
+      .lean();
+    const last = await AirlineImport.findOne({ status: 'ok' })
+      .sort({ finishedAt: -1 })
+      .select('finishedAt')
+      .lean();
+    const lastSuccessAt = last && last.finishedAt ? last.finishedAt : null;
+    const nextDueAt = lastSuccessAt
+      ? new Date(new Date(lastSuccessAt).getTime() + AIRLINE_WEEK_MS)
+      : null;
+    res.json({
+      imports: docs.map(airlineImportView),
+      lastSuccessAt,
+      nextDueAt,
+    });
+  } catch (err) {
+    console.error(`Admin airline imports failed: ${err.message}`);
     res.status(500).json({ message: 'Server error' });
   }
 });

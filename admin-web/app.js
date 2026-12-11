@@ -93,6 +93,10 @@ const airportsPage = document.getElementById('airports-page');
 const airportsSummary = document.getElementById('airports-summary');
 const airportsStatus = document.getElementById('airports-status');
 const airportsBody = document.getElementById('airports-body');
+const airlinesPage = document.getElementById('airlines-page');
+const airlinesSummary = document.getElementById('airlines-summary');
+const airlinesStatus = document.getElementById('airlines-status');
+const airlinesBody = document.getElementById('airlines-body');
 const allowedStatus = document.getElementById('allowed-status');
 const allowedBody = document.getElementById('allowed-body');
 const inviteModeLineEl = document.getElementById('invite-mode-line');
@@ -438,6 +442,7 @@ function currentPage() {
   if (location.hash === '#settings') return 'settings';
   if (location.hash === '#allowed-emails') return 'allowed-emails';
   if (location.hash === '#airports') return 'airports';
+  if (location.hash === '#airlines') return 'airlines';
   return 'logs';
 }
 
@@ -447,6 +452,7 @@ function showPage() {
   settingsPage.hidden = page !== 'settings';
   allowedPage.hidden = page !== 'allowed-emails';
   airportsPage.hidden = page !== 'airports';
+  airlinesPage.hidden = page !== 'airlines';
   for (const link of appNav.querySelectorAll('a')) {
     const active = link.getAttribute('href') === `#${page}`;
     if (active) link.setAttribute('aria-current', 'page');
@@ -456,6 +462,7 @@ function showPage() {
   if (page === 'logs' && loadedLogs.length) renderLogs(loadedLogs);
   if (page === 'allowed-emails') loadAllowedEmails();
   if (page === 'airports') loadAirportImports();
+  if (page === 'airlines') loadAirlineImports();
 }
 
 async function readBody(response) {
@@ -1344,6 +1351,75 @@ async function loadAirportImports() {
     return;
   }
   renderAirportImports(body);
+}
+
+function renderAirlineImports(body) {
+  const imports = Array.isArray(body.imports) ? body.imports : [];
+  airlinesBody.replaceChildren();
+  const last = body.lastSuccessAt ? formatCreatedAt(body.lastSuccessAt) : '';
+  const next = body.nextDueAt ? formatCreatedAt(body.nextDueAt) : '';
+  const dueNow = body.nextDueAt && new Date(body.nextDueAt).getTime() <= Date.now();
+  if (!last) {
+    airlinesSummary.textContent = 'No successful import yet. The server checks about once an hour and imports when the last success is more than a week old.';
+  } else if (dueNow) {
+    airlinesSummary.textContent = `Last successful import ${last}. It is due. The server imports on its next check.`;
+  } else {
+    airlinesSummary.textContent = `Last successful import ${last}. The server imports again after ${next}.`;
+  }
+  if (!imports.length) {
+    airlinesStatus.textContent = 'No imports yet.';
+    return;
+  }
+  airlinesStatus.textContent = '';
+  for (const row of imports) {
+    const tr = document.createElement('tr');
+    const values = [
+      formatCreatedAt(row.startedAt),
+      row.finishedAt ? formatCreatedAt(row.finishedAt) : '',
+      airportStatusLabel(row.status),
+      cellText(row.inserted),
+      cellText(row.updated),
+      cellText(row.skipped),
+      airportSourceLabel(row.source),
+      cellText(row.message),
+    ];
+    for (const value of values) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      tr.appendChild(cell);
+    }
+    airlinesBody.appendChild(tr);
+  }
+}
+
+async function loadAirlineImports() {
+  airlinesStatus.classList.remove('is-error');
+  airlinesStatus.textContent = '';
+  airlinesSummary.textContent = '';
+  airlinesBody.replaceChildren();
+  let response;
+  try {
+    response = await fetch(`${API}/api/admin/airline-imports`, { headers: authHeaders() });
+  } catch (err) {
+    airlinesStatus.classList.add('is-error');
+    airlinesStatus.textContent = 'Could not reach the API.';
+    return;
+  }
+  const body = await readBody(response);
+  if (response.status === 401) {
+    clearToken();
+    clearSelectedUser();
+    clearExplorer();
+    showLoggedIn(false);
+    loginError.textContent = messageFrom(body, 'Login expired.');
+    return;
+  }
+  if (!response.ok) {
+    airlinesStatus.classList.add('is-error');
+    airlinesStatus.textContent = messageFrom(body, 'Could not load airline imports.');
+    return;
+  }
+  renderAirlineImports(body);
 }
 
 async function loadAllowedEmails(options) {

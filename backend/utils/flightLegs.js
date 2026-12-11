@@ -1,5 +1,6 @@
 const { IANAZone } = require('luxon');
 const { normalizeAirportCode } = require('./airports');
+const { normalizeFlightNumber } = require('./airlines');
 
 const ZONE_ERROR = 'Time zone must be an IANA name';
 
@@ -87,6 +88,8 @@ function normalizeLeg(raw) {
   if (originCode.error) return { error: originCode.error };
   const destinationCode = normalizeAirportCode(source.destinationCode);
   if (destinationCode.error) return { error: destinationCode.error };
+  const flightNumber = normalizeFlightNumber(source.flightNumber);
+  if (flightNumber.error) return { error: flightNumber.error };
   const departure = legInstant(source.departure);
   let arrival = legInstant(source.arrival);
   let minutes = duration.empty ? null : duration.minutes;
@@ -103,6 +106,7 @@ function normalizeLeg(raw) {
     destination: legText(source.destination),
     destinationCode: destinationCode.code,
     destinationTimeZone: destinationTimeZone.zone,
+    flightNumber: flightNumber.number,
     departure,
     arrival,
     durationMinutes: minutes,

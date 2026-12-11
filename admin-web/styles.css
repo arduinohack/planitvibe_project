@@ -291,7 +291,8 @@ p[role="alert"],
 #logs-status.is-error,
 #settings-status.is-error,
 #allowed-status.is-error,
-#airports-status.is-error {
+#airports-status.is-error,
+#airlines-status.is-error {
   font-family: var(--wv-error-font);
   font-size: var(--wv-error-size);
   color: var(--wv-error-color);

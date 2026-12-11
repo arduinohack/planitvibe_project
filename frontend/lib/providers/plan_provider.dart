@@ -8,6 +8,7 @@ import '../config/constants.dart'; // Add this line for backendBaseUrl
 // Add this line for UserProvider (token)
 import 'package:flutter/material.dart'; // Added: Required for Icon
 import '../models/airport.dart';
+import '../models/airline.dart';
 import '../models/membership_tier.dart';
 import '../models/plan.dart'; // Your Plan model
 import '../models/plan_template.dart';
@@ -68,6 +69,7 @@ Map<String, dynamic> _flightLegBody(FlightLeg leg) {
     'destination': leg.destination,
     'destinationCode': leg.destinationCode,
     'destinationTimeZone': leg.destinationTimeZone,
+    'flightNumber': leg.flightNumber,
     'arrival': arrival == null ? null : _activityInstant(arrival),
     'durationMinutes': leg.durationMinutes,
   };
@@ -2388,6 +2390,51 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  /// GET /api/airlines. The full list, or 304 when [version] still matches.
+  Future<AirlineListRead> fetchAirlines(
+    String? token, {
+    String version = '',
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const AirlineListRead(status: 401);
+      }
+      final headers = <String, String>{'Authorization': 'Bearer $token'};
+      if (version.isNotEmpty) headers['If-None-Match'] = version;
+      final response = await http.get(
+        Uri.parse(backendBaseUrl + apiAirlines),
+        headers: headers,
+      );
+      if (response.statusCode == 304) {
+        return AirlineListRead(status: 304, version: version);
+      }
+      if (response.statusCode != 200) {
+        return AirlineListRead(status: response.statusCode);
+      }
+      final dynamic data = json.decode(response.body);
+      if (data is! Map) return AirlineListRead(status: response.statusCode);
+      final airlines = <Airline>[];
+      final raw = data['airlines'];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is! Map) continue;
+          final airline = Airline.fromJson(Map<String, dynamic>.from(item));
+          if (airline.iata.isEmpty && airline.icao.isEmpty) continue;
+          airlines.add(airline);
+        }
+      }
+      final storedVersion = data['version'];
+      return AirlineListRead(
+        status: 200,
+        version: storedVersion is String ? storedVersion : '',
+        airlines: airlines,
+      );
+    } catch (e) {
+      logger.e('Error fetching airlines: $e');
+      return const AirlineListRead();
+    }
+  }
+
   /// POST /api/activities/parse-confirmation. Reads pasted text and does not save.
   Future<ConfirmationParse> parseConfirmation({
     required String text,
@@ -2421,6 +2468,7 @@ class PlanProvider extends ChangeNotifier {
         'destination',
         'originCode',
         'destinationCode',
+        'flightNumber',
         'name',
         'start',
         'end',
