@@ -1,5 +1,6 @@
 const express = require('express');
 const authMiddleware = require('./middleware/auth');
+const { ipLimiter, authenticatedLimiter } = require('./middleware/rateLimit');
 const requireAdmin = require('./middleware/requireAdmin');
 const morgan = require('morgan');
 const cors = require('cors');
@@ -52,6 +53,8 @@ app.use(cors({
   exposedHeaders: ['Content-Disposition'],
   optionsSuccessStatus: 204,
 }));
+// Before auth. Signed-in calls carry Authorization and use the per-user window.
+app.use(ipLimiter);
 // Stripe signs the raw body. This route stays before express.json().
 app.use(
   '/api/stripe/webhook',
@@ -68,19 +71,19 @@ app.use('/api/auth', require('./routes/auth'));
 // Per-user settings, including the header stencil. Any logged-in user, only their own record.
 // The older users router stays unmounted; its delete handler is not this API.
 const { settingsRouter } = require('./routes/users');
-app.use('/api/users', authMiddleware, settingsRouter);
+app.use('/api/users', authMiddleware, authenticatedLimiter, settingsRouter);
 
 // Mount plans routes WITH authMiddleware (protects all /api/plans/*)
 const plansRouter = require('./routes/plans');
 const { planInviteRouter, invitesRouter } = require('./routes/invites');
-app.use('/api/plans', authMiddleware, plansRouter, planInviteRouter);
-app.use('/api/templates', authMiddleware, require('./routes/templates'));
+app.use('/api/plans', authMiddleware, authenticatedLimiter, plansRouter, planInviteRouter);
+app.use('/api/templates', authMiddleware, authenticatedLimiter, require('./routes/templates'));
 const { publicRouter, ownerRouter } = require('./routes/publishedTemplates');
 app.use('/api/public/templates', publicRouter);
 // Logged-out GET / and GET /:id are the public gallery. A signed-in GET /
 // falls through to the owner list. Feedback stays on the owner router.
 app.use('/api/published-templates', publicRouter);
-app.use('/api/published-templates', authMiddleware, ownerRouter);
+app.use('/api/published-templates', authMiddleware, authenticatedLimiter, ownerRouter);
 
 // Activity API. The handlers live at /api/activities. /api/events is not mounted.
 const eventRoutes = require('./routes/events');
@@ -93,16 +96,16 @@ app.use('/api/attachments', attachmentRouter);
 app.use('/api/places', require('./routes/places'));
 
 // Mount invites routes WITH authMiddleware (protects all /api/invites/*)
-app.use('/api/invites', authMiddleware, invitesRouter);
+app.use('/api/invites', authMiddleware, authenticatedLimiter, invitesRouter);
 
-app.use('/api/admin', authMiddleware, requireAdmin, require('./routes/admin'));
+app.use('/api/admin', authMiddleware, authenticatedLimiter, requireAdmin, require('./routes/admin'));
 
 // Temp test routes for auth (remove after Phase 2 testing)
-app.get('/api/test-auth', authMiddleware, (req, res) => {
+app.get('/api/test-auth', authMiddleware, authenticatedLimiter, (req, res) => {
   res.json({ msg: 'Auth works!', userId: req.user.userId });
 });
 
-app.get('/api/protected', authMiddleware, (req, res) => {
+app.get('/api/protected', authMiddleware, authenticatedLimiter, (req, res) => {
   res.json({ msg: 'You\'re in!', userId: req.user.userId });
 });
 

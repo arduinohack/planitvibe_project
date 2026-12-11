@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const logger = require('../utils/logger.js');
 const ApiKey = require('../models/ApiKey');
 const { hashApiKey } = require('../utils/apiKey');
+const { authenticatedLimiter } = require('./rateLimit');
 
 function looksLikeJwt(token) {
   return typeof token === 'string' && token.split('.').length === 3;
@@ -27,7 +28,7 @@ async function authenticateApiKey(token, req, res, next) {
         context: { error: error.message },
       });
     }
-    return next();
+    return authenticatedLimiter(req, res, next);
   } catch (error) {
     logger.error('API key lookup failed', {
       userId: 'anonymous',
@@ -61,7 +62,7 @@ const authMiddleware = async (req, res, next) => {
   }
 
   if (!global.redisClient) {
-    return next();
+    return authenticatedLimiter(req, res, next);
   }
 
   try {
@@ -74,14 +75,14 @@ const authMiddleware = async (req, res, next) => {
       });
       return res.status(401).json({ message: 'Token has been revoked' });
     }
-    return next();
+    return authenticatedLimiter(req, res, next);
   } catch (error) {
     logger.error('Blacklist check failed', {
       userId: req.user.userId,
       event: 'AuthBlacklist',
       context: { error: error.message }
     });
-    return next();
+    return authenticatedLimiter(req, res, next);
   }
 };
 
