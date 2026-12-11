@@ -14,6 +14,8 @@ const planSchema = new mongoose.Schema({
   location: { type: String, required: function() { return this.type === 'plan'; } },  // Venue for events
   budget: { type: Number, default: 0 },
   hiddenFields: { type: [String], default: [] },
+  // Activity Details lists. Off keeps the field as plain text.
+  detailsRichText: { type: Boolean, default: false },
   // How Guests use plan chat. Owner and Collaborator are unchanged.
   guestChatMode: {
     type: String,

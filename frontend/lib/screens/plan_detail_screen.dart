@@ -22,6 +22,7 @@ import '../utils/ai_command_history.dart';
 import '../utils/activity_chain.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/activity_time.dart';
+import '../utils/details_markdown.dart';
 import '../utils/event_rooms.dart';
 import '../utils/itinerary_cache.dart';
 import '../utils/itinerary_cache_binding.dart';
@@ -540,10 +541,10 @@ String _durationLabel(Activity activity) {
   return 'not set';
 }
 
-String _detailsLabel(Activity activity) {
-  final details = activity.details?.trim() ?? '';
-  if (details.isEmpty) return 'not set';
-  return details;
+String _detailsLabel(Activity activity, {bool richText = false}) {
+  final shown = detailsForDisplay(activity.details, richText: richText);
+  if (shown.isEmpty) return 'not set';
+  return shown;
 }
 
 String? _cardStatusLabel(String? status) {
@@ -715,6 +716,7 @@ _ActivityCardContent _activityCardContent(
   _ShownActivityTimes times,
   String planZone, {
   Set<String> hiddenFields = const {},
+  bool detailsRichText = false,
 }) {
   final above = <Widget>[];
   final below = <Widget>[];
@@ -731,7 +733,12 @@ _ActivityCardContent _activityCardContent(
   }
   _addCardLine(above, 'Duration', _cardDurationLabel(activity));
   if (!hiddenFields.contains('details')) {
-    _addCardLine(above, 'Details', activity.details);
+    final details = activity.details?.trim() ?? '';
+    if (details.isNotEmpty && details != 'not set') {
+      above.add(
+        DetailsCardLine(text: details, richText: detailsRichText),
+      );
+    }
   }
   final cost = activity.cost;
   if (cost != null && !hiddenFields.contains('cost')) {
@@ -1542,6 +1549,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         planDestination: _shownPlan(planProvider).destination,
         eventPlan: isEventPlan(_shownPlan(planProvider).type),
         roomLabel: _shownPlan(planProvider).roomLabel,
+        detailsRichText: _shownPlan(planProvider).detailsRichText,
         initialStart: openingStart,
         initialEnd: openingEnd,
         aboveInstant: openingAbove,
@@ -1687,6 +1695,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             planDestination: _shownPlan(planProvider).destination,
             eventPlan: isEventPlan(_shownPlan(planProvider).type),
             roomLabel: _shownPlan(planProvider).roomLabel,
+            detailsRichText: _shownPlan(planProvider).detailsRichText,
             chainStart: chainStart,
             aboveInstant: aboveInstant,
             fallbackStart: defaultChainStart(
@@ -1858,6 +1867,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           roomLabel: plan.roomLabel,
           hiddenFields: hiddenFields,
           mapsByPlace: mapsByPlace,
+          detailsRichText: plan.detailsRichText,
         );
       } else {
         final ordered = activitiesByUtcStart(activities);
@@ -1872,6 +1882,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               plan.timeZone,
               hiddenFields: hiddenFields,
               mapImage: mapsByPlace[ordered[index].googlePlaceId.trim()],
+              detailsRichText: plan.detailsRichText,
             ),
         ];
       }
@@ -2401,6 +2412,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       times,
       planZone,
       hiddenFields: hiddenFields,
+      detailsRichText: _shownPlan(
+        Provider.of<PlanProvider>(context, listen: false),
+      ).detailsRichText,
     );
     return Column(
       key: blockKey,
@@ -3481,6 +3495,7 @@ List<PlanPdfRow> _eventPdfRows({
   required String roomLabel,
   required Set<String> hiddenFields,
   required Map<String, Uint8List> mapsByPlace,
+  bool detailsRichText = false,
 }) {
   final shownTimes = _shownActivityTimes(activities);
   final rows = <PlanPdfRow>[];
@@ -3502,6 +3517,7 @@ List<PlanPdfRow> _eventPdfRows({
             planZone,
             hiddenFields: hiddenFields,
             mapImage: mapsByPlace[activities[index].googlePlaceId.trim()],
+            detailsRichText: detailsRichText,
           ),
         );
       }
@@ -3527,6 +3543,7 @@ PlanPdfRow _pdfActivityRow(
   String planZone, {
   Set<String> hiddenFields = const {},
   Uint8List? mapImage,
+  bool detailsRichText = false,
 }) {
   final storedType = activity.typeLabel.trim().isEmpty
       ? activity.type.name
@@ -3539,7 +3556,9 @@ PlanPdfRow _pdfActivityRow(
     end: _pdfClock(times.end, _activityEndZone(activity, planZone)),
     duration: _durationLabel(activity),
     location: activity.location?.trim() ?? '',
-    details: hiddenFields.contains('details') ? '' : _detailsLabel(activity),
+    details: hiddenFields.contains('details')
+        ? ''
+        : _detailsLabel(activity, richText: detailsRichText),
     bookingReference: '',
     origin: activity.origin?.trim() ?? '',
     originCountry: activity.originCountry?.trim() ?? '',
@@ -4486,6 +4505,7 @@ class _ActivityFormDialog extends StatefulWidget {
   final String? priorEndZone;
   final bool eventPlan;
   final String roomLabel;
+  final bool detailsRichText;
 
   const _ActivityFormDialog({
     required this.title,
@@ -4496,6 +4516,7 @@ class _ActivityFormDialog extends StatefulWidget {
     this.planDestination = '',
     this.eventPlan = false,
     this.roomLabel = 'Room',
+    this.detailsRichText = false,
     this.initialStart,
     this.initialEnd,
     this.chainStart,
@@ -6609,13 +6630,22 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           ),
         );
       case _ActivityInput.details:
-        return _textField(
-          _detailsController,
-          'Details',
-          tooltip: 'Extra notes',
-          hint: 'Notes about this activity.',
-          minLines: 3,
-          maxLines: 6,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.detailsRichText)
+              DetailsListToolbar(controller: _detailsController),
+            _textField(
+              _detailsController,
+              'Details',
+              tooltip: 'Extra notes',
+              hint: widget.detailsRichText
+                  ? 'Notes about this activity. Use the list buttons for bullets or numbers.'
+                  : 'Notes about this activity.',
+              minLines: 3,
+              maxLines: 6,
+            ),
+          ],
         );
       case _ActivityInput.bookingReference:
         return _textField(
@@ -6930,6 +6960,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   late final String _openedTimeZone;
   late final bool _openedAutoStart;
   late final bool _openedAutoEnd;
+  late final bool _openedDetailsRichText;
+  late bool _detailsRichText;
   late final Set<String> _openedHidden;
   late final String _openedGuestChatMode;
   late String _guestChatMode;
@@ -6972,6 +7004,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _timeZone = storedZone.isEmpty ? 'UTC' : storedZone;
     _autoStart = plan.autoCalculateStartDate;
     _autoEnd = plan.autoCalculateEndDate;
+    _detailsRichText = plan.detailsRichText;
     _hiddenFields = {
       for (final name in plan.hiddenFields)
         if (guestHiddenFieldNames.contains(name)) name,
@@ -6983,6 +7016,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _openedTimeZone = _timeZone;
     _openedAutoStart = _autoStart;
     _openedAutoEnd = _autoEnd;
+    _openedDetailsRichText = _detailsRichText;
     _openedHidden = Set<String>.from(_hiddenFields);
     _guestChatMode = guestChatModeOf(plan.guestChatMode);
     _openedGuestChatMode = _guestChatMode;
@@ -7021,6 +7055,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         !_sameInstant(_end, _openedEnd) ||
         _autoStart != _openedAutoStart ||
         _autoEnd != _openedAutoEnd ||
+        _detailsRichText != _openedDetailsRichText ||
         !_sameHidden(_hiddenFields, _openedHidden) ||
         _guestChatMode != _openedGuestChatMode ||
         _type != _openedType ||
@@ -7123,6 +7158,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
       timeZone: timeZone,
       autoCalculateStartDate: _autoStart,
       autoCalculateEndDate: _autoEnd,
+      detailsRichText: _detailsRichText,
       hiddenFields: [
         for (final name in guestHiddenFieldNames)
           if (_hiddenFields.contains(name)) name,
@@ -7335,6 +7371,12 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             title: const Text('Auto-calculate end date'),
             value: _autoEnd,
             onChanged: (value) => setState(() => _autoEnd = value),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Use bullets and numbers in Details'),
+            value: _detailsRichText,
+            onChanged: (value) => setState(() => _detailsRichText = value),
           ),
           const Padding(
             padding: EdgeInsets.only(top: 12),

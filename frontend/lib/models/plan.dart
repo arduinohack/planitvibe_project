@@ -502,6 +502,7 @@ class Plan {
   final DateTime? linkStart;
   final DateTime? linkEnd;
   final List<String> hiddenFields;
+  final bool detailsRichText;
   final String guestChatMode;
   final String status;
   final String archiveDescription;
@@ -539,6 +540,7 @@ class Plan {
     this.linkStart,
     this.linkEnd,
     this.hiddenFields = const [],
+    this.detailsRichText = false,
     this.guestChatMode = guestChatReadOnly,
     this.status = 'active',
     this.archiveDescription = '',
@@ -577,6 +579,7 @@ class Plan {
       linkStart: linkStart,
       linkEnd: linkEnd,
       hiddenFields: hiddenFields,
+      detailsRichText: detailsRichText,
       guestChatMode: guestChatMode,
       status: status,
       archiveDescription: archiveDescription,
@@ -630,6 +633,7 @@ class Plan {
       linkStart: _dateValue(json['linkStart']),
       linkEnd: _dateValue(json['linkEnd']),
       hiddenFields: _stringList(json['hiddenFields']),
+      detailsRichText: json['detailsRichText'] == true,
       guestChatMode: guestChatModeOf(json['guestChatMode']?.toString()),
       status: _stringValue(json['status'], fallback: 'active'),
       archiveDescription: _stringValue(json['archiveDescription']),

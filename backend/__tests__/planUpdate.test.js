@@ -591,4 +591,63 @@ describe('owner plan update', () => {
     expect(missing.status).toBe(401);
     expect(missing.body.message).toBe('No token, authorization denied');
   });
+
+  test('details lists stay off until an Owner or Collaborator turns them on', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada-lists@example.com',
+    });
+    const grace = await registerAndLogin({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace-lists@example.com',
+    });
+    const alan = await registerAndLogin({
+      firstName: 'Alan',
+      lastName: 'Turing',
+      email: 'alan-lists@example.com',
+    });
+    const planId = await createPlan(ada.token);
+    expect((await Plan.findById(planId)).detailsRichText).toBe(false);
+
+    await acceptRole(ada.token, grace.token, planId, 'grace-lists@example.com', 'Collaborator');
+    await acceptRole(ada.token, alan.token, planId, 'alan-lists@example.com', 'Guest');
+
+    const denied = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${alan.token}`)
+      .send({ detailsRichText: true });
+    expect(denied.status).toBe(403);
+    expect((await Plan.findById(planId)).detailsRichText).toBe(false);
+
+    const invalid = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ detailsRichText: 'yes' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.message).toBe('Details rich text must be true or false');
+
+    const enabled = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ detailsRichText: true });
+    expect(enabled.status).toBe(200);
+    expect(enabled.body.plan.detailsRichText).toBe(true);
+
+    const omitted = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${grace.token}`)
+      .send({ name: 'Paris lists' });
+    expect(omitted.status).toBe(200);
+    expect(omitted.body.plan.detailsRichText).toBe(true);
+    expect(omitted.body.plan.name).toBe('Paris lists');
+
+    const disabled = await request(app)
+      .put(`/api/plans/${planId}`)
+      .set('Authorization', `Bearer ${grace.token}`)
+      .send({ detailsRichText: false });
+    expect(disabled.status).toBe(200);
+    expect((await Plan.findById(planId)).detailsRichText).toBe(false);
+  });
 });

@@ -1876,6 +1876,11 @@ router.put('/:planId', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Auto-calculate end must be true or false' });
     }
 
+    const detailsRichText = boolField(body, 'detailsRichText');
+    if (detailsRichText.invalid) {
+      return res.status(400).json({ message: 'Details rich text must be true or false' });
+    }
+
     const hiddenFields = hiddenFieldsField(body);
     if (hiddenFields.invalid) {
       return res.status(400).json({ message: 'Hidden fields are not valid' });
@@ -1891,6 +1896,7 @@ router.put('/:planId', authMiddleware, async (req, res) => {
     if (timeZone.present) plan.timeZone = timeZone.value;
     if (autoStart.present) plan.autoCalculateStartDate = autoStart.value;
     if (autoEnd.present) plan.autoCalculateEndDate = autoEnd.value;
+    if (detailsRichText.present) plan.detailsRichText = detailsRichText.value;
     if (hiddenFields.present) plan.hiddenFields = hiddenFields.value;
 
     const roomLabel = textField(body, 'roomLabel');
@@ -1975,6 +1981,7 @@ router.post('/:planId/copy', authMiddleware, async (req, res) => {
       budget: source.budget,
       hiddenFields: Array.isArray(source.hiddenFields) ? source.hiddenFields : [],
       guestChatMode: normalizeGuestChatMode(source.guestChatMode),
+      detailsRichText: source.detailsRichText === true,
       roomLabel: source.type === 'plan'
         ? (String(source.roomLabel || '').trim() || 'Room')
         : undefined,

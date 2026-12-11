@@ -314,6 +314,7 @@ Plan _planWithSourceId(Plan plan, String sourcePlanId) {
     linkStart: plan.linkStart,
     linkEnd: plan.linkEnd,
     hiddenFields: plan.hiddenFields,
+    detailsRichText: plan.detailsRichText,
     guestChatMode: plan.guestChatMode,
     status: plan.status,
     archiveDescription: plan.archiveDescription,
@@ -349,6 +350,7 @@ Plan _planWithOwner(Plan plan, String ownerId) {
     linkStart: plan.linkStart,
     linkEnd: plan.linkEnd,
     hiddenFields: plan.hiddenFields,
+    detailsRichText: plan.detailsRichText,
     guestChatMode: plan.guestChatMode,
     status: plan.status,
     archiveDescription: plan.archiveDescription,
@@ -399,6 +401,7 @@ Plan _planKeepingActivitySpan(
     linkStart: updated.linkStart,
     linkEnd: updated.linkEnd,
     hiddenFields: updated.hiddenFields,
+    detailsRichText: updated.detailsRichText,
     guestChatMode: updated.guestChatMode,
     status: updated.status,
     archiveDescription: updated.archiveDescription,
@@ -2537,7 +2540,7 @@ class PlanProvider extends ChangeNotifier {
   }
 
   /// PUT /api/plans/:planId with name, type, destination, location, budget,
-  /// dates, time zone, the auto-calculate flags, and the fields hidden from guests.
+  /// dates, time zone, the auto-calculate flags, Details lists, and the fields hidden from guests.
   /// A null budget clears the stored amount.
   /// [destination] and [location] carry the same place text.
   /// [roomLabel] is sent only for an event plan. Null leaves a trip unchanged.
@@ -2555,6 +2558,7 @@ class PlanProvider extends ChangeNotifier {
     required String timeZone,
     required bool autoCalculateStartDate,
     required bool autoCalculateEndDate,
+    required bool detailsRichText,
     required List<String> hiddenFields,
     String? roomLabel,
     required String? token,
@@ -2580,6 +2584,7 @@ class PlanProvider extends ChangeNotifier {
           'timeZone': timeZone,
           'autoCalculateStartDate': autoCalculateStartDate,
           'autoCalculateEndDate': autoCalculateEndDate,
+          'detailsRichText': detailsRichText,
           'hiddenFields': hiddenFields,
           if (roomLabel != null) 'roomLabel': roomLabel.trim(),
         }),
