@@ -442,7 +442,10 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
         break;
       }
     }
-    final members = peopleScreenMembers(planProvider.planMembers);
+    final members = peopleScreenMembers(
+      planProvider.planMembers,
+      viewerRole: storedRole,
+    );
 
     return Scaffold(
       appBar: AppBar(

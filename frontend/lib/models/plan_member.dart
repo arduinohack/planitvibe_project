@@ -142,11 +142,28 @@ List<PlanMember> linkedPlanPlanners(List<PlanMember> members) {
   return [...owners, ...planners];
 }
 
+bool _viewerIsGuest(String? storedRole) {
+  switch (storedRole?.trim().toLowerCase()) {
+    case 'guest':
+    case 'wanderer':
+      return true;
+    default:
+      return false;
+  }
+}
+
 /// Owner once at the top, then accepted, pending, and declined people.
-List<PlanMember> peopleScreenMembers(List<PlanMember> members) {
+/// A Guest keeps accepted people only.
+List<PlanMember> peopleScreenMembers(
+  List<PlanMember> members, {
+  String? viewerRole,
+}) {
+  final visible = _viewerIsGuest(viewerRole)
+      ? members.where(_isAcceptedMember).toList()
+      : members;
   PlanMember? owner;
   final rest = <PlanMember>[];
-  for (final member in members) {
+  for (final member in visible) {
     if (_isStoredOwner(member.role)) {
       owner ??= member;
     } else {

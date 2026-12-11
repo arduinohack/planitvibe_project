@@ -1322,7 +1322,8 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
-  /// GET /api/plans/:planId/members. Accepted people and pending invitations.
+  /// GET /api/plans/:planId/members. A Guest receives accepted people.
+  /// Owner and Collaborator also receive pending and declined invitations.
   Future<int?> fetchPlanMembers(String planId, String? token) async {
     try {
       if (token == null || token.isEmpty) {

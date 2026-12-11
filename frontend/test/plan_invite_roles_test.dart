@@ -239,6 +239,56 @@ void main() {
     );
   });
 
+  test('a Guest people list hides pending and removed rows', () {
+    const owner = PlanMember(
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      role: 'Owner',
+      status: 'accepted',
+    );
+    const pending = PlanMember(
+      name: 'Eve',
+      email: 'eve@example.com',
+      role: 'Guest',
+      status: 'pending',
+    );
+    const declined = PlanMember(
+      name: 'Grace Hopper',
+      email: 'grace@example.com',
+      role: 'Collaborator',
+      status: 'rejected',
+    );
+    const removed = PlanMember(
+      name: 'Ken',
+      email: 'ken@example.com',
+      role: 'Guest',
+      status: 'removed',
+    );
+    final rows = [pending, owner, declined, removed];
+
+    expect(
+      peopleScreenMembers(rows, viewerRole: 'Guest').map((row) => row.email),
+      ['ada@example.com'],
+    );
+    expect(
+      peopleScreenMembers(rows, viewerRole: 'Wanderer').map((row) => row.email),
+      ['ada@example.com'],
+    );
+    expect(
+      peopleScreenMembers(rows, viewerRole: 'Owner').map((row) => row.email),
+      [
+        'ada@example.com',
+        'eve@example.com',
+        'grace@example.com',
+        'ken@example.com',
+      ],
+    );
+    expect(
+      peopleScreenMembers(rows, viewerRole: 'Collaborator'),
+      peopleScreenMembers(rows),
+    );
+  });
+
   test('member times parse from the members payload', () {
     final pending = PlanMember.fromJson({
       'name': 'Eve',
