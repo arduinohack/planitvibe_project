@@ -543,4 +543,240 @@ describe('parse confirmation', () => {
     expect(post).not.toHaveBeenCalled();
     expect(await Event.countDocuments({})).toBe(0);
   });
+
+  function deltaScheduleChange() {
+    return [
+      'Your New Flight Info',
+      'UPDATE - CHANGE',
+      'Delta Air Lines',
+      'Confirmation Number: HBBMCN',
+      'Your flight schedule has changed. The new itinerary is below.',
+      'Original',
+      'Outbound',
+      'DL1999',
+      'Atlanta (ATL) to Hayden (HDN)',
+      'Depart: Thursday, December 17, 2026 6:00 AM',
+      'Arrive: Thursday, December 17, 2026 7:40 AM',
+      'Return',
+      'DL1888',
+      'Hayden (HDN) to Atlanta (ATL)',
+      'Depart: Thursday, December 24, 2026 9:00 AM',
+      'Arrive: Thursday, December 24, 2026 2:30 PM',
+      'New itinerary',
+      'Outbound',
+      'DL2063',
+      'Atlanta (ATL) to Hayden (HDN)',
+      'Depart: Friday, December 18, 2026 8:15 AM',
+      'Arrive: Friday, December 18, 2026 10:05 AM',
+      'Return',
+      'DL2118',
+      'Hayden (HDN) to Atlanta (ATL)',
+      'Depart: Friday, December 26, 2026 11:20 AM',
+      'Arrive: Friday, December 26, 2026 4:55 PM',
+    ].join('\n');
+  }
+
+  function newDeltaItinerary() {
+    return {
+      bookingReference: 'HBBMCN',
+      confirmation: 'HBBMCN',
+      flightNumber: 'DL2063',
+      origin: 'Atlanta',
+      originCode: 'ATL',
+      destination: 'Hayden',
+      destinationCode: 'HDN',
+      start: '2026-12-18T08:15',
+      end: '2026-12-18T10:05',
+      legs: [
+        {
+          direction: 'outbound',
+          flightNumber: 'DL2063',
+          origin: 'Atlanta',
+          originCode: 'ATL',
+          destination: 'Hayden',
+          destinationCode: 'HDN',
+          start: '2026-12-18T08:15',
+          end: '2026-12-18T10:05',
+        },
+        {
+          direction: 'return',
+          flightNumber: 'DL2118',
+          origin: 'Hayden',
+          originCode: 'HDN',
+          destination: 'Atlanta',
+          destinationCode: 'ATL',
+          start: '2026-12-26T11:20',
+          end: '2026-12-26T16:55',
+        },
+      ],
+    };
+  }
+
+  test('a Delta schedule-change notice returns the new itinerary and both legs', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await createPlan(ada.token);
+
+    const parsed = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ text: deltaScheduleChange(), type: 'flight' });
+
+    expect(parsed.status).toBe(200);
+    expect(parsed.body).toEqual(newDeltaItinerary());
+    expect(JSON.stringify(parsed.body)).not.toContain('DL1999');
+    expect(JSON.stringify(parsed.body)).not.toContain('2026-12-17');
+    expect(await Event.countDocuments({})).toBe(0);
+  });
+
+  test('a schedule-change model keeps the new legs and the prompt describes the notice', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await createPlan(ada.token);
+    const text = deltaScheduleChange();
+    process.env.XAI_API_KEY = 'test-key';
+    const post = jest.spyOn(axios, 'post').mockResolvedValue(modelPayload({
+      bookingReference: null,
+      confirmation: 'HBBMCN',
+      origin: 'Atlanta',
+      destination: 'Hayden',
+      originCode: 'ATL',
+      destinationCode: 'HDN',
+      flightNumber: 'DL1999',
+      start: '2026-12-17T06:00',
+      end: '2026-12-17T07:40',
+      legs: [],
+    }));
+
+    const parsed = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ text, type: 'flight' });
+
+    expect(parsed.status).toBe(200);
+    expect(parsed.body).toEqual(newDeltaItinerary());
+    expect(post.mock.calls[0][1].input).toContain('first flight block is the new itinerary');
+    expect(post.mock.calls[0][1].input).toContain(text);
+    expect(post.mock.calls[0][2].timeout).toBe(60000);
+    expect(await Event.countDocuments({})).toBe(0);
+  });
+
+  test('a schedule-change timeout still returns the new itinerary', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await createPlan(ada.token);
+    process.env.XAI_API_KEY = 'test-key';
+    jest.spyOn(axios, 'post').mockRejectedValue(
+      Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' }),
+    );
+
+    const parsed = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ text: deltaScheduleChange(), type: 'flight' });
+
+    expect(parsed.status).toBe(200);
+    expect(parsed.body).toEqual(newDeltaItinerary());
+    expect(parsed.body.error).toBeUndefined();
+    expect(await Event.countDocuments({})).toBe(0);
+  });
+
+  function deltaUpdateChangeEmail() {
+    return [
+      'Delta',
+      '*******554',
+      'SkyMiles Member',
+      'Dear Traveler,',
+      'We sincerely apologize for the inconvenience, but there has been an update to your upcoming trip to Hayden (Trip Confirmation #HBBMCN ) was changed. You have an earlier arrival for your trip from Hayden to Atlanta. Your new itinerary is below.',
+      'Your New Flight Info',
+      'FLIGHT/DATE    DEPART    ARRIVE',
+      'UPDATE - CHANGE',
+      'Delta 2063',
+      'Sun, Feb 07',
+      'Atlanta',
+      '10:00 AM',
+      'Hayden',
+      '11:40 AM',
+      'Delta 2063',
+      'Sun, Feb 07',
+      'Atlanta',
+      '10:41 AM',
+      'Hayden',
+      '12:21 PM',
+      'UPDATE - CHANGE',
+      'Delta 2063',
+      'Sat, Feb 13',
+      'Hayden',
+      '12:00 PM',
+      'Atlanta',
+      '05:10 PM',
+      'Delta 2063',
+      'Sat, Feb 13',
+      'Hayden',
+      '01:28 PM',
+      'Atlanta',
+      '06:38 PM',
+      'FLIGHT    SEAT',
+      'Delta 2063    Delta Comfort    21C, 21D',
+      'Delta 2063    Delta Comfort    20C, 20D',
+    ].join('\n');
+  }
+
+  test('a pasted Delta UPDATE - CHANGE email keeps the new flights', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await createPlan(ada.token);
+
+    const parsed = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ text: deltaUpdateChangeEmail(), type: 'flight' });
+
+    expect(parsed.status).toBe(200);
+    expect(parsed.body).toEqual({
+      bookingReference: 'HBBMCN',
+      confirmation: 'HBBMCN',
+      flightNumber: 'DL2063',
+      origin: 'Atlanta',
+      destination: 'Hayden',
+      start: '2027-02-07T10:00',
+      end: '2027-02-07T11:40',
+      legs: [
+        {
+          direction: 'outbound',
+          flightNumber: 'DL2063',
+          origin: 'Atlanta',
+          destination: 'Hayden',
+          start: '2027-02-07T10:00',
+          end: '2027-02-07T11:40',
+        },
+        {
+          direction: 'return',
+          flightNumber: 'DL2063',
+          origin: 'Hayden',
+          destination: 'Atlanta',
+          start: '2027-02-13T12:00',
+          end: '2027-02-13T17:10',
+        },
+      ],
+    });
+    expect(JSON.stringify(parsed.body)).not.toContain('10:41');
+    expect(JSON.stringify(parsed.body)).not.toContain('12:21');
+    expect(JSON.stringify(parsed.body)).not.toContain('01:28');
+    expect(JSON.stringify(parsed.body)).not.toContain('06:38');
+    expect(parsed.body.originCode).toBeUndefined();
+    expect(await Event.countDocuments({})).toBe(0);
+  });
 });

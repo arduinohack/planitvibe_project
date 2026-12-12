@@ -360,6 +360,10 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
         if (confirmationHasFields(parsed)) return res.json(parsed);
         return res.json({ error: 'timeout' });
       }
+      // A parsed pair of new flights is the itinerary. Do not replace it with the previous times.
+      if (Array.isArray(parsed.legs) && parsed.legs.length >= 2 && confirmationHasFields(parsed)) {
+        return res.json(await confirmationWithAirportCodes(parsed, type));
+      }
       if (modeled && confirmationHasFields(modeled)) {
         return res.json(await confirmationWithAirportCodes(modeled, type));
       }
@@ -387,12 +391,19 @@ const CONFIRMATION_FIELDS = [
   'end',
 ];
 
-function confirmationHasFields(found) {
-  if (!found || typeof found !== 'object') return false;
+function confirmationFieldFilled(found) {
   return CONFIRMATION_FIELDS.some((key) => {
     const value = found[key];
     return typeof value === 'string' && value.trim() !== '';
   });
+}
+
+function confirmationHasFields(found) {
+  if (!found || typeof found !== 'object') return false;
+  if (confirmationFieldFilled(found)) return true;
+  return Array.isArray(found.legs) && found.legs.some((leg) => (
+    leg && typeof leg === 'object' && confirmationFieldFilled(leg)
+  ));
 }
 
 async function confirmationWithAirportCodes(found, type) {

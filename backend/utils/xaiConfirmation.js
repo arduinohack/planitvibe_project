@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { normalizeAirportCode } = require('./airports');
 const { normalizeFlightNumber } = require('./airlines');
+const { yearForWeekday, weekdayOfDateInText } = require('./parseConfirmation');
 const { logModelAttempt, recordAiUsage } = require('./aiUsage');
 const {
   INSUFFICIENT_MESSAGE,
@@ -56,6 +57,7 @@ const TRAVEL_SCHEMA = {
     'flightNumber',
     'start',
     'end',
+    'legs',
   ],
   properties: {
     bookingReference: { type: ['string', 'null'] },
@@ -67,6 +69,33 @@ const TRAVEL_SCHEMA = {
     flightNumber: { type: ['string', 'null'] },
     start: { type: ['string', 'null'] },
     end: { type: ['string', 'null'] },
+    legs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: [
+          'direction',
+          'flightNumber',
+          'origin',
+          'destination',
+          'originCode',
+          'destinationCode',
+          'start',
+          'end',
+        ],
+        properties: {
+          direction: { type: ['string', 'null'] },
+          flightNumber: { type: ['string', 'null'] },
+          origin: { type: ['string', 'null'] },
+          destination: { type: ['string', 'null'] },
+          originCode: { type: ['string', 'null'] },
+          destinationCode: { type: ['string', 'null'] },
+          start: { type: ['string', 'null'] },
+          end: { type: ['string', 'null'] },
+        },
+      },
+    },
   },
 };
 
@@ -138,7 +167,11 @@ function dateValue(value, source) {
   const minute = match[5] == null ? null : Number(match[5]);
   if (month < 1 || month > 12 || day < 1 || day > 31) return '';
   if (hour != null && (hour > 23 || minute > 59)) return '';
-  if (!hasTokenNumber(source, Number(match[1]))) return '';
+  const year = Number(match[1]);
+  if (!hasTokenNumber(source, year)) {
+    const weekday = weekdayOfDateInText(source, month, day);
+    if (weekday == null || yearForWeekday(month, day, weekday) !== year) return '';
+  }
   if (!monthInText(source, month)) return '';
   if (!hasTokenNumber(source, day)) return '';
   if (hour != null) {
@@ -153,12 +186,22 @@ function dateValue(value, source) {
     : `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}`;
 }
 
+const MONTH_FLIGHT = /^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)/;
+
 function flightNumberValue(value, source) {
   const parsed = normalizeFlightNumber(value);
-  if (!parsed.number) return '';
+  if (!parsed.number || MONTH_FLIGHT.test(parsed.number)) return '';
   const compact = String(source || '').toUpperCase().replace(/[\s-]+/g, '');
-  if (!compact.includes(parsed.number)) return '';
-  return parsed.number;
+  if (compact.includes(parsed.number)) return parsed.number;
+  const parts = parsed.number.match(/^([A-Z]+)(\d{1,4}[A-Z]?)$/);
+  if (parts && parts[1] === 'DL') {
+    const named = new RegExp(
+      `(^|[^A-Za-z])delta(?:\\s+air\\s+lines)?\\s+0*${parts[2]}(?!\\d)`,
+      'i',
+    );
+    if (named.test(String(source || ''))) return parsed.number;
+  }
+  return '';
 }
 
 function onlyFound(model, source, type) {
@@ -187,8 +230,82 @@ function onlyFound(model, source, type) {
     if (destinationCode) found.destinationCode = destinationCode;
     const flightNumber = flightNumberValue(model.flightNumber, source);
     if (flightNumber) found.flightNumber = flightNumber;
+    const legs = ensureDirections(legsFromModel(model.legs, source));
+    if (legs.length >= 2) {
+      found.legs = legs;
+      const outbound = legs.find((leg) => leg.direction === 'outbound') || legs[0];
+      copyMissingLeg(found, outbound);
+    } else if (legs.length === 1) {
+      copyMissingLeg(found, legs[0]);
+    }
   }
   return found;
+}
+
+function directionValue(value, source) {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (text !== 'outbound' && text !== 'return') return '';
+  if (!String(source || '').toLowerCase().includes(text)) return '';
+  return text;
+}
+
+function samePlace(left, right) {
+  return String(left || '').trim().toLowerCase() === String(right || '').trim().toLowerCase();
+}
+
+function ensureDirections(legs) {
+  if (legs.length !== 2 || legs[0].direction || legs[1].direction) return legs;
+  const reverses = samePlace(legs[0].destination, legs[1].origin)
+    && samePlace(legs[0].origin, legs[1].destination);
+  if (!reverses) return legs;
+  return [
+    { ...legs[0], direction: 'outbound' },
+    { ...legs[1], direction: 'return' },
+  ];
+}
+
+function copyMissingLeg(found, leg) {
+  const keys = [
+    'flightNumber',
+    'origin',
+    'destination',
+    'originCode',
+    'destinationCode',
+    'start',
+    'end',
+  ];
+  for (const key of keys) {
+    if (!found[key] && leg[key]) found[key] = leg[key];
+  }
+}
+
+function legsFromModel(value, source) {
+  if (!Array.isArray(value)) return [];
+  const legs = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const leg = {};
+    const direction = directionValue(raw.direction, source);
+    const flightNumber = flightNumberValue(raw.flightNumber, source);
+    const origin = textValue(raw.origin, source);
+    const destination = textValue(raw.destination, source);
+    const originCode = airportCodeValue(raw.originCode, source);
+    const destinationCode = airportCodeValue(raw.destinationCode, source);
+    const start = dateValue(raw.start, source);
+    const end = dateValue(raw.end, source);
+    if (direction) leg.direction = direction;
+    if (flightNumber) leg.flightNumber = flightNumber;
+    if (origin) leg.origin = origin;
+    if (destination) leg.destination = destination;
+    if (originCode) leg.originCode = originCode;
+    if (destinationCode) leg.destinationCode = destinationCode;
+    if (start) leg.start = start;
+    if (end) leg.end = end;
+    if (flightNumber || origin || destination || originCode || destinationCode || start || end) {
+      legs.push(leg);
+    }
+  }
+  return legs;
 }
 
 function outputText(data) {
@@ -224,7 +341,7 @@ function promptFor(text, type) {
   const placeRule = type === 'hotel'
     ? 'Do not return an origin or a destination.'
     : 'Copy origin and destination as written. When a three-letter airport code is written, put it in originCode or destinationCode. When a flight number such as DL1234 is written, put it in flightNumber.';
-  return [
+  const lines = [
     `Read this ${kind} confirmation.`,
     `Return only ${fields} when that value is written in the text.`,
     'Booking reference and confirmation are different fields.',
@@ -232,9 +349,51 @@ function promptFor(text, type) {
     'Copy codes and place names as written.',
     'For start and end, use YYYY-MM-DDTHH:mm when a time is written, and YYYY-MM-DD when only a date is written.',
     'Use null when a value is not written. Do not guess.',
-    '',
-    text,
-  ].join('\n');
+  ];
+  if (type === 'flight') {
+    lines.push(
+      'The text may be a schedule-change notice, such as "Your New Flight Info" or "UPDATE - CHANGE", rather than a new booking.',
+      'Use the new itinerary. Ignore original, previous, and old times.',
+      'When a line says "Delta 2063", the flightNumber is DL2063.',
+      'A date such as "Sun, Feb 07" has no year. Use the year in which that weekday falls.',
+      'Under each "UPDATE - CHANGE", the first flight block is the new itinerary and the next block is the previous flight. Use only the first block. Do not use the seat list.',
+      'When the new flights reverse each other, put the first in legs as outbound and the second as return, and copy the outbound flight into the top-level fields.',
+      'When there is only one flight, return an empty legs array.',
+      'Put a confirmation number such as HBBMCN in confirmation. Leave airport codes null when no three-letter code is written.',
+      'Example:',
+      'Trip Confirmation #HBBMCN',
+      'Your New Flight Info',
+      'UPDATE - CHANGE',
+      'Delta 2063',
+      'Sun, Feb 07',
+      'Atlanta',
+      '10:00 AM',
+      'Hayden',
+      '11:40 AM',
+      'Delta 2063',
+      'Sun, Feb 07',
+      'Atlanta',
+      '10:41 AM',
+      'Hayden',
+      '12:21 PM',
+      'UPDATE - CHANGE',
+      'Delta 2063',
+      'Sat, Feb 13',
+      'Hayden',
+      '12:00 PM',
+      'Atlanta',
+      '05:10 PM',
+      'Delta 2063',
+      'Sat, Feb 13',
+      'Hayden',
+      '01:28 PM',
+      'Atlanta',
+      '06:38 PM',
+      'For that example, confirmation is HBBMCN, flightNumber is DL2063, origin is Atlanta, destination is Hayden, start is 2027-02-07T10:00, end is 2027-02-07T11:40, and the return leg is Hayden to Atlanta from 2027-02-13T12:00 to 2027-02-13T17:10. Ignore 10:41 AM, 12:21 PM, 01:28 PM, and 06:38 PM.',
+    );
+  }
+  lines.push('', text);
+  return lines.join('\n');
 }
 
 function insufficientPaste() {

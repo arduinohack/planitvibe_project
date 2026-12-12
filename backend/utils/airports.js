@@ -64,15 +64,22 @@ function applyParsedAirportCodes(found, airports) {
       next[side] = writtenName;
     }
   }
+  if (Array.isArray(source.legs)) {
+    next.legs = source.legs.map((leg) => applyParsedAirportCodes(leg, airports));
+  }
   return next;
 }
 
 function codesInConfirmation(found) {
   const codes = new Set();
-  const source = found && typeof found === 'object' ? found : {};
-  for (const key of ['originCode', 'destinationCode', 'origin', 'destination']) {
-    const split = splitCodedPlace(source[key]);
-    if (split && split.code) codes.add(split.code);
+  const sources = [found];
+  if (found && Array.isArray(found.legs)) sources.push(...found.legs);
+  for (const source of sources) {
+    if (!source || typeof source !== 'object') continue;
+    for (const key of ['originCode', 'destinationCode', 'origin', 'destination']) {
+      const split = splitCodedPlace(source[key]);
+      if (split && split.code) codes.add(split.code);
+    }
   }
   return [...codes];
 }
