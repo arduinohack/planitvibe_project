@@ -88,6 +88,7 @@ function outboundUpdate(activityId, end) {
     destination: 'Hayden',
     start: '2027-02-07T10:00',
     end: end || '2027-02-07T11:40',
+    bookingReference: 'HBBMCN',
   };
 }
 
@@ -100,6 +101,7 @@ function returnUpdate(activityId) {
     destination: 'Atlanta',
     start: '2027-02-13T12:00',
     end: '2027-02-13T17:10',
+    bookingReference: 'HBBMCN',
   };
 }
 
@@ -166,19 +168,21 @@ function leg(fields) {
   };
 }
 
-async function addFlight(token, planId, name, confirmation, flightLeg) {
+async function addFlight(token, planId, name, confirmation, flightLeg, bookingReference) {
+  const payload = {
+    planId,
+    name,
+    type: 'flight',
+    confirmation,
+    startTimeZone: ZONE,
+    endTimeZone: ZONE,
+    legs: [flightLeg],
+  };
+  if (bookingReference) payload.bookingReference = bookingReference;
   const res = await request(app)
     .post('/api/activities')
     .set(bearer(token))
-    .send({
-      planId,
-      name,
-      type: 'flight',
-      confirmation,
-      startTimeZone: ZONE,
-      endTimeZone: ZONE,
-      legs: [flightLeg],
-    });
+    .send(payload);
   expect(res.status).toBe(201);
   return res.body._id;
 }
@@ -197,6 +201,7 @@ async function seedFlights(token, planId) {
       departure: OLD_OUT_START,
       arrival: OLD_OUT_END,
     }),
+    'OLDCODE',
   );
   const returnId = await addFlight(
     token,
@@ -345,7 +350,11 @@ describe('airline notice match', () => {
     expect(sent[1].input).toContain('2027-02-07T12:21');
     expect(sent[1].input).toContain('2027-02-13T13:28');
     expect(sent[1].input).toContain('2027-02-13T18:38');
+    expect(sent[1].input).toContain('Trip Confirmation #HBBMCN');
+    expect(sent[1].input).toContain('means bookingReference is HBBMCN');
     expect(sent[1].text.format.name).toBe('airline_notice');
+    expect(sent[1].text.format.schema.properties.updates.items.required).toContain('bookingReference');
+    expect(sent[1].text.format.schema.properties.updates.items.properties.bookingReference).toEqual({ type: 'string' });
 
     const outbound = await Event.findById(seeded.outboundId).lean();
     const inbound = await Event.findById(seeded.returnId).lean();
@@ -392,11 +401,13 @@ describe('airline notice match', () => {
     expect(outbound.legs[0].originCode).toBe('ATL');
     expect(outbound.legs[0].destinationCode).toBe('HDN');
     expect(outbound.legs[0].flightNumber).toBe('DL2063');
+    expect(outbound.bookingReference).toBe('HBBMCN');
     expect(outbound.confirmation).toBe('HBBMCN');
     expect(new Date(inbound.startTime).toISOString()).toBe(OLD_RET_START);
     expect(new Date(inbound.endTime).toISOString()).toBe(OLD_RET_END);
     expect(inbound.legs[0].originCode).toBe('HDN');
     expect(inbound.legs[0].destinationCode).toBe('ATL');
+    expect(inbound.bookingReference || '').toBe('');
     expect(await Event.countDocuments({ planId })).toBe(3);
     expect(await getBalance(owner.userId)).toBe(2);
 
@@ -408,6 +419,8 @@ describe('airline notice match', () => {
     expect(update).toBeTruthy();
     expect(new Date(update.snapshot.startTime).toISOString()).toBe(NEW_OUT_START);
     expect(new Date(update.snapshot.legs[0].arrival).toISOString()).toBe(NEW_OUT_END);
+    expect(update.snapshot.bookingReference).toBe('HBBMCN');
+    expect(update.snapshot.confirmation).toBe('HBBMCN');
     const returnUpdates = await ActivityRevision.countDocuments({
       eventId: seeded.returnId,
       action: 'update',

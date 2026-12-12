@@ -97,7 +97,6 @@ String activityTypeLabel(String type) {
 enum _ActivityInput {
   type,
   name,
-  paste,
   shuttleOrigin,
   shuttleOriginCountry,
   shuttleDestination,
@@ -113,7 +112,6 @@ enum _ActivityInput {
   gate,
   baggage,
   room,
-  shuttleConfirmation,
 }
 
 /// Name, start, end, duration, details, and cost stay above the separator
@@ -161,25 +159,7 @@ const _placeIdTypes = {
   'walk',
 };
 
-const _bookingReferenceTypes = {
-  'flight',
-  'hotel',
-  'cruise',
-  'ferry',
-  'shuttle',
-  'train_ferry',
-  'car_service',
-  'carservice',
-  'tour',
-  'bus',
-  'transport',
-  'carrental',
-  'car_rental',
-};
-
 const _routePlaceTypes = {'shuttle', 'train_ferry', 'cruise'};
-
-const _confirmationTypes = {'flight', 'shuttle', 'train_ferry', 'cruise', 'hotel'};
 
 const _roomTypes = {'hotel', 'ceremony', 'reception'};
 
@@ -206,14 +186,8 @@ bool _typeUsesLocation(String type) =>
 bool _typeUsesPlaceId(String type) =>
     _placeIdTypes.contains(_storedTypeKey(type));
 
-bool _typeUsesBookingReference(String type) =>
-    _bookingReferenceTypes.contains(_storedTypeKey(type));
-
 bool _typeUsesRoutePlaces(String type) =>
     _routePlaceTypes.contains(_storedTypeKey(type));
-
-bool _typeUsesConfirmation(String type) =>
-    _confirmationTypes.contains(_storedTypeKey(type));
 
 bool _typeUsesRoom(String type) => _roomTypes.contains(_storedTypeKey(type));
 
@@ -783,8 +757,12 @@ _ActivityCardContent _activityCardContent(
   if (_typeUsesLocation(storedType) && !placeReplacesLocation) {
     _addCardLine(below, 'Location', activity.location);
   }
-  if (_typeUsesConfirmation(storedType)) {
-    _addCardLine(below, 'Confirmation', activity.confirmation);
+  if (!hiddenFields.contains('bookingReference')) {
+    _addCardLine(
+      below,
+      'Confirmation / Booking Reference',
+      activity.bookingReference,
+    );
   }
   if (_typeUsesRoom(storedType)) {
     _addCardLine(below, 'Room number', activity.roomNumber);
@@ -1605,7 +1583,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       origin: draft.origin,
       originCountry: draft.originCountry,
       destination: draft.destination,
-      confirmation: draft.confirmation,
       durationMinutes: draft.durationMinutes,
       legs: draft.legs,
       includeRoomName: draft.roomName != null,
@@ -3676,7 +3653,6 @@ class _ActivityFields {
   final String? origin;
   final String? originCountry;
   final String? destination;
-  final String? confirmation;
   final int? durationMinutes;
   final bool writeStart;
   final bool writeEnd;
@@ -3704,7 +3680,6 @@ class _ActivityFields {
     this.origin,
     this.originCountry,
     this.destination,
-    this.confirmation,
     this.durationMinutes,
     this.writeStart = false,
     this.writeEnd = false,
@@ -4162,10 +4137,17 @@ String _airlineNoticeSpan(Map<String, dynamic> item) {
   return '$start - $end';
 }
 
+String _airlineNoticeConfirmation(Map<String, dynamic> item) {
+  final code = _airlineNoticeText(item, 'bookingReference');
+  if (code.isEmpty) return '';
+  return 'Confirmation / Booking Reference $code';
+}
+
 String _airlineNoticeDetail(Map<String, dynamic> item) {
   final lines = <String>[
     _airlineNoticeRoute(item),
     _airlineNoticeSpan(item),
+    _airlineNoticeConfirmation(item),
     _airlineNoticeText(item, 'reason'),
   ].where((line) => line.isNotEmpty);
   return lines.join('\n');
@@ -4382,6 +4364,7 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
                   subtitle: Text(
                     [
                       _airlineNoticeSpan(_updates[index]),
+                      _airlineNoticeConfirmation(_updates[index]),
                       _airlineNoticeText(_updates[index], 'reason'),
                     ].where((line) => line.isNotEmpty).join('\n'),
                   ),
@@ -4925,7 +4908,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final TextEditingController _placeSearchController;
   late final TextEditingController _detailsController;
   late final TextEditingController _bookingReferenceController;
-  late final TextEditingController _confirmationController;
   late final TextEditingController _originController;
   late final TextEditingController _originCodeController;
   late final TextEditingController _destinationController;
@@ -4934,7 +4916,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final TextEditingController _shuttleOriginController;
   late final TextEditingController _shuttleOriginCountryController;
   late final TextEditingController _shuttleDestinationController;
-  late final TextEditingController _shuttleConfirmationController;
   late final TextEditingController _legDurationController;
   late final TextEditingController _costController;
   late String _costType;
@@ -4954,7 +4935,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   DateTime? _end;
   bool _startChanged = false;
   bool _endChanged = false;
-  bool _parsingConfirmation = false;
   bool _askingToLeave = false;
   String? _error;
   Timer? _placeSearchTimer;
@@ -5018,7 +4998,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _bookingReferenceController = TextEditingController(
       text: (activity?.bookingReference ?? '').trim(),
     );
-    _confirmationController = TextEditingController();
     _originController = TextEditingController();
     _originCodeController = TextEditingController();
     _destinationController = TextEditingController();
@@ -5030,9 +5009,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     );
     _shuttleDestinationController = TextEditingController(
       text: activity?.destination ?? '',
-    );
-    _shuttleConfirmationController = TextEditingController(
-      text: activity?.confirmation ?? '',
     );
     _legDurationController = TextEditingController();
     _costController = TextEditingController(text: _costBoxText(activity?.cost));
@@ -5146,7 +5122,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _formToken(_googlePlaceIdController.text),
       _formToken(_detailsController.text),
       _formToken(_bookingReferenceController.text),
-      _formToken(_confirmationController.text),
       _formToken(_originController.text),
       _formToken(_originCodeController.text),
       _formToken(_destinationController.text),
@@ -5155,7 +5130,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _formToken(_shuttleOriginController.text),
       _formToken(_shuttleOriginCountryController.text),
       _formToken(_shuttleDestinationController.text),
-      _formToken(_shuttleConfirmationController.text),
       _formToken(_legDurationController.text),
       _formToken(_costController.text),
       _formToken(_costType),
@@ -5339,18 +5313,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     return startZone;
   }
 
-  DateTime _instantFromWall(DateTime wall, String zone) {
-    final clock = wall.toUtc();
-    return instantFromWall(
-      year: clock.year,
-      month: clock.month,
-      day: clock.day,
-      hour: clock.hour,
-      minute: clock.minute,
-      zone: zone,
-    );
-  }
-
   @override
   void dispose() {
     _nameController.dispose();
@@ -5363,7 +5325,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _placeSearchController.dispose();
     _detailsController.dispose();
     _bookingReferenceController.dispose();
-    _confirmationController.dispose();
     _originController.dispose();
     _originCodeController.dispose();
     _destinationController.dispose();
@@ -5372,7 +5333,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _shuttleOriginController.dispose();
     _shuttleOriginCountryController.dispose();
     _shuttleDestinationController.dispose();
-    _shuttleConfirmationController.dispose();
     _legDurationController.dispose();
     _costController.dispose();
     _gateController.dispose();
@@ -5622,11 +5582,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
 
   bool get _usesRoutePlaces =>
       _type == 'shuttle' || _type == 'train_ferry' || _type == 'cruise';
-
-  bool get _fillsFromConfirmation =>
-      _usesFlightFields ||
-      _usesRoutePlaces ||
-      _type == 'hotel';
 
   bool get _usesRoom =>
       _type == 'hotel' || _type == 'ceremony' || _type == 'reception';
@@ -5903,9 +5858,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       destination: _usesRoutePlaces
           ? _shuttleDestinationController.text.trim()
           : null,
-      confirmation: _fillsFromConfirmation
-          ? _shuttleConfirmationController.text.trim()
-          : null,
       durationMinutes: minutes,
       writeStart: writeStart,
       writeEnd: writeEnd,
@@ -5924,183 +5876,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       return;
     }
     _locationController.text = origin.isNotEmpty ? origin : destination;
-  }
-
-  DateTime? _wallFromParsed(String raw, String zone, DateTime? existing) {
-    final text = raw.trim();
-    final timed = RegExp(
-      r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$',
-    ).firstMatch(text);
-    final dated = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
-    final match = timed ?? dated;
-    if (match == null) return null;
-    final year = int.parse(match.group(1)!);
-    final month = int.parse(match.group(2)!);
-    final day = int.parse(match.group(3)!);
-    var hour = 0;
-    var minute = 0;
-    if (timed != null) {
-      hour = int.parse(timed.group(4)!);
-      minute = int.parse(timed.group(5)!);
-    } else if (existing != null) {
-      final clock = clockInZone(existing, zone);
-      hour = clock.hour;
-      minute = clock.minute;
-    }
-    return _instantFromWall(DateTime.utc(year, month, day, hour, minute), zone);
-  }
-
-  void _applyConfirmation(Map<String, String> values) {
-    final booking = values['bookingReference'];
-    if (booking != null && booking.isNotEmpty) {
-      _bookingReferenceController.text = booking;
-    }
-    final parsedName = values['name'];
-    if (parsedName != null && parsedName.isNotEmpty) {
-      _nameController.text = parsedName;
-    }
-    if (_fillsFromConfirmation) {
-      final confirmation = values['confirmation'];
-      if (confirmation != null && confirmation.isNotEmpty) {
-        _shuttleConfirmationController.text = confirmation;
-      }
-    }
-    if (_type == 'flight') {
-      final origin = values['origin'];
-      final destination = values['destination'];
-      if (origin != null && origin.isNotEmpty) {
-        _originController.text = origin;
-      }
-      final originCode = values['originCode'];
-      if (originCode != null && originCode.isNotEmpty) {
-        _originCodeController.text = originCode.trim().toUpperCase();
-      }
-      if (destination != null && destination.isNotEmpty) {
-        _destinationController.text = destination;
-      }
-      final destinationCode = values['destinationCode'];
-      if (destinationCode != null && destinationCode.isNotEmpty) {
-        _destinationCodeController.text = destinationCode.trim().toUpperCase();
-      }
-      final flightNumber = values['flightNumber'];
-      if (flightNumber != null && flightNumber.isNotEmpty) {
-        _flightNumberController.text = flightNumber.trim().toUpperCase();
-      }
-      _syncFlightLocation();
-      if (_nameController.text.trim().isEmpty) {
-        final place = _locationController.text.trim();
-        if (place.isNotEmpty) _nameController.text = place;
-      }
-    } else if (_usesRoutePlaces) {
-      final origin = values['origin'];
-      final destination = values['destination'];
-      if (origin != null && origin.isNotEmpty) {
-        _shuttleOriginController.text = origin;
-      }
-      if (destination != null && destination.isNotEmpty) {
-        _shuttleDestinationController.text = destination;
-      }
-    }
-    var filledStart = false;
-    var filledEnd = false;
-    final startText = values['start'];
-    if (startText != null && startText.isNotEmpty) {
-      final next = _wallFromParsed(startText, _startZone, _start);
-      if (next != null) {
-        _start = next;
-        _startChanged = true;
-        filledStart = true;
-      }
-    }
-    final endText = values['end'];
-    if (endText != null && endText.isNotEmpty) {
-      final next = _wallFromParsed(endText, _endZone, _end);
-      if (next != null) {
-        _end = next;
-        _endChanged = true;
-        filledEnd = true;
-      }
-    }
-    if (_type == 'flight' && (filledStart || filledEnd)) {
-      if (!filledEnd && _end == null) {
-        final minutes = _wholeMinutes(_legDurationController.text);
-        if (minutes != null && _start != null) {
-          _end = _start!.add(Duration(minutes: minutes));
-          _endChanged = true;
-        }
-      }
-      final departure = _start;
-      final arrival = _end;
-      if (departure != null &&
-          arrival != null &&
-          !arrival.isBefore(departure)) {
-        _legDurationController.text = arrival
-            .difference(departure)
-            .inMinutes
-            .toString();
-      }
-    }
-    _syncShownDuration();
-    _mirrorDurationParts();
-    _error = null;
-  }
-
-  Future<void> _fillFromConfirmation() async {
-    final text = _confirmationController.text;
-    if (text.trim().isEmpty || _parsingConfirmation) return;
-    setState(() => _parsingConfirmation = true);
-    final userProvider = Provider.of<UserProvider>(context, listen: false);
-    final planProvider = Provider.of<PlanProvider>(context, listen: false);
-    final messenger = ScaffoldMessenger.of(context);
-    final result = await planProvider.parseConfirmation(
-      text: text,
-      type: _type,
-      token: userProvider.token,
-    );
-    if (!mounted) return;
-    if (result.status == 401) {
-      setState(() => _parsingConfirmation = false);
-      await _endSession();
-      return;
-    }
-    if (result.status == 403) {
-      setState(() => _parsingConfirmation = false);
-      messenger.showSnackBar(const SnackBar(content: Text('Not allowed')));
-      return;
-    }
-    if (result.status == 402) {
-      setState(() => _parsingConfirmation = false);
-      await showPlusUpgradeDialog(
-        context,
-        message: result.error ?? 'Upgrade to Plus to use AI.',
-        token: userProvider.token,
-      );
-      return;
-    }
-    if (result.status != 200) {
-      setState(() {
-        _parsingConfirmation = false;
-        _error = result.error ?? 'Could not read the confirmation';
-      });
-      return;
-    }
-    if (result.error == 'timeout' ||
-        result.error == 'no_fields' ||
-        result.values.isEmpty) {
-      setState(() => _parsingConfirmation = false);
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Could not read the confirmation (timeout or no flight details found).',
-          ),
-        ),
-      );
-      return;
-    }
-    setState(() {
-      _parsingConfirmation = false;
-      _applyConfirmation(result.values);
-    });
   }
 
   Future<void> _endSession() async {
@@ -6149,7 +5924,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       origin: fields.origin,
       originCountry: fields.originCountry,
       destination: fields.destination,
-      confirmation: fields.confirmation,
       durationMinutes: fields.durationMinutes,
       writeStartTime: fields.writeStart,
       writeEndTime: fields.writeEnd,
@@ -6737,10 +6511,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       case _ActivityInput.duration:
       case _ActivityInput.details:
       case _ActivityInput.cost:
+      case _ActivityInput.bookingReference:
         return true;
-      case _ActivityInput.paste:
-      case _ActivityInput.shuttleConfirmation:
-        return _typeUsesConfirmation(_type);
       case _ActivityInput.legs:
       case _ActivityInput.gate:
       case _ActivityInput.baggage:
@@ -6756,8 +6528,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         return _typeUsesLocation(_type);
       case _ActivityInput.placeId:
         return _typeUsesPlaceId(_type);
-      case _ActivityInput.bookingReference:
-        return _typeUsesBookingReference(_type);
     }
   }
 
@@ -7058,47 +6828,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           tooltip: 'Short name of this activity',
           hint: 'The name shown on the itinerary.',
         );
-      case _ActivityInput.paste:
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _textTooltip(
-                      'Confirmation text used to fill other fields. This box is not saved.',
-                      TextField(
-                        controller: _confirmationController,
-                        minLines: 3,
-                        maxLines: 6,
-                        decoration: const InputDecoration(
-                          labelText: 'Confirmation',
-                          alignLabelWithHint: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4, top: 8),
-                    child: _FieldHint(
-                      'Paste a confirmation here. Fill from confirmation copies the fields it finds. This box is not saved.',
-                    ),
-                  ),
-                ],
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: _parsingConfirmation ? null : _fillFromConfirmation,
-                  child: const Text('Fill from confirmation'),
-                ),
-              ),
-            ],
-          ),
-        );
       case _ActivityInput.shuttleOrigin:
         return _textField(
           _shuttleOriginController,
@@ -7233,9 +6962,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       case _ActivityInput.bookingReference:
         return _textField(
           _bookingReferenceController,
-          'Booking reference',
+          'Confirmation / Booking Reference',
           tooltip: 'Confirmation or booking code',
-          hint: 'The reservation code. This is not the confirmation.',
+          hint: 'The confirmation or booking reference for this reservation.',
         );
       case _ActivityInput.cost:
         return Column(
@@ -7301,15 +7030,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           tooltip: 'Room for this stay or event',
           hint: 'The room for this stay or event.',
         );
-      case _ActivityInput.shuttleConfirmation:
-        return _textField(
-          _shuttleConfirmationController,
-          'Confirmation',
-          tooltip: 'Confirmation code, separate from the booking reference',
-          hint: _usesShuttleFields
-              ? 'The shuttle confirmation. This is separate from the booking reference.'
-              : 'The confirmation. This is separate from the booking reference.',
-        );
     }
   }
 
@@ -7320,7 +7040,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _ActivityInput.cost,
     ];
     const below = [
-      _ActivityInput.paste,
       _ActivityInput.legs,
       _ActivityInput.gate,
       _ActivityInput.baggage,
@@ -7330,7 +7049,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _ActivityInput.location,
       _ActivityInput.placeId,
       _ActivityInput.bookingReference,
-      _ActivityInput.shuttleConfirmation,
       _ActivityInput.room,
     ];
     return Column(

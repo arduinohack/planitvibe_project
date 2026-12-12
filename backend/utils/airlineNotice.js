@@ -33,7 +33,16 @@ const NOTICE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['activityId', 'reason', 'flightNumber', 'origin', 'destination', 'start', 'end'],
+        required: [
+          'activityId',
+          'reason',
+          'flightNumber',
+          'origin',
+          'destination',
+          'start',
+          'end',
+          'bookingReference',
+        ],
         properties: {
           activityId: { type: 'string' },
           reason: { type: 'string' },
@@ -42,6 +51,7 @@ const NOTICE_SCHEMA = {
           destination: { type: 'string' },
           start: { type: 'string' },
           end: { type: 'string' },
+          bookingReference: { type: 'string' },
         },
       },
     },
@@ -77,6 +87,12 @@ function cell(value) {
 
 function sameText(left, right) {
   return clip(left, 300).toLowerCase() === clip(right, 300).toLowerCase();
+}
+
+function confirmationCode(value) {
+  const text = clip(value, 20);
+  if (!text || /\s/.test(text)) return '';
+  return text.toUpperCase();
 }
 
 function asObject(value) {
@@ -174,7 +190,7 @@ function isFlight(activity) {
 
 async function loadFlights(planId) {
   const rows = await Event.find({ planId })
-    .select('_id type origin destination startTime endTime startTimeZone endTimeZone timeZone originTimeZone destinationTimeZone legs')
+    .select('_id type origin destination bookingReference startTime endTime startTimeZone endTimeZone timeZone originTimeZone destinationTimeZone legs')
     .lean();
   const flights = rows.filter(isFlight);
   flights.sort((left, right) => {
@@ -209,6 +225,7 @@ function flightSummary(activity) {
     date: start.length >= 10 ? start.slice(0, 10) : '',
     origin: clip(first.origin || activity.origin, 80),
     destination: clip(first.destination || activity.destination, 80),
+    bookingReference: confirmationCode(activity.bookingReference),
     start,
     end,
     originZone,
@@ -235,6 +252,10 @@ function noticePrompt(summaries, text) {
     'start and end are the new local times as YYYY-MM-DDTHH:mm with no time zone suffix.',
     'When the notice gives a month and day but no year, use the year from the listed flight you matched.',
     'When the notice shows a new itinerary and a previous itinerary, use the new times.',
+    'bookingReference is the confirmation or booking-reference code in the notice.',
+    'Read the code that follows "Confirmation #" or similar wording, such as "Booking reference" or "Confirmation code".',
+    'Example: "Trip Confirmation #HBBMCN" means bookingReference is HBBMCN.',
+    'Put that same code on each update. Use an empty string when the notice has no code.',
     'Ignore seat assignments.',
     'Put a notice flight that is not on this plan in unmatched. Do not invent flights.',
     'If nothing in the notice matches these flights, return empty updates and empty unmatched.',
@@ -253,12 +274,14 @@ function proposalChange(summary, raw) {
   const destination = clip(raw.destination, 200);
   const start = wallOrBlank(raw.start);
   const end = wallOrBlank(raw.end);
+  const bookingReference = confirmationCode(raw.bookingReference);
   const numberChanged = Boolean(flightNumber) && flightNumber !== summary.flightNumber;
   const originChanged = Boolean(origin) && !sameText(origin, summary.origin);
   const destinationChanged = Boolean(destination) && !sameText(destination, summary.destination);
   const startChanged = Boolean(start) && start !== summary.start;
   const endChanged = Boolean(end) && end !== summary.end;
-  if (!numberChanged && !originChanged && !destinationChanged && !startChanged && !endChanged) {
+  const referenceChanged = Boolean(bookingReference) && bookingReference !== summary.bookingReference;
+  if (!numberChanged && !originChanged && !destinationChanged && !startChanged && !endChanged && !referenceChanged) {
     return null;
   }
   return {
@@ -269,6 +292,7 @@ function proposalChange(summary, raw) {
     destination: destination || summary.destination,
     start: start || summary.start,
     end: end || summary.end,
+    bookingReference,
   };
 }
 
@@ -556,10 +580,13 @@ async function applyAirlineNotice({ planId, callerId, updates }) {
     if (legs.error) {
       return { status: 400, body: { message: 'A proposed time is not valid' } };
     }
+    const body = { legs: legs.legs };
+    const bookingReference = confirmationCode(change.bookingReference);
+    if (bookingReference) body.bookingReference = bookingReference;
     prepared.push({
       id: activityId,
       start: activity.startTime ? new Date(activity.startTime).getTime() : 0,
-      body: { legs: legs.legs },
+      body,
     });
   }
   // Earlier flights first, so a later selected flight is saved after a joined shift.

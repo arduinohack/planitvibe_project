@@ -542,7 +542,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
               TextFormField(
                 controller: _bookingReferenceController,
                 decoration: const InputDecoration(
-                  labelText: 'Booking reference',
+                  labelText: 'Confirmation / Booking Reference',
                 ),
               ),
               const SizedBox(height: 16),

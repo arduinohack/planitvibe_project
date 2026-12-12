@@ -389,7 +389,7 @@ const guestHiddenFieldLabels = <String, String>{
   'destination': 'Destination',
   'budget': 'Budget',
   'cost': 'Cost',
-  'bookingReference': 'Booking reference',
+  'bookingReference': 'Confirmation / Booking Reference',
   'details': 'Details',
 };
 
