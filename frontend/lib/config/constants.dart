@@ -43,6 +43,9 @@ const String apiPlanTitleImage = '/api/plans/{planId}/title-image';
 const String apiPlanSuggest = '/api/plans/{planId}/suggest';
 const String apiPlanAiCommand = '/api/plans/{planId}/ai-command';
 const String apiPlanAiCommandApply = '/api/plans/{planId}/ai-command/apply';
+const String apiPlanAirlineNotice = '/api/plans/{planId}/match-airline-notice';
+const String apiPlanAirlineNoticeApply =
+    '/api/plans/{planId}/match-airline-notice/apply';
 const String apiPlanOptimizeDay = '/api/plans/{planId}/optimize-day';
 const String apiPlanOptimizeDayApply = '/api/plans/{planId}/optimize-day/apply';
 const String apiPlaceAutocomplete = '/api/places/autocomplete';

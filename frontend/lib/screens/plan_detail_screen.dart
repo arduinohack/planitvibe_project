@@ -1993,6 +1993,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                 child: const Text('AI Edit'),
               ),
             ),
+          if (showAiEdit)
+            _fieldTooltip(
+              'Update flights from an airline notice',
+              TextButton(
+                onPressed: _openAirlineNotice,
+                child: const Text('Airline notice'),
+              ),
+            ),
           if (showAdd)
             _fieldTooltip(
               'Add a new activity',
@@ -2977,6 +2985,23 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       context: context,
       isScrollControlled: true,
       builder: (context) => _AiEditSheet(planId: widget.plan.id),
+    );
+    if (!mounted || result == null) return;
+    if (result == 'unauthorized') {
+      await _endSession(userProvider, planProvider, navigator);
+      return;
+    }
+    if (result == true) await _load();
+  }
+
+  Future<void> _openAirlineNotice() async {
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final navigator = Navigator.of(context);
+    final result = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => _AirlineNoticeSheet(planId: widget.plan.id),
     );
     if (!mounted || result == null) return;
     if (result == 'unauthorized') {
@@ -4063,6 +4088,330 @@ class _AiEditSheetState extends State<_AiEditSheet> {
                 child: const Text('Propose'),
               ),
             ),
+            if (_loading) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.red),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const _noticeReadError =
+    'Could not read the airline notice (timeout or no flight details found).';
+
+String _airlineNoticeClock(String raw) {
+  final match = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$',
+  ).firstMatch(raw.trim());
+  if (match == null) return raw.trim();
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  final year = match.group(1);
+  final hour = int.parse(match.group(4)!);
+  final minute = match.group(5);
+  if (month < 1 || month > 12 || hour > 23) return raw.trim();
+  final shownHour = hour % 12 == 0 ? 12 : hour % 12;
+  final suffix = hour >= 12 ? 'PM' : 'AM';
+  return '${months[month - 1]} $day, $year $shownHour:$minute $suffix';
+}
+
+String _airlineNoticeText(Map<String, dynamic> item, String key) {
+  return (item[key] ?? '').toString().trim();
+}
+
+String _airlineNoticeRoute(Map<String, dynamic> item) {
+  final number = _airlineNoticeText(item, 'flightNumber');
+  final origin = _airlineNoticeText(item, 'origin');
+  final destination = _airlineNoticeText(item, 'destination');
+  final places = [
+    if (origin.isNotEmpty) origin,
+    if (destination.isNotEmpty) destination,
+  ].join(' to ');
+  if (number.isEmpty) return places;
+  if (places.isEmpty) return number;
+  return '$number $places';
+}
+
+String _airlineNoticeSpan(Map<String, dynamic> item) {
+  final start = _airlineNoticeClock(_airlineNoticeText(item, 'start'));
+  final end = _airlineNoticeClock(_airlineNoticeText(item, 'end'));
+  if (start.isEmpty) return end;
+  if (end.isEmpty) return start;
+  return '$start - $end';
+}
+
+String _airlineNoticeDetail(Map<String, dynamic> item) {
+  final lines = <String>[
+    _airlineNoticeRoute(item),
+    _airlineNoticeSpan(item),
+    _airlineNoticeText(item, 'reason'),
+  ].where((line) => line.isNotEmpty);
+  return lines.join('\n');
+}
+
+class _AirlineNoticeSheet extends StatefulWidget {
+  final String planId;
+
+  const _AirlineNoticeSheet({required this.planId});
+
+  @override
+  State<_AirlineNoticeSheet> createState() => _AirlineNoticeSheetState();
+}
+
+class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
+  final _textController = TextEditingController();
+  var _loading = false;
+  String? _error;
+  String? _note;
+  List<Map<String, dynamic>> _updates = const [];
+  List<Map<String, dynamic>> _unmatched = const [];
+  List<bool> _selected = const [];
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  bool get _canApply {
+    for (final checked in _selected) {
+      if (checked) return true;
+    }
+    return false;
+  }
+
+  void _clearProposals() {
+    if (_updates.isEmpty && _unmatched.isEmpty && _note == null) return;
+    setState(() {
+      _updates = const [];
+      _unmatched = const [];
+      _selected = const [];
+      _note = null;
+    });
+  }
+
+  Future<void> _find() async {
+    if (_loading) return;
+    final text = _textController.text.trim();
+    if (text.isEmpty) {
+      setState(() => _error = 'Paste the airline notice');
+      return;
+    }
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    setState(() {
+      _loading = true;
+      _error = null;
+      _note = null;
+    });
+    final result = await planProvider.matchAirlineNotice(
+      planId: widget.planId,
+      text: text,
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    if (result.status == 401) {
+      Navigator.pop(context, 'unauthorized');
+      return;
+    }
+    if (result.status == 402) {
+      await showPlusUpgradeDialog(
+        context,
+        message: result.error ?? 'Upgrade to Plus to use AI.',
+        token: userProvider.token,
+      );
+      setState(() => _loading = false);
+      return;
+    }
+    if (result.status != 200) {
+      setState(() {
+        _loading = false;
+        _error = result.error ?? 'Could not read the airline notice';
+        _updates = const [];
+        _unmatched = const [];
+        _selected = const [];
+      });
+      return;
+    }
+    if (result.noticeError.isNotEmpty) {
+      setState(() {
+        _loading = false;
+        _error = _noticeReadError;
+        _updates = const [];
+        _unmatched = const [];
+        _selected = const [];
+        _note = null;
+      });
+      return;
+    }
+    setState(() {
+      _loading = false;
+      _error = null;
+      _updates = result.updates;
+      _unmatched = result.unmatched;
+      _selected = List<bool>.filled(result.updates.length, true);
+      _note = result.updates.isEmpty
+          ? (result.message.isEmpty ? 'No matching flights' : result.message)
+          : null;
+    });
+  }
+
+  Future<void> _apply() async {
+    if (_loading || !_canApply) return;
+    final chosen = <Map<String, dynamic>>[];
+    for (var index = 0; index < _updates.length; index++) {
+      if (index < _selected.length && _selected[index]) {
+        chosen.add(_updates[index]);
+      }
+    }
+    if (chosen.isEmpty) return;
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final result = await planProvider.applyAirlineNotice(
+      planId: widget.planId,
+      updates: chosen,
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    if (result.status == 401) {
+      Navigator.pop(context, 'unauthorized');
+      return;
+    }
+    if (result.status == 402) {
+      await showPlusUpgradeDialog(
+        context,
+        message: result.error ?? 'Upgrade to Plus to edit this plan.',
+        token: userProvider.token,
+      );
+      setState(() => _loading = false);
+      return;
+    }
+    if (result.status != 200) {
+      setState(() {
+        _loading = false;
+        _error = result.error ?? 'Could not update the flights';
+      });
+      return;
+    }
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _sheetHeading(context, 'Airline notice'),
+            const SizedBox(height: 12),
+            const Text(
+              'Paste an airline notice. Review each flight, then apply the ones you want.',
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _textController,
+              decoration: const InputDecoration(
+                hintText: 'Paste the airline notice',
+              ),
+              minLines: 4,
+              maxLines: 8,
+              onChanged: (_) => _clearProposals(),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _loading ? null : _find,
+                child: const Text('Find updates'),
+              ),
+            ),
+            if (_note != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _note!,
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+            if (_updates.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (var index = 0; index < _updates.length; index++)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: index < _selected.length && _selected[index],
+                  onChanged: _loading
+                      ? null
+                      : (value) {
+                          setState(() {
+                            if (index < _selected.length) {
+                              _selected[index] = value ?? false;
+                            }
+                          });
+                        },
+                  title: Text(_airlineNoticeRoute(_updates[index])),
+                  subtitle: Text(
+                    [
+                      _airlineNoticeSpan(_updates[index]),
+                      _airlineNoticeText(_updates[index], 'reason'),
+                    ].where((line) => line.isNotEmpty).join('\n'),
+                  ),
+                ),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: _loading || !_canApply ? null : _apply,
+                    child: const Text('Apply selected'),
+                  ),
+                  TextButton(
+                    onPressed: _loading ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ],
+            if (_unmatched.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Not on this plan',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              const SizedBox(height: 4),
+              for (final item in _unmatched)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_airlineNoticeDetail(item)),
+                ),
+            ],
             if (_loading) const LinearProgressIndicator(),
             if (_error != null)
               Padding(

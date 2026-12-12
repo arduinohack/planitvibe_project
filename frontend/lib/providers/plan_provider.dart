@@ -587,6 +587,31 @@ class AiCommandApplyResult {
   const AiCommandApplyResult({this.status, this.error});
 }
 
+class AirlineNoticeMatch {
+  final int? status;
+  final String? error;
+  final String noticeError;
+  final String message;
+  final List<Map<String, dynamic>> updates;
+  final List<Map<String, dynamic>> unmatched;
+
+  const AirlineNoticeMatch({
+    this.status,
+    this.error,
+    this.noticeError = '',
+    this.message = '',
+    this.updates = const [],
+    this.unmatched = const [],
+  });
+}
+
+class AirlineNoticeApply {
+  final int? status;
+  final String? error;
+
+  const AirlineNoticeApply({this.status, this.error});
+}
+
 class OptimizeDayResult {
   final int? status;
   final String? error;
@@ -637,6 +662,15 @@ String? _apiErrorMessage(String body) {
   } catch (_) {
     return null;
   }
+}
+
+List<Map<String, dynamic>> _noticeMaps(dynamic raw) {
+  if (raw is! List) return const [];
+  final list = <Map<String, dynamic>>[];
+  for (final item in raw) {
+    if (item is Map) list.add(Map<String, dynamic>.from(item));
+  }
+  return list;
 }
 
 String? _apiText(Map data, String key) {
@@ -3073,6 +3107,97 @@ class PlanProvider extends ChangeNotifier {
     } catch (e) {
       logger.e('Error applying an AI edit: $e');
       return const AiCommandApplyResult(error: 'Could not apply the edit');
+    }
+  }
+
+  /// POST /api/plans/:planId/match-airline-notice. Proposes flight updates and does not save.
+  Future<AirlineNoticeMatch> matchAirlineNotice({
+    required String planId,
+    required String text,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const AirlineNoticeMatch(status: 401);
+      }
+      final response = await http.post(
+        Uri.parse(
+          backendBaseUrl +
+              apiPlanAirlineNotice.replaceAll('{planId}', planId),
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({'text': text.trim()}),
+      );
+      if (response.statusCode == 402) {
+        return AirlineNoticeMatch(
+          status: 402,
+          error: _apiErrorMessage(response.body),
+        );
+      }
+      if (response.statusCode != 200) {
+        return AirlineNoticeMatch(
+          status: response.statusCode,
+          error:
+              _apiErrorMessage(response.body) ??
+              'Could not read the airline notice',
+        );
+      }
+      final data = json.decode(response.body);
+      if (data is! Map) {
+        return const AirlineNoticeMatch(status: 200, noticeError: 'no_fields');
+      }
+      final noticeError = data['error'];
+      return AirlineNoticeMatch(
+        status: 200,
+        noticeError: noticeError is String ? noticeError.trim() : '',
+        message: (data['message'] ?? '').toString().trim(),
+        updates: _noticeMaps(data['updates']),
+        unmatched: _noticeMaps(data['unmatched']),
+      );
+    } catch (e) {
+      logger.e('Error matching an airline notice: $e');
+      return const AirlineNoticeMatch(
+        error: 'Could not read the airline notice',
+      );
+    }
+  }
+
+  /// POST /api/plans/:planId/match-airline-notice/apply. Writes the selected updates.
+  Future<AirlineNoticeApply> applyAirlineNotice({
+    required String planId,
+    required List<Map<String, dynamic>> updates,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const AirlineNoticeApply(status: 401);
+      }
+      final response = await http.post(
+        Uri.parse(
+          backendBaseUrl +
+              apiPlanAirlineNoticeApply.replaceAll('{planId}', planId),
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({'updates': updates}),
+      );
+      if (response.statusCode != 200) {
+        return AirlineNoticeApply(
+          status: response.statusCode,
+          error:
+              _apiErrorMessage(response.body) ??
+              'Could not update the flights',
+        );
+      }
+      return AirlineNoticeApply(status: response.statusCode);
+    } catch (e) {
+      logger.e('Error applying an airline notice: $e');
+      return const AirlineNoticeApply(error: 'Could not update the flights');
     }
   }
 

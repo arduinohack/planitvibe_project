@@ -42,6 +42,7 @@ const { readExportQuery, buildPlanExport } = require('../utils/planExport');
 const { fetchPlaceMapPng } = require('../utils/placeMap');
 const { suggestPlaces } = require('../utils/placeSuggest');
 const { proposePlanCommand, applyPlanCommand, commandHistory } = require('../utils/aiCommand');
+const { proposeAirlineNotice, applyAirlineNotice } = require('../utils/airlineNotice');
 const {
   OPTIMIZE_ROLE,
   proposeDayOptimization,
@@ -1749,6 +1750,90 @@ router.post('/:planId/optimize-day/apply', authMiddleware, async (req, res) => {
 });
 
 const AI_EDIT_ROLE = 'Only Owner or Collaborator can use AI edit';
+const AIRLINE_NOTICE_ROLE = 'Only Owner or Collaborator can match an airline notice';
+
+// POST /api/plans/:planId/match-airline-notice
+// Owner or Collaborator. One model call proposes flight updates and does not write.
+router.post('/:planId/match-airline-notice', authMiddleware, async (req, res) => {
+  const planId = String(req.params.planId || '');
+  try {
+    const plan = await Plan.findById(planId);
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+
+    const callerId = req.user.userId || req.user.id;
+    const role = await callerPlanRole(plan, callerId);
+    if (role !== 'Owner' && role !== 'Collaborator') {
+      return res.status(403).json({ message: AIRLINE_NOTICE_ROLE });
+    }
+
+    const body = requestObject(req.body);
+    const text = body.text;
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ message: 'Text is required' });
+    }
+    if (text.length > 20000) {
+      return res.status(400).json({ message: 'Text is too long' });
+    }
+
+    let aiClient = null;
+    try {
+      aiClient = await getAiClient(req.user);
+    } catch (err) {
+      const message = err && err.message ? err.message : 'request failed';
+      console.error('Airline notice client failed:', message);
+    }
+    const gate = await prepareAi(callerId, aiClient, planId);
+    if (gate.status !== 200) {
+      return res.status(gate.status).json({ message: gate.message });
+    }
+    const result = await proposeAirlineNotice({
+      plan,
+      text: text.trim(),
+      aiClient,
+      userId: String(callerId || ''),
+    });
+    if (result.status !== 200) {
+      return res.status(result.status).json({ message: result.message });
+    }
+    return res.json(result.body);
+  } catch (err) {
+    const message = err && err.message ? err.message : 'request failed';
+    console.error('Airline notice error:', message);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// POST /api/plans/:planId/match-airline-notice/apply
+// Owner or Collaborator. Writes the selected flight updates. Does not call the model.
+router.post('/:planId/match-airline-notice/apply', authMiddleware, async (req, res) => {
+  const planId = String(req.params.planId || '');
+  try {
+    const plan = await Plan.findById(planId);
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+
+    const callerId = req.user.userId || req.user.id;
+    const role = await callerPlanRole(plan, callerId);
+    if (role !== 'Owner' && role !== 'Collaborator') {
+      return res.status(403).json({ message: AIRLINE_NOTICE_ROLE });
+    }
+
+    const gate = await prepareEdit(callerId, planId);
+    if (gate.status !== 200) {
+      return res.status(gate.status).json({ message: gate.message });
+    }
+
+    const result = await applyAirlineNotice({
+      planId,
+      callerId: String(callerId || ''),
+      updates: requestObject(req.body).updates,
+    });
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    const message = err && err.message ? err.message : 'request failed';
+    console.error('Airline notice apply error:', message);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
 
 function requestObject(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return {};
