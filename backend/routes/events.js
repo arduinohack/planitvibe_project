@@ -356,9 +356,16 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
           message: 'Insufficient AI credits',
         });
       }
-      if (modeled) {
+      if (modeled && modeled.error === 'timeout') {
+        if (confirmationHasFields(parsed)) return res.json(parsed);
+        return res.json({ error: 'timeout' });
+      }
+      if (modeled && confirmationHasFields(modeled)) {
         return res.json(await confirmationWithAirportCodes(modeled, type));
       }
+    }
+    if (!confirmationHasFields(parsed)) {
+      return res.json({ error: 'no_fields' });
     }
     return res.json(parsed);
   } catch (error) {
@@ -366,6 +373,27 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
     return res.status(500).json({ message: 'Server error' });
   }
 });
+
+const CONFIRMATION_FIELDS = [
+  'bookingReference',
+  'confirmation',
+  'origin',
+  'destination',
+  'originCode',
+  'destinationCode',
+  'flightNumber',
+  'name',
+  'start',
+  'end',
+];
+
+function confirmationHasFields(found) {
+  if (!found || typeof found !== 'object') return false;
+  return CONFIRMATION_FIELDS.some((key) => {
+    const value = found[key];
+    return typeof value === 'string' && value.trim() !== '';
+  });
+}
 
 async function confirmationWithAirportCodes(found, type) {
   if (type !== 'flight' || !found || found.insufficientCredits) return found;

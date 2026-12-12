@@ -287,7 +287,7 @@ async function confirmationFieldsFromModel(text, type, aiClient, usage) {
           Authorization: `Bearer ${key}`,
           'Content-Type': 'application/json',
         },
-        timeout: 20000,
+        timeout: 60000,
       },
     );
     const model = parseModelJson(outputText(response && response.data));
@@ -318,7 +318,10 @@ async function confirmationFieldsFromModel(text, type, aiClient, usage) {
     });
     return onlyFound(model, String(text || ''), type);
   } catch (error) {
-    const message = error && error.message ? error.message : 'request failed';
+    const timedOut = modelTimedOut(error);
+    const message = timedOut
+      ? 'timeout'
+      : (error && error.message ? error.message : 'request failed');
     console.error('Confirmation model failed:', message);
     await logModelAttempt(usage, {
       aiClient,
@@ -328,8 +331,15 @@ async function confirmationFieldsFromModel(text, type, aiClient, usage) {
       error: message,
       secret: key,
     });
+    if (timedOut) return { error: 'timeout' };
     return null;
   }
+}
+
+function modelTimedOut(error) {
+  if (!error) return false;
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') return true;
+  return String(error.message || '').toLowerCase().includes('timeout');
 }
 
 module.exports = { xaiApiKey, apiKeyFromClient, confirmationFieldsFromModel };

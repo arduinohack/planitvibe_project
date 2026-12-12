@@ -182,7 +182,7 @@ describe('parse confirmation', () => {
     expect(await Event.countDocuments({})).toBe(0);
   });
 
-  test('text with no labeled values returns an empty object', async () => {
+  test('text with no labeled values returns no_fields', async () => {
     const ada = await registerAndLogin({
       firstName: 'Ada',
       lastName: 'Lovelace',
@@ -199,7 +199,7 @@ describe('parse confirmation', () => {
       });
 
     expect(parsed.status).toBe(200);
-    expect(parsed.body).toEqual({});
+    expect(parsed.body).toEqual({ error: 'no_fields' });
   });
 
   test('a guest is 403 and a missing token is 401', async () => {
@@ -276,6 +276,7 @@ describe('parse confirmation', () => {
     expect(post.mock.calls[0][1].model).toBe('grok-4.7');
     expect(post.mock.calls[0][1].input).toContain(text);
     expect(post.mock.calls[0][2].headers.Authorization).toBe('Bearer test-key');
+    expect(post.mock.calls[0][2].timeout).toBe(60000);
     expect(await Event.countDocuments({})).toBe(0);
   });
 
@@ -311,6 +312,104 @@ describe('parse confirmation', () => {
       start: '2026-07-02T08:15',
       end: '2026-07-02T11:40',
     });
+    expect(await Event.countDocuments({})).toBe(0);
+  });
+
+  test('a model timeout with no labeled values returns timeout and saves nothing', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await createPlan(ada.token);
+    process.env.XAI_API_KEY = 'test-key';
+    jest.spyOn(axios, 'post').mockRejectedValue(
+      Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' }),
+    );
+
+    const parsed = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        text: 'Your trip to Paris starts soon. Please arrive early.',
+        type: 'flight',
+      });
+
+    expect(parsed.status).toBe(200);
+    expect(parsed.body).toEqual({ error: 'timeout' });
+    expect(await Event.countDocuments({})).toBe(0);
+  });
+
+  test('a model timeout still returns labeled values and saves nothing', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await createPlan(ada.token);
+    process.env.XAI_API_KEY = 'test-key';
+    jest.spyOn(axios, 'post').mockRejectedValue(
+      Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' }),
+    );
+
+    const parsed = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'flight',
+        text: [
+          'Confirmation code: ABC123',
+          'From: JFK',
+          'To: LAX',
+          'Departure: 2026-07-02 08:15',
+          'Arrival: 2026-07-02 11:40',
+        ].join('\n'),
+      });
+
+    expect(parsed.status).toBe(200);
+    expect(parsed.body).toEqual({
+      bookingReference: 'ABC123',
+      origin: 'JFK',
+      originCode: 'JFK',
+      destination: 'LAX',
+      destinationCode: 'LAX',
+      start: '2026-07-02T08:15',
+      end: '2026-07-02T11:40',
+    });
+    expect(parsed.body.error).toBeUndefined();
+    expect(await Event.countDocuments({})).toBe(0);
+  });
+
+  test('an empty model result with no labeled values returns no_fields', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    await createPlan(ada.token);
+    process.env.XAI_API_KEY = 'test-key';
+    jest.spyOn(axios, 'post').mockResolvedValue(modelPayload({
+      bookingReference: null,
+      confirmation: null,
+      origin: null,
+      destination: null,
+      originCode: null,
+      destinationCode: null,
+      flightNumber: null,
+      start: null,
+      end: null,
+    }));
+
+    const parsed = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        text: 'Your trip to Paris starts soon. Please arrive early.',
+        type: 'flight',
+      });
+
+    expect(parsed.status).toBe(200);
+    expect(parsed.body).toEqual({ error: 'no_fields' });
     expect(await Event.countDocuments({})).toBe(0);
   });
 

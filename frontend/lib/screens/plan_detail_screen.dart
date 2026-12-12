@@ -5735,11 +5735,17 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       });
       return;
     }
-    if (result.values.isEmpty) {
-      setState(() {
-        _parsingConfirmation = false;
-        _error = 'No fields found in the text';
-      });
+    if (result.error == 'timeout' ||
+        result.error == 'no_fields' ||
+        result.values.isEmpty) {
+      setState(() => _parsingConfirmation = false);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not read the confirmation (timeout or no flight details found).',
+          ),
+        ),
+      );
       return;
     }
     setState(() {

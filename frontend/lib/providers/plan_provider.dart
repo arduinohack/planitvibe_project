@@ -2461,6 +2461,10 @@ class PlanProvider extends ChangeNotifier {
       }
       final data = json.decode(response.body);
       if (data is! Map) return ConfirmationParse(status: response.statusCode);
+      final code = data['error'];
+      if (code == 'timeout' || code == 'no_fields') {
+        return ConfirmationParse(status: 200, error: code);
+      }
       const keys = [
         'bookingReference',
         'confirmation',
