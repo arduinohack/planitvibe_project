@@ -1753,7 +1753,7 @@ const AI_EDIT_ROLE = 'Only Owner or Collaborator can use AI edit';
 const AIRLINE_NOTICE_ROLE = 'Only Owner or Collaborator can match an airline notice';
 
 // POST /api/plans/:planId/match-airline-notice
-// Owner or Collaborator. One model call proposes flight updates and does not write.
+// Owner or Collaborator. Extracts legs, then matches them on this plan. Does not write.
 router.post('/:planId/match-airline-notice', authMiddleware, async (req, res) => {
   const planId = String(req.params.planId || '');
   try {

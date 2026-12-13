@@ -18,56 +18,42 @@ const {
 const NOT_CONFIGURED = 'AI is not configured';
 const NO_MATCH = 'No matching flights';
 const NOTICE_LIMIT = 20;
+const EXTRACT_TIMEOUT = 30000;
 
-// The model compares the raw notice to the plan's flights. This file does not
-// parse airline wording. Propose returns updates and does not write. Apply
-// writes only the flights the user kept, through the activity update path.
+// Extraction asks the model only for flight legs. Matching those legs to the
+// plan is local. Propose does not write. Apply writes the flights the user kept.
 
-const NOTICE_SCHEMA = {
+const LEG_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['updates', 'unmatched'],
+  required: ['legs'],
   properties: {
-    updates: {
+    legs: {
       type: 'array',
       items: {
         type: 'object',
         additionalProperties: false,
         required: [
-          'activityId',
-          'reason',
           'flightNumber',
+          'date',
           'origin',
           'destination',
+          'originCode',
+          'destinationCode',
           'start',
           'end',
-          'bookingReference',
+          'confirmation',
         ],
         properties: {
-          activityId: { type: 'string' },
-          reason: { type: 'string' },
           flightNumber: { type: 'string' },
+          date: { type: 'string' },
           origin: { type: 'string' },
           destination: { type: 'string' },
+          originCode: { type: 'string' },
+          destinationCode: { type: 'string' },
           start: { type: 'string' },
           end: { type: 'string' },
-          bookingReference: { type: 'string' },
-        },
-      },
-    },
-    unmatched: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['flightNumber', 'origin', 'destination', 'start', 'end', 'reason'],
-        properties: {
-          flightNumber: { type: 'string' },
-          origin: { type: 'string' },
-          destination: { type: 'string' },
-          start: { type: 'string' },
-          end: { type: 'string' },
-          reason: { type: 'string' },
+          confirmation: { type: 'string' },
         },
       },
     },
@@ -79,10 +65,6 @@ function clip(value, max) {
   if (!text) return '';
   if (text.length <= max) return text;
   return text.slice(0, max).trim();
-}
-
-function cell(value) {
-  return clip(value, 80).replace(/\|/g, '/');
 }
 
 function sameText(left, right) {
@@ -212,9 +194,9 @@ function legZone(leg, activity, end) {
   return validZone(fromLeg || fromActivity || activity.timeZone);
 }
 
-function flightSummary(activity) {
+function flightSummary(activity, leg) {
   const legs = Array.isArray(activity.legs) ? activity.legs : [];
-  const first = legs[0] || {};
+  const first = leg || legs[0] || {};
   const originZone = legZone(first, activity, false);
   const destinationZone = legZone(first, activity, true);
   const start = wallStamp(first.departure || activity.startTime, originZone);
@@ -225,6 +207,8 @@ function flightSummary(activity) {
     date: start.length >= 10 ? start.slice(0, 10) : '',
     origin: clip(first.origin || activity.origin, 80),
     destination: clip(first.destination || activity.destination, 80),
+    originCode: storedCode(first.originCode),
+    destinationCode: storedCode(first.destinationCode),
     bookingReference: confirmationCode(activity.bookingReference),
     start,
     end,
@@ -233,80 +217,123 @@ function flightSummary(activity) {
   };
 }
 
-function flightLine(summary) {
+function dateOnly(value) {
+  const text = clip(value, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+}
+
+function extractPrompt(text) {
   return [
-    summary.id,
-    cell(summary.flightNumber),
-    cell(summary.date),
-    cell(summary.origin),
-    cell(summary.destination),
-    cell(summary.start),
-    cell(summary.end),
-  ].join(' | ');
-}
-
-function noticePrompt(summaries, text) {
-  const lines = [
-    'Compare the airline notice to these flights. Propose updates for flights whose schedule changed.',
-    'Copy activityId from the list. Do not invent an activity id.',
-    'start and end are the new local times as YYYY-MM-DDTHH:mm with no time zone suffix.',
-    'When the notice gives a month and day but no year, use the year from the listed flight you matched.',
-    'When the notice shows a new itinerary and a previous itinerary, use the new times.',
-    'bookingReference is the confirmation or booking-reference code in the notice.',
+    'Extract the new flight legs from this airline notice.',
+    'Each leg has flightNumber, date, origin, destination, originCode, destinationCode, start, end, and confirmation.',
+    'date is the departure date as YYYY-MM-DD.',
+    'start and end are local times as YYYY-MM-DDTHH:mm with no time zone suffix.',
+    'When the notice gives a weekday, month, and day but no year, use the nearest year in which that weekday falls on that date.',
+    'When the notice shows a new itinerary and a previous itinerary, return only the new times.',
+    'flightNumber is the airline code plus the number, such as DL2063.',
+    'originCode and destinationCode are three-letter airport codes only when the notice writes them. Otherwise use an empty string.',
+    'confirmation is the confirmation or booking-reference code.',
     'Read the code that follows "Confirmation #" or similar wording, such as "Booking reference" or "Confirmation code".',
-    'Example: "Trip Confirmation #HBBMCN" means bookingReference is HBBMCN.',
-    'Put that same code on each update. Use an empty string when the notice has no code.',
+    'Example: "Trip Confirmation #HBBMCN" means confirmation is HBBMCN.',
+    'Put that same code on every leg. Use an empty string when the notice has no code.',
     'Ignore seat assignments.',
-    'Put a notice flight that is not on this plan in unmatched. Do not invent flights.',
-    'If nothing in the notice matches these flights, return empty updates and empty unmatched.',
-    'reason is one short sentence.',
+    'Return an empty legs array when the notice has no flights.',
     '',
-    'Flights (id | flightNumber | date | origin | destination | start | end):',
-  ];
-  for (const summary of summaries) lines.push(flightLine(summary));
-  lines.push('', 'Notice:', text);
-  return lines.join('\n');
+    'Notice:',
+    text,
+  ].join('\n');
 }
 
-function proposalChange(summary, raw) {
-  const flightNumber = storedNumber(raw.flightNumber);
-  const origin = clip(raw.origin, 200);
-  const destination = clip(raw.destination, 200);
-  const start = wallOrBlank(raw.start);
-  const end = wallOrBlank(raw.end);
-  const bookingReference = confirmationCode(raw.bookingReference);
-  const numberChanged = Boolean(flightNumber) && flightNumber !== summary.flightNumber;
-  const originChanged = Boolean(origin) && !sameText(origin, summary.origin);
-  const destinationChanged = Boolean(destination) && !sameText(destination, summary.destination);
-  const startChanged = Boolean(start) && start !== summary.start;
-  const endChanged = Boolean(end) && end !== summary.end;
+function extractedLeg(raw) {
+  const source = asObject(raw);
+  if (!source) return null;
+  const start = wallOrBlank(source.start);
+  const end = wallOrBlank(source.end);
+  const leg = {
+    flightNumber: storedNumber(source.flightNumber),
+    date: dateOnly(source.date) || (start.length >= 10 ? start.slice(0, 10) : ''),
+    origin: clip(source.origin, 200),
+    destination: clip(source.destination, 200),
+    originCode: storedCode(source.originCode),
+    destinationCode: storedCode(source.destinationCode),
+    start,
+    end,
+    confirmation: confirmationCode(source.confirmation),
+  };
+  if (!leg.flightNumber && !leg.origin && !leg.destination && !leg.originCode
+    && !leg.destinationCode && !leg.start && !leg.end) {
+    return null;
+  }
+  return leg;
+}
+
+function legsFromModel(parsed) {
+  if (!parsed || !Array.isArray(parsed.legs)) return null;
+  const legs = [];
+  for (const raw of parsed.legs) {
+    const leg = extractedLeg(raw);
+    if (!leg) continue;
+    legs.push(leg);
+    if (legs.length >= NOTICE_LIMIT) break;
+  }
+  return legs;
+}
+
+function flightCandidates(activities) {
+  const rows = [];
+  const list = Array.isArray(activities) ? activities : [];
+  for (const activity of list) {
+    if (!isFlight(activity)) continue;
+    const legs = Array.isArray(activity.legs) && activity.legs.length ? activity.legs : [{}];
+    for (const leg of legs) rows.push(flightSummary(activity, leg));
+  }
+  return rows;
+}
+
+function takeMatch(candidates, used, ready) {
+  for (const row of candidates) {
+    if (used.has(row.id)) continue;
+    if (ready(row)) return row;
+  }
+  return null;
+}
+
+function proposalFromMatch(summary, leg) {
+  const flightNumber = leg.flightNumber || summary.flightNumber;
+  const origin = leg.origin || summary.origin;
+  const destination = leg.destination || summary.destination;
+  const start = leg.start || summary.start;
+  const end = leg.end || summary.end;
+  const bookingReference = leg.confirmation;
+  const numberChanged = Boolean(leg.flightNumber) && leg.flightNumber !== summary.flightNumber;
+  const originChanged = Boolean(leg.origin) && !sameText(leg.origin, summary.origin);
+  const destinationChanged = Boolean(leg.destination) && !sameText(leg.destination, summary.destination);
+  const startChanged = Boolean(leg.start) && leg.start !== summary.start;
+  const endChanged = Boolean(leg.end) && leg.end !== summary.end;
   const referenceChanged = Boolean(bookingReference) && bookingReference !== summary.bookingReference;
   if (!numberChanged && !originChanged && !destinationChanged && !startChanged && !endChanged && !referenceChanged) {
     return null;
   }
   return {
     activityId: summary.id,
-    reason: clip(raw.reason, 240) || 'Schedule change',
-    flightNumber: flightNumber || summary.flightNumber,
-    origin: origin || summary.origin,
-    destination: destination || summary.destination,
-    start: start || summary.start,
-    end: end || summary.end,
+    reason: 'Schedule change',
+    flightNumber,
+    origin,
+    destination,
+    start,
+    end,
     bookingReference,
   };
 }
 
-function unmatchedLeg(raw) {
-  const source = asObject(raw);
-  if (!source) return null;
-  const number = storedNumber(source.flightNumber);
+function unmatchedFromLeg(leg) {
   const item = {
-    flightNumber: number,
-    origin: clip(source.origin, 200),
-    destination: clip(source.destination, 200),
-    start: wallOrBlank(source.start),
-    end: wallOrBlank(source.end),
-    reason: clip(source.reason, 240) || 'Not on this plan',
+    flightNumber: leg.flightNumber || '',
+    origin: leg.origin || '',
+    destination: leg.destination || '',
+    start: leg.start || '',
+    end: leg.end || '',
+    reason: 'Not on this plan',
   };
   if (!item.flightNumber && !item.origin && !item.destination && !item.start && !item.end) {
     return null;
@@ -314,41 +341,51 @@ function unmatchedLeg(raw) {
   return item;
 }
 
-function proposalsFromModel(parsed, summaries) {
-  const byId = new Map(summaries.map((row) => [row.id, row]));
-  const updates = [];
-  const seen = new Set();
-  const rawUpdates = Array.isArray(parsed.updates) ? parsed.updates : [];
-  for (const raw of rawUpdates) {
-    const source = asObject(raw);
-    if (!source) continue;
-    const id = clip(source.activityId, 80);
-    const summary = byId.get(id);
-    if (!summary || seen.has(id)) continue;
-    seen.add(id);
-    const change = proposalChange(summary, source);
-    if (!change) continue;
-    updates.push(change);
-    if (updates.length >= NOTICE_LIMIT) break;
+// Match priority: flight number and date, then airport codes and date, then names and date.
+function matchNoticeLegs(legs, activities) {
+  const candidates = flightCandidates(activities);
+  const used = new Set();
+  const matches = [];
+  let pending = (Array.isArray(legs) ? legs : []).filter(Boolean);
+  const tiers = [
+    (leg, row) => Boolean(leg.flightNumber && leg.date)
+      && leg.flightNumber === row.flightNumber && leg.date === row.date,
+    (leg, row) => Boolean(leg.originCode && leg.destinationCode && leg.date)
+      && leg.originCode === row.originCode
+      && leg.destinationCode === row.destinationCode
+      && leg.date === row.date,
+    (leg, row) => Boolean(leg.origin && leg.destination && leg.date)
+      && sameText(leg.origin, row.origin)
+      && sameText(leg.destination, row.destination)
+      && leg.date === row.date,
+  ];
+  for (const tier of tiers) {
+    const still = [];
+    for (const leg of pending) {
+      const hit = matches.length >= NOTICE_LIMIT
+        ? null
+        : takeMatch(candidates, used, (row) => tier(leg, row));
+      if (!hit) {
+        still.push(leg);
+        continue;
+      }
+      used.add(hit.id);
+      const update = proposalFromMatch(hit, leg);
+      if (update) matches.push(update);
+    }
+    pending = still;
   }
   const unmatched = [];
-  const rawUnmatched = Array.isArray(parsed.unmatched) ? parsed.unmatched : [];
-  for (const raw of rawUnmatched) {
-    const item = unmatchedLeg(raw);
+  for (const leg of pending) {
+    const item = unmatchedFromLeg(leg);
     if (!item) continue;
     unmatched.push(item);
     if (unmatched.length >= NOTICE_LIMIT) break;
   }
-  return { updates, unmatched };
-}
-
-function readNotice(parsed) {
-  if (!parsed || !Array.isArray(parsed.updates) || !Array.isArray(parsed.unmatched)) return null;
-  return parsed;
+  return { matches, unmatched };
 }
 
 async function askNoticeModel(prompt, key) {
-  console.log(new Date().toISOString(), 'match-airline-notice START');
   try {
     const response = await axios.post(
       XAI_ENDPOINT,
@@ -358,9 +395,9 @@ async function askNoticeModel(prompt, key) {
         text: {
           format: {
             type: 'json_schema',
-            name: 'airline_notice',
+            name: 'airline_notice_legs',
             strict: true,
-            schema: NOTICE_SCHEMA,
+            schema: LEG_SCHEMA,
           },
         },
       },
@@ -369,12 +406,10 @@ async function askNoticeModel(prompt, key) {
           Authorization: `Bearer ${key}`,
           'Content-Type': 'application/json',
         },
-        timeout: 90000,
+        timeout: EXTRACT_TIMEOUT,
         validateStatus: () => true,
       },
     );
-    console.log(new Date().toISOString(), 'match-airline-notice RESULT', JSON.stringify(response));
-    console.log(new Date().toISOString(), 'match-airline-notice END', 'ok');
     const status = response && response.status;
     const ok = Boolean(response && status >= 200 && status < 300);
     const parsed = ok ? parseModelObject(modelOutputText(response && response.data)) : null;
@@ -385,7 +420,6 @@ async function askNoticeModel(prompt, key) {
       error: ok ? 'invalid model response' : `status ${status || 0}`,
     };
   } catch (error) {
-    console.log(new Date().toISOString(), 'match-airline-notice END', error.message);
     const timedOut = noticeTimedOut(error);
     const message = timedOut
       ? 'timeout'
@@ -425,14 +459,6 @@ async function noteAttempt(usage, outcome) {
 
 async function proposeAirlineNotice({ plan, text, aiClient, userId }) {
   const planId = String(plan && plan._id || '');
-  const flights = await loadFlights(planId);
-  if (!flights.length) {
-    return {
-      status: 200,
-      body: { message: NO_MATCH, updates: [], unmatched: [] },
-    };
-  }
-
   const usage = {
     userId: String(userId || ''),
     planId,
@@ -451,8 +477,7 @@ async function proposeAirlineNotice({ plan, text, aiClient, userId }) {
     }
   }
 
-  const summaries = flights.map(flightSummary);
-  const asked = await askNoticeModel(noticePrompt(summaries, text), modelKey);
+  const asked = await askNoticeModel(extractPrompt(text), modelKey);
   if (asked.timeout) {
     await noteAttempt(usage, {
       data: asked.data,
@@ -462,12 +487,12 @@ async function proposeAirlineNotice({ plan, text, aiClient, userId }) {
     });
     return { status: 200, body: { error: 'timeout' } };
   }
-  const parsed = asked.ok ? readNotice(asked.parsed) : null;
-  if (!parsed) {
+  const legs = asked.ok ? legsFromModel(asked.parsed) : null;
+  if (!legs || !legs.length) {
     await noteAttempt(usage, {
       data: asked.data,
       success: false,
-      error: asked.error || 'invalid model response',
+      error: legs ? 'no_fields' : (asked.error || 'invalid model response'),
       secret: modelKey,
     });
     return { status: 200, body: { error: 'no_fields' } };
@@ -486,14 +511,18 @@ async function proposeAirlineNotice({ plan, text, aiClient, userId }) {
     success: true,
     secret: modelKey,
   });
-  const built = proposalsFromModel(parsed, summaries);
-  if (!built.updates.length) {
+  const flights = await loadFlights(planId);
+  const built = matchNoticeLegs(legs, flights);
+  if (!built.matches.length) {
     return {
       status: 200,
       body: { message: NO_MATCH, updates: [], unmatched: built.unmatched },
     };
   }
-  return { status: 200, body: built };
+  return {
+    status: 200,
+    body: { updates: built.matches, unmatched: built.unmatched },
+  };
 }
 
 function copyLeg(leg, activity) {
@@ -612,6 +641,7 @@ async function applyAirlineNotice({ planId, callerId, updates }) {
 module.exports = {
   proposeAirlineNotice,
   applyAirlineNotice,
+  matchNoticeLegs,
   XAI_ENDPOINT,
   XAI_MODEL,
 };

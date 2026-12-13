@@ -17,7 +17,7 @@ const ActivityRevision = require('../models/ActivityRevision');
 const { Event } = require('../models/Event');
 const AiUsage = require('../models/AiUsage');
 const { getBalance } = require('../utils/aiCredits');
-const { XAI_ENDPOINT } = require('../utils/airlineNotice');
+const { XAI_ENDPOINT, matchNoticeLegs } = require('../utils/airlineNotice');
 
 jest.setTimeout(60000);
 
@@ -82,7 +82,7 @@ function noticeText() {
 function outboundUpdate(activityId, end) {
   return {
     activityId,
-    reason: 'Earlier departure',
+    reason: 'Schedule change',
     flightNumber: 'DL2063',
     origin: 'Atlanta',
     destination: 'Hayden',
@@ -95,7 +95,7 @@ function outboundUpdate(activityId, end) {
 function returnUpdate(activityId) {
   return {
     activityId,
-    reason: 'Earlier arrival',
+    reason: 'Schedule change',
     flightNumber: 'DL2063',
     origin: 'Hayden',
     destination: 'Atlanta',
@@ -107,6 +107,54 @@ function returnUpdate(activityId) {
 
 function xaiCalls() {
   return axios.post.mock.calls.filter((call) => call[0] === XAI_ENDPOINT);
+}
+
+function extractedLeg(fields) {
+  return {
+    flightNumber: 'DL2063',
+    date: '2027-02-07',
+    origin: 'Atlanta',
+    destination: 'Hayden',
+    originCode: '',
+    destinationCode: '',
+    start: '2027-02-07T10:00',
+    end: '2027-02-07T11:40',
+    confirmation: 'HBBMCN',
+    ...fields,
+  };
+}
+
+function returnLeg() {
+  return extractedLeg({
+    date: '2027-02-13',
+    origin: 'Hayden',
+    destination: 'Atlanta',
+    start: '2027-02-13T12:00',
+    end: '2027-02-13T17:10',
+  });
+}
+
+function storedFlight(id, fields) {
+  return {
+    _id: id,
+    type: 'flight',
+    bookingReference: fields.bookingReference || '',
+    startTime: fields.departure,
+    endTime: fields.arrival,
+    startTimeZone: ZONE,
+    endTimeZone: ZONE,
+    legs: [{
+      origin: fields.origin,
+      destination: fields.destination,
+      originCode: fields.originCode || '',
+      destinationCode: fields.destinationCode || '',
+      originTimeZone: ZONE,
+      destinationTimeZone: ZONE,
+      flightNumber: fields.flightNumber || '',
+      departure: fields.departure,
+      arrival: fields.arrival,
+    }],
+  };
 }
 
 async function registerAndLogin(email, firstName) {
@@ -287,28 +335,18 @@ describe('airline notice match', () => {
     axios.post.mockImplementation((url) => {
       if (url === XAI_ENDPOINT) {
         return Promise.resolve(modelPayload({
-          updates: [
-            {
-              activityId: 'not-a-flight',
-              reason: 'Ignore',
-              flightNumber: 'DL1',
-              origin: 'Nowhere',
-              destination: 'Nowhere',
-              start: '2027-02-01T08:00',
-              end: '2027-02-01T09:00',
-            },
-            outboundUpdate(seeded.outboundId),
-            outboundUpdate(seeded.outboundId, '2027-02-07T11:50'),
-            returnUpdate(seeded.returnId),
+          legs: [
+            extractedLeg({ flightNumber: 'dl 2063' }),
+            returnLeg(),
+            extractedLeg({
+              flightNumber: 'DL999',
+              date: '2027-02-08',
+              origin: 'Denver',
+              destination: 'Seattle',
+              start: '2027-02-08T09:00',
+              end: '2027-02-08T11:30',
+            }),
           ],
-          unmatched: [{
-            flightNumber: 'DL999',
-            origin: 'Denver',
-            destination: 'Seattle',
-            start: '2027-02-08T09:00',
-            end: '2027-02-08T11:30',
-            reason: 'Not on the plan',
-          }],
         }));
       }
       return Promise.resolve({ status: 500, data: {} });
@@ -337,24 +375,36 @@ describe('airline notice match', () => {
       destination: 'Seattle',
       start: '2027-02-08T09:00',
       end: '2027-02-08T11:30',
-      reason: 'Not on the plan',
+      reason: 'Not on this plan',
     }]);
     expect(xaiCalls()).toHaveLength(1);
     const sent = xaiCalls()[0];
-    expect(sent[2].timeout).toBe(60000);
+    expect(sent[2].timeout).toBe(30000);
+    expect(sent[1].model).toBe('grok-4.7');
     expect(sent[1].input).toContain(notice);
-    expect(sent[1].input).toContain(seeded.outboundId);
-    expect(sent[1].input).toContain(seeded.returnId);
+    expect(sent[1].input).not.toContain(seeded.outboundId);
+    expect(sent[1].input).not.toContain(seeded.returnId);
     expect(sent[1].input).not.toContain(seeded.hotelId);
-    expect(sent[1].input).toContain('2027-02-07T10:41');
-    expect(sent[1].input).toContain('2027-02-07T12:21');
-    expect(sent[1].input).toContain('2027-02-13T13:28');
-    expect(sent[1].input).toContain('2027-02-13T18:38');
+    expect(sent[1].input).not.toContain('Flights (id |');
+    expect(sent[1].input).not.toContain('2027-02-07T10:41');
+    expect(sent[1].input).not.toContain('OLDCODE');
     expect(sent[1].input).toContain('Trip Confirmation #HBBMCN');
-    expect(sent[1].input).toContain('means bookingReference is HBBMCN');
-    expect(sent[1].text.format.name).toBe('airline_notice');
-    expect(sent[1].text.format.schema.properties.updates.items.required).toContain('bookingReference');
-    expect(sent[1].text.format.schema.properties.updates.items.properties.bookingReference).toEqual({ type: 'string' });
+    expect(sent[1].input).toContain('means confirmation is HBBMCN');
+    expect(sent[1].text.format.name).toBe('airline_notice_legs');
+    const legSchema = sent[1].text.format.schema.properties.legs.items;
+    expect(legSchema.required).toEqual([
+      'flightNumber',
+      'date',
+      'origin',
+      'destination',
+      'originCode',
+      'destinationCode',
+      'start',
+      'end',
+      'confirmation',
+    ]);
+    expect(legSchema.properties.confirmation).toEqual({ type: 'string' });
+    expect(sent[1].text.format.schema.properties.updates).toBeUndefined();
 
     const outbound = await Event.findById(seeded.outboundId).lean();
     const inbound = await Event.findById(seeded.returnId).lean();
@@ -428,30 +478,23 @@ describe('airline notice match', () => {
     expect(returnUpdates).toBe(0);
   });
 
-  test('unrecognized text returns no matching flights and does not write', async () => {
+  test('an empty extraction returns no flight details and does not write', async () => {
     const owner = await registerAndLogin('ada-empty@example.com', 'Ada');
     const planId = await createPlan(owner.token);
     await setCredits(owner.userId, 3);
     const seeded = await seedFlights(owner.token, planId);
-    axios.post.mockResolvedValue(modelPayload({
-      updates: [],
-      unmatched: [],
-    }));
+    axios.post.mockResolvedValue(modelPayload({ legs: [] }));
 
     const matched = await request(app)
       .post(matchPath(planId))
       .set(bearer(owner.token))
       .send({ text: 'Thanks for staying with us. Your room is ready.' });
     expect(matched.status).toBe(200);
-    expect(matched.body).toEqual({
-      message: 'No matching flights',
-      updates: [],
-      unmatched: [],
-    });
+    expect(matched.body).toEqual({ error: 'no_fields' });
     const outbound = await Event.findById(seeded.outboundId).lean();
     expect(new Date(outbound.startTime).toISOString()).toBe(OLD_OUT_START);
     expect(await Event.countDocuments({ planId })).toBe(3);
-    expect(await getBalance(owner.userId)).toBe(2);
+    expect(await getBalance(owner.userId)).toBe(3);
   });
 
   test('a model timeout returns timeout and leaves the flights unchanged', async () => {
@@ -478,10 +521,13 @@ describe('airline notice match', () => {
     expect(await getBalance(owner.userId)).toBe(3);
   });
 
-  test('a plan with no flights does not call the model', async () => {
+  test('a plan with no flights lists the extracted legs as unmatched', async () => {
     const owner = await registerAndLogin('ada-none@example.com', 'Ada');
     const planId = await createPlan(owner.token);
     await setCredits(owner.userId, 3);
+    axios.post.mockResolvedValue(modelPayload({
+      legs: [extractedLeg(), returnLeg()],
+    }));
     const matched = await request(app)
       .post(matchPath(planId))
       .set(bearer(owner.token))
@@ -489,8 +535,26 @@ describe('airline notice match', () => {
     expect(matched.status).toBe(200);
     expect(matched.body.message).toBe('No matching flights');
     expect(matched.body.updates).toEqual([]);
-    expect(xaiCalls()).toHaveLength(0);
-    expect(await getBalance(owner.userId)).toBe(3);
+    expect(matched.body.unmatched).toEqual([
+      {
+        flightNumber: 'DL2063',
+        origin: 'Atlanta',
+        destination: 'Hayden',
+        start: '2027-02-07T10:00',
+        end: '2027-02-07T11:40',
+        reason: 'Not on this plan',
+      },
+      {
+        flightNumber: 'DL2063',
+        origin: 'Hayden',
+        destination: 'Atlanta',
+        start: '2027-02-13T12:00',
+        end: '2027-02-13T17:10',
+        reason: 'Not on this plan',
+      },
+    ]);
+    expect(xaiCalls()).toHaveLength(1);
+    expect(await getBalance(owner.userId)).toBe(2);
   });
 
   test('a guest cannot match or apply a notice', async () => {
@@ -517,5 +581,62 @@ describe('airline notice match', () => {
     expect(xaiCalls()).toHaveLength(0);
     const outbound = await Event.findById(seeded.outboundId).lean();
     expect(new Date(outbound.startTime).toISOString()).toBe(OLD_OUT_START);
+  });
+});
+
+describe('airline notice local match', () => {
+  const outboundFields = {
+    origin: 'Atlanta',
+    destination: 'Hayden',
+    originCode: 'ATL',
+    destinationCode: 'HDN',
+    departure: OLD_OUT_START,
+    arrival: OLD_OUT_END,
+  };
+
+  test('flight number and date wins over another flight with the same cities', () => {
+    const matched = matchNoticeLegs(
+      [extractedLeg({ originCode: 'ATL', destinationCode: 'HDN' })],
+      [
+        storedFlight('cities', { ...outboundFields, flightNumber: 'DL1' }),
+        storedFlight('number', { ...outboundFields, flightNumber: 'DL2063' }),
+      ],
+    );
+    expect(matched.matches.map((row) => row.activityId)).toEqual(['number']);
+    expect(matched.matches[0].bookingReference).toBe('HBBMCN');
+    expect(matched.matches[0].start).toBe('2027-02-07T10:00');
+    expect(matched.unmatched).toEqual([]);
+  });
+
+  test('airport codes and date match when the flight number differs', () => {
+    const matched = matchNoticeLegs(
+      [extractedLeg({ flightNumber: 'DL9999', originCode: 'ATL', destinationCode: 'HDN' })],
+      [storedFlight('codes', { ...outboundFields, flightNumber: 'DL1' })],
+    );
+    expect(matched.matches.map((row) => row.activityId)).toEqual(['codes']);
+    expect(matched.unmatched).toEqual([]);
+  });
+
+  test('city names and date match when the number and codes do not', () => {
+    const matched = matchNoticeLegs(
+      [extractedLeg({ flightNumber: '', originCode: '', destinationCode: '' })],
+      [storedFlight('names', {
+        ...outboundFields,
+        flightNumber: 'DL1',
+        originCode: '',
+        destinationCode: '',
+      })],
+    );
+    expect(matched.matches.map((row) => row.activityId)).toEqual(['names']);
+    expect(matched.unmatched).toEqual([]);
+  });
+
+  test('legs with no saved flight are unmatched', () => {
+    const matched = matchNoticeLegs([extractedLeg(), returnLeg()], []);
+    expect(matched.matches).toEqual([]);
+    expect(matched.unmatched.map((row) => row.start)).toEqual([
+      '2027-02-07T10:00',
+      '2027-02-13T12:00',
+    ]);
   });
 });
