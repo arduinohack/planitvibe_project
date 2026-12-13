@@ -373,6 +373,7 @@ async function askNoticeModel(prompt, key) {
         validateStatus: () => true,
       },
     );
+    console.log(new Date().toISOString(), 'match-airline-notice RESULT', JSON.stringify(result));
     console.log(new Date().toISOString(), 'match-airline-notice END', 'ok');
     const status = response && response.status;
     const ok = Boolean(response && status >= 200 && status < 300);
