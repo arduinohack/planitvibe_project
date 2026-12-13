@@ -18,7 +18,7 @@ const {
 const NOT_CONFIGURED = 'AI is not configured';
 const NO_MATCH = 'No matching flights';
 const NOTICE_LIMIT = 20;
-const EXTRACT_TIMEOUT = 30000;
+const EXTRACT_TIMEOUT = 60000;
 
 // Extraction asks the model only for flight legs. Matching those legs to the
 // plan is local. Propose does not write. Apply writes the flights the user kept.
