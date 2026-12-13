@@ -348,6 +348,7 @@ function readNotice(parsed) {
 }
 
 async function askNoticeModel(prompt, key) {
+  console.log(new Date().toISOString(), 'match-airline-notice START');
   try {
     const response = await axios.post(
       XAI_ENDPOINT,
@@ -372,6 +373,7 @@ async function askNoticeModel(prompt, key) {
         validateStatus: () => true,
       },
     );
+    console.log(new Date().toISOString(), 'match-airline-notice END', 'ok');
     const status = response && response.status;
     const ok = Boolean(response && status >= 200 && status < 300);
     const parsed = ok ? parseModelObject(modelOutputText(response && response.data)) : null;
@@ -382,6 +384,7 @@ async function askNoticeModel(prompt, key) {
       error: ok ? 'invalid model response' : `status ${status || 0}`,
     };
   } catch (error) {
+    console.log(new Date().toISOString(), 'match-airline-notice END', error.message);
     const timedOut = noticeTimedOut(error);
     const message = timedOut
       ? 'timeout'
