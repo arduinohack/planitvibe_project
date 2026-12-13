@@ -368,7 +368,7 @@ async function askNoticeModel(prompt, key) {
           Authorization: `Bearer ${key}`,
           'Content-Type': 'application/json',
         },
-        timeout: 60000,
+        timeout: 90000,
         validateStatus: () => true,
       },
     );
