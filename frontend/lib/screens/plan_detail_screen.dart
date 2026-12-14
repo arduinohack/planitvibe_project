@@ -5744,7 +5744,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           _end = value.add(Duration(minutes: minutes));
           _endChanged = true;
         }
-        _syncShownDuration();
+        _syncShownDuration(overwrite: true);
       });
       return;
     }
@@ -5753,15 +5753,15 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       edited: ActivityTimeEdit.start,
       start: value,
     );
-    final movedEnd = next.end != _end;
     setState(() {
       _start = next.start;
       _startChanged = true;
       _error = null;
-      if (next.durationMinutes != null || movedEnd) {
+      if (!_sameUtcMinute(next.end, _end)) {
         _end = next.end;
         _endChanged = true;
       }
+      _setDurationFields(next.durationMinutes);
     });
   }
 
@@ -5772,7 +5772,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         _end = value;
         _endChanged = true;
         _error = null;
-        _syncShownDuration();
+        _syncShownDuration(overwrite: true);
       });
       return;
     }
@@ -5875,14 +5875,12 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     return _endZone;
   }
 
-  void _syncShownDuration() {
-    if (_durationController.text.trim().isNotEmpty) return;
+  void _syncShownDuration({bool overwrite = false}) {
+    if (!overwrite && _durationController.text.trim().isNotEmpty) return;
     final start = _start;
     final end = _extraLegs.isEmpty ? _end : _extraLegs.last.arrival;
-    if (start != null && end != null && !end.isBefore(start)) {
-      _durationController.text = end.difference(start).inMinutes.toString();
-      _mirrorDurationParts();
-    }
+    if (start == null || end == null) return;
+    _setDurationFields(end.difference(start).inMinutes);
   }
 
   bool get _usesFlightFields => _type == 'flight';
@@ -6027,7 +6025,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _extraLegs[index].arrival = instant.toUtc();
       _endChanged = true;
       _error = null;
-      _syncShownDuration();
+      _syncShownDuration(overwrite: true);
     });
   }
 
@@ -6605,9 +6603,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   }
 
   Widget _legTitle(String label) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Text(label, style: Theme.of(context).textTheme.titleSmall),
+    return ActivityFormSpan(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: Text(label, style: Theme.of(context).textTheme.titleSmall),
+      ),
     );
   }
 
@@ -6721,7 +6721,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         onChanged: _setEnd,
         onClear: widget.isScreen ? _clearEnd : null,
       ),
-      _removeLegButton(0),
+      ActivityFormSpan(child: _removeLegButton(0)),
       for (var index = 0; index < _extraLegs.length; index++) ...[
         _legTitle('Leg ${index + 2}'),
         _flightNumberField(_extraLegs[index].flightNumber),
@@ -6792,13 +6792,15 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           onChanged: (instant) => _setExtraArrival(index, instant),
           onClear: widget.isScreen ? () => _clearExtraArrival(index) : null,
         ),
-        _removeLegButton(index + 1),
+        ActivityFormSpan(child: _removeLegButton(index + 1)),
       ],
-      Align(
-        alignment: Alignment.centerLeft,
-        child: OutlinedButton(
-          onPressed: widget.readOnly ? null : _addLeg,
-          child: const Text('Add leg'),
+      ActivityFormSpan(
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: widget.readOnly ? null : _addLeg,
+            child: const Text('Add leg'),
+          ),
         ),
       ),
     ];
@@ -7042,86 +7044,82 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     );
   }
 
-  Widget _activityClockSheet() {
+  List<Widget> _clockControls() {
     final endInstant = _spanEnd;
     final endZone = _lastDestinationZone();
+    return [
+      _clockLine(
+        label: 'Start',
+        instant: _start,
+        zone: _startZone,
+        selected: !_pickerEditsEnd,
+        onOpen: () => _openClockPicker(false),
+        onZone: _pickActivityStartZone,
+        zoneMenuId: 'activity-start-zone',
+        onClear: widget.isScreen && _start != null ? _clearStart : null,
+      ),
+      _clockLine(
+        label: 'End',
+        instant: endInstant,
+        zone: endZone,
+        selected: _pickerEditsEnd,
+        onOpen: () => _openClockPicker(true),
+        onZone: _pickActivityEndZone,
+        zoneMenuId: 'activity-end-zone',
+        onClear: widget.isScreen && endInstant != null ? _clearSheetEnd : null,
+      ),
+      ActivityFormSpan(child: _durationEditor()),
+    ];
+  }
+
+  Widget _durationEditor() {
     final durationHint = _usesFlightFields
         ? 'Length in minutes. The end time still follows the last leg.'
         : 'How long this activity lasts. A number here sets the end from the start.';
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          ActivityFormPair(
-            first: _clockLine(
-              label: 'Start',
-              instant: _start,
-              zone: _startZone,
-              selected: !_pickerEditsEnd,
-              onOpen: () => _openClockPicker(false),
-              onZone: _pickActivityStartZone,
-              zoneMenuId: 'activity-start-zone',
-              onClear: widget.isScreen && _start != null ? _clearStart : null,
-            ),
-            second: _clockLine(
-              label: 'End',
-              instant: endInstant,
-              zone: endZone,
-              selected: _pickerEditsEnd,
-              onOpen: () => _openClockPicker(true),
-              onZone: _pickActivityEndZone,
-              zoneMenuId: 'activity-end-zone',
-              onClear: widget.isScreen && endInstant != null
-                  ? _clearSheetEnd
-                  : null,
+          SizedBox(
+            width: 76,
+            child: Text(
+              'Duration',
+              style: Theme.of(context).textTheme.labelLarge,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 76,
-                  child: Text(
-                    'Duration',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                ),
-                SizedBox(
-                  width: 96,
-                  child: TextField(
-                    controller: _durationHoursController,
-                    enabled: !widget.readOnly,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      suffixText: 'h',
-                    ),
-                    onChanged: widget.readOnly ? null : (_) => _onDurationPartsChanged(),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 112,
-                  child: TextField(
-                    controller: _durationMinutesPartController,
-                    enabled: !widget.readOnly,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      suffixText: 'min',
-                    ),
-                    onChanged: widget.readOnly
-                        ? null
-                        : (_) => _onDurationPartsChanged(),
-                  ),
-                ),
-                _FieldHint(durationHint),
-              ],
+          SizedBox(
+            width: 96,
+            child: TextField(
+              controller: _durationHoursController,
+              enabled: !widget.readOnly,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                isDense: true,
+                suffixText: 'h',
+              ),
+              onChanged: widget.readOnly
+                  ? null
+                  : (_) => _onDurationPartsChanged(),
             ),
           ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 112,
+            child: TextField(
+              controller: _durationMinutesPartController,
+              enabled: !widget.readOnly,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                isDense: true,
+                suffixText: 'min',
+              ),
+              onChanged: widget.readOnly
+                  ? null
+                  : (_) => _onDurationPartsChanged(),
+            ),
+          ),
+          _FieldHint(durationHint),
         ],
       ),
     );
@@ -7203,7 +7201,10 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
               : 'Where it arrives.',
         );
       case _ActivityInput.start:
-        return _activityClockSheet();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: _clockControls(),
+        );
       case _ActivityInput.end:
       case _ActivityInput.duration:
         return const SizedBox.shrink();
@@ -7467,10 +7468,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         (!widget.readOnly || _urlLinks.isNotEmpty);
     final sections = <String, List<Widget>>{
       activityFormIdentity: [
-        ActivityFormPair(
-          first: _inputWidget(_ActivityInput.name),
-          second: _inputWidget(_ActivityInput.type),
-        ),
+        _inputWidget(_ActivityInput.name),
+        _inputWidget(_ActivityInput.type),
         if (widget.eventPlan)
           _textField(
             _breakoutRoomController,
@@ -7480,9 +7479,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           ),
       ],
       activityFormTiming: [
-        _inputWidget(_ActivityInput.start),
-        if (_inputApplies(_ActivityInput.legs))
-          _inputWidget(_ActivityInput.legs),
+        ..._clockControls(),
+        if (_inputApplies(_ActivityInput.legs)) ..._flightLegFields(),
       ],
       activityFormPlace: [
         if (_inputApplies(_ActivityInput.shuttleOrigin))
@@ -7498,22 +7496,14 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           _inputWidget(_ActivityInput.placeId),
       ],
       activityFormLogistics: [
-        if (_typeUsesServiceProvider(_type))
-          ActivityFormPair(
-            first: _inputWidget(_ActivityInput.bookingReference),
-            second: _serviceProviderField(),
-          )
-        else
-          _inputWidget(_ActivityInput.bookingReference),
-        ActivityFormPair(
-          first: _inputWidget(_ActivityInput.cost),
-          second: _costTypeField(),
-        ),
-        if (_inputApplies(_ActivityInput.gate))
-          ActivityFormPair(
-            first: _inputWidget(_ActivityInput.gate),
-            second: _inputWidget(_ActivityInput.baggage),
-          ),
+        _inputWidget(_ActivityInput.bookingReference),
+        if (_typeUsesServiceProvider(_type)) _serviceProviderField(),
+        _inputWidget(_ActivityInput.cost),
+        _costTypeField(),
+        if (_inputApplies(_ActivityInput.gate)) ...[
+          _inputWidget(_ActivityInput.gate),
+          _inputWidget(_ActivityInput.baggage),
+        ],
         if (_inputApplies(_ActivityInput.room)) _inputWidget(_ActivityInput.room),
       ],
       activityFormLinks: [

@@ -36,8 +36,8 @@ void main() {
       start: start.add(const Duration(hours: 1)),
     );
     expect(movedStart.start, DateTime.utc(2026, 11, 4, 14, 24));
-    expect(movedStart.durationMinutes, 71);
-    expect(movedStart.end, DateTime.utc(2026, 11, 4, 15, 35));
+    expect(movedStart.end, opened.end);
+    expect(movedStart.durationMinutes, 11);
 
     final movedEnd = recalculateActivityTimes(
       current: movedStart,
@@ -58,18 +58,28 @@ void main() {
     expect(movedDuration.end, DateTime.utc(2026, 11, 4, 14, 54));
   });
 
-  test('editing the start keeps the gap when the duration field is empty', () {
-    final current = ActivityTimeDraft(
-      start: start,
-      end: start.add(const Duration(minutes: 71)),
-    );
+  test('editing the start updates the duration and keeps the end', () {
+    final end = start.add(const Duration(minutes: 71));
+    final current = ActivityTimeDraft(start: start, end: end);
     final next = recalculateActivityTimes(
       current: current,
       edited: ActivityTimeEdit.start,
       start: start.add(const Duration(hours: 1)),
     );
     expect(next.start, DateTime.utc(2026, 11, 4, 14, 24));
-    expect(next.durationMinutes, isNull);
+    expect(next.end, end);
+    expect(next.durationMinutes, 11);
+  });
+
+  test('editing the start sets the end when only a duration is known', () {
+    final current = ActivityTimeDraft(start: start, durationMinutes: 71);
+    final next = recalculateActivityTimes(
+      current: current,
+      edited: ActivityTimeEdit.start,
+      start: start.add(const Duration(hours: 1)),
+    );
+    expect(next.start, DateTime.utc(2026, 11, 4, 14, 24));
+    expect(next.durationMinutes, 71);
     expect(next.end, DateTime.utc(2026, 11, 4, 15, 35));
   });
 

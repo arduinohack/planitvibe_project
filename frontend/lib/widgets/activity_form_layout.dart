@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../providers/plan_provider.dart';
 
-/// Wide screens pair related fields. Narrow screens stack them.
+/// Wide screens lay a group's controls in two columns. Narrow screens stack them.
 const activityFormWideWidth = 600.0;
 
 /// Keeps the add and edit form from stretching across a large window.
@@ -38,6 +38,16 @@ class ActivityFormSection {
   const ActivityFormSection({required this.label, required this.children});
 }
 
+/// A control that keeps its own row when the group is two columns wide.
+class ActivityFormSpan extends StatelessWidget {
+  final Widget child;
+
+  const ActivityFormSpan({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 class ActivityFormGroup extends StatelessWidget {
   final String label;
   final List<Widget> children;
@@ -52,15 +62,85 @@ class ActivityFormGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(label, style: Theme.of(context).textTheme.titleMedium),
-          ...children,
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide =
+              constraints.maxWidth.isFinite &&
+              constraints.maxWidth >= activityFormWideWidth;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(label, style: Theme.of(context).textTheme.titleMedium),
+              ..._activityFormControlRows(children, wide: wide),
+            ],
+          );
+        },
       ),
     );
   }
+}
+
+Widget _unwrapFormSpan(Widget child) {
+  if (child is ActivityFormSpan) return child.child;
+  return child;
+}
+
+/// Pairs consecutive controls at wide widths. A span always takes a full row.
+/// One control on its own stays full width. A leftover after a pair sits in
+/// the left column.
+List<Widget> _activityFormControlRows(
+  List<Widget> children, {
+  required bool wide,
+}) {
+  if (!wide) {
+    return [for (final child in children) _unwrapFormSpan(child)];
+  }
+  final rows = <Widget>[];
+  final pending = <Widget>[];
+
+  void takePair() {
+    if (pending.isEmpty) return;
+    if (pending.length == 1) {
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: pending.first),
+            const SizedBox(width: 12),
+            const Expanded(child: SizedBox.shrink()),
+          ],
+        ),
+      );
+    } else {
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: pending[0]),
+            const SizedBox(width: 12),
+            Expanded(child: pending[1]),
+          ],
+        ),
+      );
+    }
+    pending.clear();
+  }
+
+  for (final child in children) {
+    if (child is ActivityFormSpan) {
+      takePair();
+      rows.add(child.child);
+      continue;
+    }
+    pending.add(child);
+    if (pending.length == 2) takePair();
+  }
+  if (pending.length == 1 && rows.isEmpty) {
+    rows.add(pending.first);
+    pending.clear();
+  }
+  takePair();
+  return rows;
 }
 
 /// Lays [first] and [second] in a row at [activityFormWideWidth] and up.

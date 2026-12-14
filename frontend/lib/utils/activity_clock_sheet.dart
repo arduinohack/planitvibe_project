@@ -41,8 +41,12 @@ ActivityTimeDraft openActivityTimes({
   );
 }
 
-/// Last edited field drives the other two. The start stays put unless it
-/// was the field that changed.
+/// The field edited last drives the others.
+///
+/// A start or end edit keeps the other clock and sets duration to
+/// end − start. A start edit with no end keeps the duration and sets
+/// end to start + duration. A duration edit keeps the start and sets
+/// end to start + duration.
 ActivityTimeDraft recalculateActivityTimes({
   required ActivityTimeDraft current,
   required ActivityTimeEdit edited,
@@ -53,27 +57,26 @@ ActivityTimeDraft recalculateActivityTimes({
   switch (edited) {
     case ActivityTimeEdit.start:
       final nextStart = _utc(start ?? current.start);
-      var minutes = current.durationMinutes;
-      if (minutes == null &&
-          current.start != null &&
-          current.end != null &&
-          !current.end!.isBefore(current.start!)) {
-        minutes = current.end!
-            .toUtc()
-            .difference(current.start!.toUtc())
-            .inMinutes;
+      final keptEnd = _utc(current.end);
+      if (nextStart != null && keptEnd != null) {
+        return ActivityTimeDraft(
+          start: nextStart,
+          end: keptEnd,
+          durationMinutes: keptEnd.difference(nextStart).inMinutes,
+        );
       }
+      final minutes = current.durationMinutes;
       if (nextStart != null && minutes != null) {
         return ActivityTimeDraft(
           start: nextStart,
           end: nextStart.add(Duration(minutes: minutes)),
-          durationMinutes: current.durationMinutes,
+          durationMinutes: minutes,
         );
       }
       return ActivityTimeDraft(
         start: nextStart,
-        end: _utc(current.end),
-        durationMinutes: current.durationMinutes,
+        end: keptEnd,
+        durationMinutes: minutes,
       );
     case ActivityTimeEdit.end:
       final kept = _utc(current.start);

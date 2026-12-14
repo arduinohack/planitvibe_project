@@ -74,6 +74,83 @@ void main() {
     expect((end.dy - start.dy).abs(), lessThan(1));
   });
 
+  Widget formCell(String name) {
+    return SizedBox(
+      key: Key(name),
+      height: 24,
+      width: double.infinity,
+      child: Text(name),
+    );
+  }
+
+  testWidgets('a wide group lays controls in two columns', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 900);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityFormGroup(
+            label: 'Logistics',
+            children: [
+              formCell('Booking reference'),
+              formCell('Service provider'),
+              ActivityFormSpan(child: formCell('Duration')),
+              formCell('Gate'),
+              formCell('Baggage claim'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final booking = tester.getRect(find.byKey(const Key('Booking reference')));
+    final provider = tester.getRect(find.byKey(const Key('Service provider')));
+    final duration = tester.getRect(find.byKey(const Key('Duration')));
+    final gate = tester.getRect(find.byKey(const Key('Gate')));
+    final baggage = tester.getRect(find.byKey(const Key('Baggage claim')));
+
+    expect(provider.left, greaterThan(booking.right));
+    expect((provider.top - booking.top).abs(), lessThan(1));
+    expect(duration.top, greaterThanOrEqualTo(booking.bottom));
+    expect(duration.width, greaterThan(booking.width * 1.5));
+    expect(gate.top, greaterThanOrEqualTo(duration.bottom));
+    expect(gate.top, greaterThan(duration.top));
+    expect(baggage.left, greaterThan(gate.right));
+    expect((baggage.top - gate.top).abs(), lessThan(1));
+    expect(find.text('Logistics'), findsOneWidget);
+  });
+
+  testWidgets('a narrow group keeps one column', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityFormGroup(
+            label: 'Identity',
+            children: [
+              formCell('Name'),
+              formCell('Activity Type'),
+              formCell('Room name'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final name = tester.getTopLeft(find.text('Name'));
+    final type = tester.getTopLeft(find.text('Activity Type'));
+    final room = tester.getTopLeft(find.text('Room name'));
+    expect(type.dy, greaterThan(name.dy + 8));
+    expect(room.dy, greaterThan(type.dy + 8));
+    expect((type.dx - name.dx).abs(), lessThan(1));
+    expect((room.dx - name.dx).abs(), lessThan(1));
+  });
+
   testWidgets('narrow layout stacks paired fields', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360, 640);
