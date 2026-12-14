@@ -3122,17 +3122,21 @@ class PlanProvider extends ChangeNotifier {
       if (token == null || token.isEmpty) {
         return const AirlineNoticeMatch(status: 401);
       }
-      final response = await http.post(
-        Uri.parse(
-          backendBaseUrl +
-              apiPlanAirlineNotice.replaceAll('{planId}', planId),
-        ),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: json.encode({'text': text.trim()}),
-      );
+      final response = await http
+          .post(
+            Uri.parse(
+              backendBaseUrl +
+                  apiPlanAirlineNotice.replaceAll('{planId}', planId),
+            ),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: json.encode({'text': text.trim()}),
+          )
+          .timeout(
+            const Duration(seconds: airlineNoticeExtractTimeoutSeconds),
+          );
       if (response.statusCode == 402) {
         return AirlineNoticeMatch(
           status: 402,

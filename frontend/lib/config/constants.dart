@@ -46,6 +46,9 @@ const String apiPlanAiCommandApply = '/api/plans/{planId}/ai-command/apply';
 const String apiPlanAirlineNotice = '/api/plans/{planId}/match-airline-notice';
 const String apiPlanAirlineNoticeApply =
     '/api/plans/{planId}/match-airline-notice/apply';
+
+// Airline-notice extraction limit. Matches backend EXTRACT_TIMEOUT (90000 ms).
+const int airlineNoticeExtractTimeoutSeconds = 90;
 const String apiPlanOptimizeDay = '/api/plans/{planId}/optimize-day';
 const String apiPlanOptimizeDayApply = '/api/plans/{planId}/optimize-day/apply';
 const String apiPlaceAutocomplete = '/api/places/autocomplete';

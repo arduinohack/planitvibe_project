@@ -4105,6 +4105,55 @@ class _AiEditSheetState extends State<_AiEditSheet> {
 const _noticeReadError =
     'Could not read the airline notice (timeout or no flight details found).';
 
+String airlineNoticeWaitLabel(int elapsedSeconds) {
+  var shown = elapsedSeconds;
+  if (shown < 0) shown = 0;
+  if (shown > airlineNoticeExtractTimeoutSeconds) {
+    shown = airlineNoticeExtractTimeoutSeconds;
+  }
+  return 'Reading notice… ${shown}s / ${airlineNoticeExtractTimeoutSeconds}s';
+}
+
+class AirlineNoticeWaitDialog extends StatefulWidget {
+  const AirlineNoticeWaitDialog({super.key});
+
+  @override
+  State<AirlineNoticeWaitDialog> createState() =>
+      _AirlineNoticeWaitDialogState();
+}
+
+class _AirlineNoticeWaitDialogState extends State<AirlineNoticeWaitDialog> {
+  var _elapsed = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        if (_elapsed < airlineNoticeExtractTimeoutSeconds) _elapsed += 1;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Text(airlineNoticeWaitLabel(_elapsed)),
+      ),
+    );
+  }
+}
+
 String _airlineNoticeClock(String raw) {
   final match = RegExp(
     r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$',
@@ -4291,11 +4340,23 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
       _error = null;
       _note = null;
     });
-    final result = await planProvider.matchAirlineNotice(
-      planId: widget.planId,
-      text: text,
-      token: userProvider.token,
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const AirlineNoticeWaitDialog(),
     );
+    navigator.push(route);
+    final AirlineNoticeMatch result;
+    try {
+      result = await planProvider.matchAirlineNotice(
+        planId: widget.planId,
+        text: text,
+        token: userProvider.token,
+      );
+    } finally {
+      if (route.isActive) navigator.removeRoute(route);
+    }
     if (!mounted) return;
     if (result.status == 401) {
       Navigator.pop(context, 'unauthorized');

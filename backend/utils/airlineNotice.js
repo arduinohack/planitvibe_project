@@ -18,7 +18,7 @@ const {
 const NOT_CONFIGURED = 'AI is not configured';
 const NO_MATCH = 'No matching flights';
 const NOTICE_LIMIT = 20;
-const EXTRACT_TIMEOUT = 60000;
+const EXTRACT_TIMEOUT = 90000;
 
 // Extraction asks the model only for flight legs. Matching those legs to the
 // plan is local. Propose does not write. Apply writes the flights the user kept.
@@ -450,6 +450,8 @@ async function askNoticeModel(prompt, key, context) {
       body: {
         model: XAI_MODEL,
         input: prompt,
+        temperature: 0,
+        reasoning: { effort: 'low' },
         text: {
           format: {
             type: 'json_schema',
