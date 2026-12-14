@@ -25,6 +25,7 @@ import '../utils/ai_command_history.dart';
 import '../utils/activity_chain.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/activity_time.dart';
+import '../utils/clock_format.dart';
 import '../utils/airport_catalog.dart';
 import '../utils/airports.dart';
 import '../utils/details_markdown.dart';
@@ -4177,11 +4178,9 @@ String _airlineNoticeClock(String raw) {
   final day = int.parse(match.group(3)!);
   final year = match.group(1);
   final hour = int.parse(match.group(4)!);
-  final minute = match.group(5);
-  if (month < 1 || month > 12 || hour > 23) return raw.trim();
-  final shownHour = hour % 12 == 0 ? 12 : hour % 12;
-  final suffix = hour >= 12 ? 'PM' : 'AM';
-  return '${months[month - 1]} $day, $year $shownHour:$minute $suffix';
+  final minute = int.parse(match.group(5)!);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59) return raw.trim();
+  return '${months[month - 1]} $day, $year ${formatClock12(hour, minute)}';
 }
 
 String _airlineNoticeText(Map<String, dynamic> item, String key) {
@@ -6769,9 +6768,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     final clock = clockInZone(instant, zone.trim().isEmpty ? 'UTC' : zone);
     final month = clock.month.toString().padLeft(2, '0');
     final day = clock.day.toString().padLeft(2, '0');
-    final hour = clock.hour.toString().padLeft(2, '0');
-    final minute = clock.minute.toString().padLeft(2, '0');
-    return '$month/$day  $hour:$minute';
+    return '$month/$day  ${formatClock12(clock.hour, clock.minute)}';
   }
 
   String _zoneAbbrev(DateTime? instant, String zone) {

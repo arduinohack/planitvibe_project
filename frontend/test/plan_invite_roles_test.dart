@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:planitvibe_frontend/utils/clock_format.dart';
 import 'package:planitvibe_frontend/models/plan_member.dart';
 import 'package:planitvibe_frontend/models/plan_role_label.dart';
 
@@ -200,23 +201,23 @@ void main() {
 
     expect(
       planMemberTimeLine(pending, 'America/New_York'),
-      'Invited 1/15 12:00 Eastern ST',
+      'Invited 1/15 12:00 pm Eastern ST',
     );
     expect(
       planMemberTimeLine(declined, 'America/New_York'),
-      'Declined 1/15 12:00 Eastern ST',
+      'Declined 1/15 12:00 pm Eastern ST',
     );
     expect(
       planMemberTimeLine(accepted, 'America/New_York'),
-      'Last activity 7/15 12:00 Eastern DT',
+      'Last activity 7/15 12:00 pm Eastern DT',
     );
     expect(
       planMemberTimeLine(accepted, 'UTC'),
-      'Last activity 7/15 16:00 UTC',
+      'Last activity 7/15 4:00 pm UTC',
     );
     expect(
       planMemberTimeLine(accepted, '', deviceTimeZone: 'America/Chicago'),
-      'Last activity 7/15 11:00 Central DT',
+      'Last activity 7/15 11:00 am Central DT',
     );
     expect(planMemberTimeLine(quiet, 'America/New_York'), 'no activity yet');
   });
@@ -224,8 +225,7 @@ void main() {
   test('an empty plan zone uses the device clock', () {
     final instant = DateTime.parse('2026-01-15T17:00:00Z');
     final local = instant.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
+    final clock = formatClock12(local.hour, local.minute);
     final member = PlanMember(
       name: 'Ada',
       email: 'ada@example.com',
@@ -235,7 +235,7 @@ void main() {
     );
     expect(
       planMemberTimeLine(member, '   '),
-      startsWith('Last activity ${local.month}/${local.day} $hour:$minute'),
+      startsWith('Last activity ${local.month}/${local.day} $clock'),
     );
   });
 

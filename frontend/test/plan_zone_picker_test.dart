@@ -43,8 +43,8 @@ void main() {
       minute: 0,
       zone: 'America/New_York',
     );
-    expect(planClockButtonLabel(july, 'America/New_York'), '7/13 16:00 Eastern DT');
-    expect(planClockButtonLabel(january, 'America/New_York'), '1/13 16:00 Eastern ST');
+    expect(planClockButtonLabel(july, 'America/New_York'), '7/13 4:00 pm Eastern DT');
+    expect(planClockButtonLabel(january, 'America/New_York'), '1/13 4:00 pm Eastern ST');
     expect(planClockButtonLabel(july, 'America/New_York'), isNot(contains('UTC')));
     expect(zoneDaylightLabel(july, 'America/New_York'), 'Eastern DT');
     expect(zoneDaylightLabel(january, 'America/New_York'), 'Eastern ST');
@@ -59,6 +59,6 @@ void main() {
       minute: 0,
       zone: 'America/New_York',
     );
-    expect(planClockButtonLabel(july, 'UTC'), '7/13 20:00 UTC');
+    expect(planClockButtonLabel(july, 'UTC'), '7/13 8:00 pm UTC');
   });
 }

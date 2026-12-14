@@ -301,7 +301,7 @@ void main() {
     expect(shown, contains('Night'));
     expect(shown, contains('Clear'));
     expect(shown, contains('Gusty'));
-    expect(shown, contains('Weather forecast as of 12/09/26 10:45 EST.'));
+    expect(shown, contains('Weather forecast as of 12/09/26 10:45 am EST.'));
     expect(shown, isNot(contains('Advertisement')));
     expect(
       _pdfPage(plain).literals.join(' '),

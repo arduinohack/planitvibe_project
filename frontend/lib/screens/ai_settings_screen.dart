@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart' as api;
+import '../utils/clock_format.dart';
 import '../config/constants.dart';
 import '../models/membership_tier.dart';
 import '../providers/plan_provider.dart';
@@ -116,7 +117,8 @@ String aiUsageWhenText(String? iso) {
   if (text.isEmpty) return '—';
   final parsed = DateTime.tryParse(text);
   if (parsed == null) return '—';
-  return DateFormat.yMMMd().add_jm().format(parsed.toLocal());
+  final local = parsed.toLocal();
+  return '${DateFormat.yMMMd().format(local)} ${formatClock12(local.hour, local.minute)}';
 }
 
 /// Newest first. The server already sorts; this keeps that order on the device.
