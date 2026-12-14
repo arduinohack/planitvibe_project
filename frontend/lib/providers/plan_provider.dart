@@ -107,6 +107,9 @@ Map<String, dynamic> _activityWriteBody({
   List<FlightLeg>? legs,
   bool includeRoomName = false,
   String roomName = '',
+  String serviceProvider = '',
+  String status = 'draft',
+  List<UrlLink> urlLinks = const [],
 }) {
   final body = <String, dynamic>{
     'name': name,
@@ -115,6 +118,16 @@ Map<String, dynamic> _activityWriteBody({
     'googlePlaceId': googlePlaceId.trim(),
     'details': details,
     'bookingReference': bookingReference.trim(),
+    'serviceProvider': serviceProvider.trim(),
+    'status': status.trim().toLowerCase() == 'complete' ? 'complete' : 'draft',
+    'urlLinks': [
+      for (final link in urlLinks)
+        if (link.linkUrl.trim().isNotEmpty)
+          {
+            'linkName': link.linkName.trim(),
+            'linkUrl': link.linkUrl.trim(),
+          },
+    ],
     'cost': cost,
     'costType': costType,
     'timeZone': timeZone,
@@ -2562,6 +2575,9 @@ class PlanProvider extends ChangeNotifier {
     List<FlightLeg>? legs,
     bool includeRoomName = false,
     String roomName = '',
+    String serviceProvider = '',
+    String status = 'draft',
+    List<UrlLink> urlLinks = const [],
     required String? token,
   }) async {
     try {
@@ -2601,6 +2617,9 @@ class PlanProvider extends ChangeNotifier {
             legs: legs,
             includeRoomName: includeRoomName,
             roomName: roomName,
+            serviceProvider: serviceProvider,
+            status: status,
+            urlLinks: urlLinks,
           ),
         ),
       );
@@ -2670,6 +2689,9 @@ class PlanProvider extends ChangeNotifier {
     List<FlightLeg>? legs,
     bool includeRoomName = false,
     String roomName = '',
+    String serviceProvider = '',
+    String status = 'draft',
+    List<UrlLink> urlLinks = const [],
     required String planId,
     required String? token,
   }) async {
@@ -2710,6 +2732,9 @@ class PlanProvider extends ChangeNotifier {
             legs: legs,
             includeRoomName: includeRoomName,
             roomName: roomName,
+            serviceProvider: serviceProvider,
+            status: status,
+            urlLinks: urlLinks,
           ),
         ),
       );

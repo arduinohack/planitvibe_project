@@ -38,6 +38,7 @@ import '../utils/plus_upgrade.dart';
 import '../utils/place_suggestion_lines.dart';
 import '../utils/plan_pdf.dart';
 import '../widgets/activity_attachments.dart';
+import '../widgets/activity_form_layout.dart';
 import '../widgets/airport_code_field.dart';
 import '../widgets/compact_date_time_picker.dart';
 import '../widgets/plan_kind_fields.dart';
@@ -48,6 +49,8 @@ import 'activity_history_screen.dart';
 import 'chat_screen.dart';
 import 'login_screen.dart';
 import 'plan_people_screen.dart';
+
+export '../widgets/activity_form_layout.dart';
 
 const activityTypes = [
   'flight',
@@ -115,8 +118,8 @@ enum _ActivityInput {
   room,
 }
 
-/// Name, start, end, duration, details, and cost stay above the separator
-/// for every type. These sets are the fields that sit below it.
+/// Type-specific fields. Shared groups always include name, time, cost,
+/// booking reference, and details. These sets add the fields a type keeps.
 const _locationTypes = {
   'drive',
   'car_service',
@@ -1011,17 +1014,6 @@ int _compareUtcStart(DateTime? left, DateTime? right) {
   return left.toUtc().compareTo(right.toUtc());
 }
 
-const placeSearchDebounce = Duration(milliseconds: 300);
-
-/// What a chosen place writes on the activity form.
-/// [location] is the place name, or null when that name is blank.
-class PlaceSelection {
-  final String googlePlaceId;
-  final String? location;
-
-  const PlaceSelection({required this.googlePlaceId, this.location});
-}
-
 /// Search places text after an airline notice is applied to a flight leg.
 /// Only the departure is used. Null means leave the current text unchanged.
 String? placeSearchTextFromNoticeLeg({
@@ -1042,105 +1034,6 @@ String? _noticePlaceSearch(Activity? activity) {
   return placeSearchTextFromNoticeLeg(
     origin: leg.origin,
     destination: leg.destination,
-  );
-}
-
-/// Search text that should replace the box when Location changes.
-/// Null means leave the box alone. An empty string clears it.
-/// A search the user has changed does not follow Location.
-String? placeSearchTextFromLocation({
-  required String location,
-  required String search,
-  required String seed,
-}) {
-  final next = location.trim();
-  final current = search.trim();
-  if (current.isNotEmpty && current != seed.trim()) return null;
-  if (current == next) return null;
-  return next;
-}
-
-/// Label for one Search places row. An ID-only place uses the query text.
-String placeSearchResultLabel({
-  required PlaceSuggestion place,
-  required String query,
-}) {
-  final name = place.name.trim();
-  if (name.isEmpty) {
-    final typed = query.trim();
-    return typed.isEmpty ? place.placeId : typed;
-  }
-  if (place.address.trim().isEmpty) return name;
-  return '$name, ${place.address.trim()}';
-}
-
-/// Sets the Place ID. An ID-only place copies [query] into the location.
-PlaceSelection applySearchedPlace({
-  required PlaceSuggestion place,
-  required String query,
-  required String location,
-}) {
-  final name = place.name.trim().isEmpty ? query.trim() : place.name;
-  return applyPlaceSelection(
-    location: location,
-    placeId: place.placeId,
-    name: name,
-  );
-}
-
-/// Search places rows. A response message is shown once and does not hide rows.
-class PlaceSearchResultList extends StatelessWidget {
-  final List<PlaceSuggestion> places;
-  final String query;
-  final String? message;
-  final ValueChanged<PlaceSuggestion> onSelected;
-
-  const PlaceSearchResultList({
-    super.key,
-    required this.places,
-    required this.query,
-    required this.onSelected,
-    this.message,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final note = message?.trim() ?? '';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (note.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(note),
-          ),
-        for (final place in places)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => onSelected(place),
-              child: Text(
-                placeSearchResultLabel(place: place, query: query),
-                textAlign: TextAlign.start,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// Sets the Place ID and copies the place name into the location field.
-/// A blank name leaves the current location alone.
-PlaceSelection applyPlaceSelection({
-  required String location,
-  required String placeId,
-  required String name,
-}) {
-  final displayName = name.trim();
-  return PlaceSelection(
-    googlePlaceId: placeId.trim(),
-    location: displayName.isEmpty ? null : displayName,
   );
 }
 
@@ -1679,6 +1572,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       legs: draft.legs,
       includeRoomName: draft.roomName != null,
       roomName: draft.roomName ?? '',
+      serviceProvider: draft.serviceProvider,
+      status: draft.status,
+      urlLinks: draft.urlLinks,
       insertAfter: insertAfter,
       insertBefore: insertBefore,
       insertIndex: insertIndex,
@@ -3778,6 +3674,9 @@ class _ActivityFields {
   final bool writeDuration;
   final List<FlightLeg>? legs;
   final String? roomName;
+  final String serviceProvider;
+  final String status;
+  final List<UrlLink> urlLinks;
 
   const _ActivityFields({
     required this.name,
@@ -3805,6 +3704,9 @@ class _ActivityFields {
     this.writeDuration = false,
     this.legs,
     this.roomName,
+    this.serviceProvider = '',
+    this.status = 'draft',
+    this.urlLinks = const [],
   });
 }
 
@@ -5238,9 +5140,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final TextEditingController _durationMinutesPartController;
   late final TextEditingController _locationController;
   late final TextEditingController _googlePlaceIdController;
-  late final TextEditingController _placeSearchController;
   late final TextEditingController _detailsController;
   late final TextEditingController _bookingReferenceController;
+  late final TextEditingController _serviceProviderController;
+  late final TextEditingController _linkTitleController;
+  late final TextEditingController _linkUrlController;
   late final TextEditingController _originController;
   late final TextEditingController _originCodeController;
   late final TextEditingController _destinationController;
@@ -5252,6 +5156,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final TextEditingController _legDurationController;
   late final TextEditingController _costController;
   late String _costType;
+  late String _status;
+  List<UrlLink> _urlLinks = const [];
+  String _selectedPlaceName = '';
   late final TextEditingController _gateController;
   late final TextEditingController _baggageController;
   late final TextEditingController _roomController;
@@ -5270,16 +5177,16 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   bool _endChanged = false;
   bool _askingToLeave = false;
   String? _error;
-  Timer? _placeSearchTimer;
   bool _placeSelectBusy = false;
-  int _placeSearchSeq = 0;
-  String _placeSearchSeed = '';
-  List<PlaceSuggestion> _placeSuggestions = const [];
-  String? _placeSearchError;
-  String? _placeSearchMessage;
   late final String _openedForm;
   final List<_ExtraLeg> _extraLegs = [];
   final List<_ExtraLeg> _retiredLegs = [];
+
+  String _openingStatus(Activity? activity) {
+    final text = activity?.status?.trim().toLowerCase() ?? '';
+    if (text == 'complete') return 'complete';
+    return 'draft';
+  }
 
   String _storedDurationText(Activity? activity) {
     if (activity == null) return '';
@@ -5318,21 +5225,21 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _googlePlaceIdController = TextEditingController(
       text: activity?.googlePlaceId ?? '',
     );
-    final openingLocation = (activity?.location ?? '').trim();
-    final noticeSearch = _noticePlaceSearch(activity);
-    final openingSearch = noticeSearch ?? openingLocation;
-    _placeSearchController = TextEditingController(text: openingSearch);
-    _placeSearchSeed = openingSearch;
-    if (!widget.readOnly && noticeSearch == null && openingLocation.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_typeUsesPlaceId(_type)) return;
-        _onPlaceSearchChanged(_placeSearchController.text);
-      });
-    }
+    _selectedPlaceName = '';
     _detailsController = TextEditingController(text: activity?.details ?? '');
     _bookingReferenceController = TextEditingController(
       text: (activity?.bookingReference ?? '').trim(),
     );
+    _serviceProviderController = TextEditingController(
+      text: activity?.serviceProvider ?? '',
+    );
+    _linkTitleController = TextEditingController();
+    _linkUrlController = TextEditingController();
+    _status = _openingStatus(activity);
+    _urlLinks = [
+      for (final link in activity?.urlLinks ?? const <UrlLink>[])
+        UrlLink(linkName: link.linkName, linkUrl: link.linkUrl),
+    ];
     _originController = TextEditingController();
     _originCodeController = TextEditingController();
     _destinationController = TextEditingController();
@@ -5457,6 +5364,10 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _formToken(_googlePlaceIdController.text),
       _formToken(_detailsController.text),
       _formToken(_bookingReferenceController.text),
+      _formToken(_serviceProviderController.text),
+      _formToken(_status),
+      _formToken(_linkTitleController.text),
+      _formToken(_linkUrlController.text),
       _formToken(_originController.text),
       _formToken(_originCodeController.text),
       _formToken(_destinationController.text),
@@ -5478,6 +5389,10 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _clockToken(_start),
       _clockToken(_end),
     ];
+    for (final link in _urlLinks) {
+      parts.add(_formToken(link.linkName));
+      parts.add(_formToken(link.linkUrl));
+    }
     for (final leg in _extraLegs) {
       parts.addAll([
         _formToken(leg.origin.text),
@@ -5655,11 +5570,12 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _durationHoursController.dispose();
     _durationMinutesPartController.dispose();
     _locationController.dispose();
-    _placeSearchTimer?.cancel();
     _googlePlaceIdController.dispose();
-    _placeSearchController.dispose();
     _detailsController.dispose();
     _bookingReferenceController.dispose();
+    _serviceProviderController.dispose();
+    _linkTitleController.dispose();
+    _linkUrlController.dispose();
     _originController.dispose();
     _originCodeController.dispose();
     _destinationController.dispose();
@@ -6199,6 +6115,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       writeDuration: writeDuration,
       legs: _usesFlightFields ? _collectedLegs() : null,
       roomName: widget.eventPlan ? _breakoutRoomController.text.trim() : null,
+      serviceProvider: _serviceProviderController.text.trim(),
+      status: _status == 'complete' ? 'complete' : 'draft',
+      urlLinks: [
+        for (final link in _urlLinks)
+          if (link.linkUrl.trim().isNotEmpty)
+            UrlLink(linkName: link.linkName.trim(), linkUrl: link.linkUrl.trim()),
+      ],
     );
   }
 
@@ -6266,6 +6189,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       legs: fields.legs,
       includeRoomName: fields.roomName != null,
       roomName: fields.roomName ?? '',
+      serviceProvider: fields.serviceProvider,
+      status: fields.status,
+      urlLinks: fields.urlLinks,
       planId: widget.planId ?? widget.activity?.planId ?? '',
       token: userProvider.token,
     );
@@ -6349,58 +6275,49 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     Navigator.pop(context);
   }
 
-  void _applyLocationToPlaceSearch() {
-    final next = placeSearchTextFromLocation(
-      location: _locationController.text,
-      search: _placeSearchController.text,
-      seed: _placeSearchSeed,
-    );
-    if (next == null) return;
-    _placeSearchSeed = next;
-    _placeSearchController.text = next;
-    _onPlaceSearchChanged(next);
+  String _placeSearchOpeningText() {
+    final typed = placeSearchOpeningQuery(_locationController.text);
+    if (typed.isNotEmpty) return typed;
+    return (_noticePlaceSearch(widget.activity) ?? '').trim();
   }
 
-  void _onPlaceSearchChanged(String value) {
-    _placeSearchTimer?.cancel();
-    final query = value.trim();
-    _placeSearchSeq += 1;
-    setState(() {
-      _placeSuggestions = const [];
-      _placeSearchError = null;
-      _placeSearchMessage = null;
-    });
-    if (query.isEmpty) return;
-    final seq = _placeSearchSeq;
-    _placeSearchTimer = Timer(placeSearchDebounce, () {
-      _runPlaceSearch(query, seq);
-    });
-  }
-
-  Future<void> _runPlaceSearch(String query, int seq) async {
+  Future<PlaceSearchResult> _searchPlacesFromDialog(
+    BuildContext dialogContext,
+    String query,
+  ) async {
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     final result = await planProvider.searchPlaces(
       query: query,
       token: userProvider.token,
     );
-    if (!mounted || seq != _placeSearchSeq) return;
     if (result.status == 401) {
-      await _endSession();
-      return;
+      if (dialogContext.mounted) Navigator.pop(dialogContext);
+      if (mounted) await _endSession();
     }
-    if (result.status != 200) {
-      setState(() {
-        _placeSuggestions = const [];
-        _placeSearchError = result.error ?? 'Could not search places';
-        _placeSearchMessage = null;
-      });
-      return;
-    }
+    return result;
+  }
+
+  Future<void> _openPlaceSearch() async {
+    if (widget.readOnly || _placeSelectBusy) return;
+    final opening = _placeSearchOpeningText();
+    final picked = await showDialog<PlaceSearchPick>(
+      context: context,
+      builder: (dialogContext) => PlaceSearchDialog(
+        openingQuery: opening,
+        onSearch: (query) => _searchPlacesFromDialog(dialogContext, query),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    await _selectPlace(picked.place, picked.query);
+  }
+
+  void _clearSelectedPlace() {
+    if (widget.readOnly) return;
     setState(() {
-      _placeSuggestions = result.places;
-      _placeSearchMessage = result.message;
-      _placeSearchError = result.places.isEmpty ? 'No places found' : null;
+      _googlePlaceIdController.clear();
+      _selectedPlaceName = '';
+      _error = null;
     });
   }
 
@@ -6437,21 +6354,17 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       if (filled.setLocation) _locationController.text = filled.location;
       if (filled.googlePlaceId.isNotEmpty) {
         _googlePlaceIdController.text = filled.googlePlaceId;
+        _selectedPlaceName = picked.name.trim();
       }
       _detailsController.text = filled.details;
       _applyPlaceZone(picked.timeZone);
     });
   }
 
-  Future<void> _selectPlace(PlaceSuggestion place) async {
+  Future<void> _selectPlace(PlaceSuggestion place, String query) async {
     if (_placeSelectBusy) return;
     final idOnly = place.name.trim().isEmpty;
-    final query = _placeSearchController.text;
-    final selection = applySearchedPlace(
-      place: place,
-      query: query,
-      location: _locationController.text,
-    );
+    final selection = applySearchedPlace(place: place, query: query);
     if (selection.googlePlaceId.isEmpty) return;
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
@@ -6468,10 +6381,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       return;
     }
     if (charged.status != 200) {
-      setState(() {
-        _placeSelectBusy = false;
-        _placeSearchError = charged.error ?? 'Could not select this place';
-      });
+      setState(() => _placeSelectBusy = false);
       messenger.showSnackBar(
         SnackBar(
           content: Text(charged.error ?? 'Could not select this place'),
@@ -6479,19 +6389,10 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       );
       return;
     }
-    _placeSearchTimer?.cancel();
-    _placeSearchSeq += 1;
     setState(() {
       _placeSelectBusy = false;
       _googlePlaceIdController.text = selection.googlePlaceId;
-      if (selection.location != null) {
-        _locationController.text = selection.location!;
-      }
-      _placeSuggestions = const [];
-      _placeSearchError = null;
-      _placeSearchMessage = null;
-      final shown = placeSearchResultLabel(place: place, query: query);
-      if (shown.isNotEmpty) _placeSearchController.text = shown;
+      _selectedPlaceName = selection.placeName;
       if (!idOnly) _applySearchPlaceZone(place.timeZone);
     });
   }
@@ -7010,53 +6911,75 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     final borderColor = locked
         ? theme.colorScheme.outlineVariant
         : theme.colorScheme.outline;
+    final labelText = Text(
+      label,
+      style: theme.textTheme.labelLarge?.copyWith(
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        color: locked
+            ? theme.colorScheme.onSurface.withValues(alpha: 0.38)
+            : null,
+      ),
+    );
+    final timeField = InkWell(
+      onTap: locked ? null : onOpen,
+      child: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: borderColor),
+          ),
+        ),
+        child: Text(
+          _sheetClockLabel(instant, named),
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: locked
+                ? theme.colorScheme.onSurface.withValues(alpha: 0.38)
+                : null,
+          ),
+        ),
+      ),
+    );
+    final clear = !locked && onClear != null
+        ? OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: onClear,
+            child: const Text('Clear'),
+          )
+        : null;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 76,
-            child: Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: locked
-                    ? theme.colorScheme.onSurface.withValues(alpha: 0.38)
-                    : null,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final controls = Row(
+            children: [
+              Expanded(child: timeField),
+              _zoneMenu(
+                id: zoneMenuId,
+                instant: instant,
+                zone: named,
+                onZone: onZone,
               ),
-            ),
-          ),
-          Expanded(
-            child: InkWell(
-              onTap: locked ? null : onOpen,
-              child: Container(
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: borderColor),
-                  ),
-                ),
-                child: Text(
-                  _sheetClockLabel(instant, named),
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: locked
-                        ? theme.colorScheme.onSurface.withValues(alpha: 0.38)
-                        : null,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          _zoneMenu(
-            id: zoneMenuId,
-            instant: instant,
-            zone: named,
-            onZone: onZone,
-          ),
-          if (!locked && onClear != null)
-            OutlinedButton(onPressed: onClear, child: const Text('Clear')),
-        ],
+              ?clear,
+            ],
+          );
+          // A paired Start | End column is too narrow for an inline label.
+          if (constraints.maxWidth >= 420) {
+            return Row(
+              children: [
+                SizedBox(width: 76, child: labelText),
+                Expanded(child: controls),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [labelText, controls],
+          );
+        },
       ),
     );
   }
@@ -7072,25 +6995,29 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _clockLine(
-            label: 'Start',
-            instant: _start,
-            zone: _startZone,
-            selected: !_pickerEditsEnd,
-            onOpen: () => _openClockPicker(false),
-            onZone: _pickActivityStartZone,
-            zoneMenuId: 'activity-start-zone',
-            onClear: widget.isScreen && _start != null ? _clearStart : null,
-          ),
-          _clockLine(
-            label: 'End',
-            instant: endInstant,
-            zone: endZone,
-            selected: _pickerEditsEnd,
-            onOpen: () => _openClockPicker(true),
-            onZone: _pickActivityEndZone,
-            zoneMenuId: 'activity-end-zone',
-            onClear: widget.isScreen && endInstant != null ? _clearSheetEnd : null,
+          ActivityFormPair(
+            first: _clockLine(
+              label: 'Start',
+              instant: _start,
+              zone: _startZone,
+              selected: !_pickerEditsEnd,
+              onOpen: () => _openClockPicker(false),
+              onZone: _pickActivityStartZone,
+              zoneMenuId: 'activity-start-zone',
+              onClear: widget.isScreen && _start != null ? _clearStart : null,
+            ),
+            second: _clockLine(
+              label: 'End',
+              instant: endInstant,
+              zone: endZone,
+              selected: _pickerEditsEnd,
+              onOpen: () => _openClockPicker(true),
+              onZone: _pickActivityEndZone,
+              zoneMenuId: 'activity-end-zone',
+              onClear: widget.isScreen && endInstant != null
+                  ? _clearSheetEnd
+                  : null,
+            ),
           ),
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -7179,7 +7106,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
               const Padding(
                 padding: EdgeInsets.only(left: 4, top: 8),
                 child: _FieldHint(
-                  'The kind of activity. Fields for that kind are below the line.',
+                  'The kind of activity. Each group shows the fields that apply.',
                 ),
               ),
             ],
@@ -7232,82 +7159,45 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           _locationController,
           'Location',
           tooltip: 'Place name or address',
-          hint: 'The place name or address.',
-          onChanged: (_) => _applyLocationToPlaceSearch(),
+          hint: 'The place name or address. Search Places starts with this text.',
         );
       case _ActivityInput.placeId:
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if ((widget.planId ?? '').trim().isNotEmpty)
-                Align(
-                  alignment: Alignment.centerLeft,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if ((widget.planId ?? '').trim().isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
                   child: OutlinedButton(
                     onPressed: widget.readOnly ? null : _openSuggest,
                     child: const Text('Suggest'),
                   ),
                 ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: _textTooltip(
-                      'Search for a place by name',
-                      TextField(
-                        controller: _placeSearchController,
-                        enabled: !widget.readOnly,
-                        decoration: const InputDecoration(
-                          labelText: 'Search places',
-                        ),
-                        onChanged: widget.readOnly ? null : _onPlaceSearchChanged,
-                      ),
-                    ),
-                  ),
-                  const _FieldHint(
-                    'Starts with the location. Choosing a match fills the location and the Place ID.',
-                  ),
-                ],
               ),
-              if (_placeSearchError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    _placeSearchError!,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: SelectedPlaceLine(
+                    placeName: _selectedPlaceName,
+                    placeId: _googlePlaceIdController.text,
+                    onSearch: widget.readOnly || _placeSelectBusy
+                        ? null
+                        : _openPlaceSearch,
+                    onClear: widget.readOnly ? null : _clearSelectedPlace,
                   ),
                 ),
-              PlaceSearchResultList(
-                places: _placeSuggestions,
-                query: _placeSearchController.text,
-                message: _placeSearchMessage,
-                onSelected: _selectPlace,
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: _textTooltip(
-                      'Optional Google Place ID for maps and directions',
-                      TextField(
-                        controller: _googlePlaceIdController,
-                        enabled: !widget.readOnly,
-                        decoration: const InputDecoration(
-                          labelText: 'Google Place ID',
-                        ),
-                      ),
-                    ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 4, top: 16),
+                  child: _FieldHint(
+                    'Opens with the location text. The place name is shown. The Place ID is stored for directions.',
                   ),
-                  const _FieldHint(
-                    'The Google place id used for directions.',
-                  ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
         );
       case _ActivityInput.details:
         return Column(
@@ -7335,49 +7225,12 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           hint: 'The confirmation or booking reference for this reservation.',
         );
       case _ActivityInput.cost:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _textField(
-              _costController,
-              'Cost',
-              tooltip: 'Cost amount',
-              hint: 'What this activity costs.',
-              decimal: true,
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: _fieldTooltip(
-                      'Estimated or actual',
-                      SegmentedButton<String>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: 'estimated', label: Text('Estimated')),
-                          ButtonSegment(value: 'actual', label: Text('Actual')),
-                        ],
-                        selected: {_costType},
-                        onSelectionChanged: widget.readOnly
-                            ? null
-                            : (next) {
-                                setState(() => _costType = next.first);
-                              },
-                      ),
-                    ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4),
-                    child: _FieldHint(
-                      'Estimated is a planned amount. Actual is the amount paid.',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        return _textField(
+          _costController,
+          'Cost',
+          tooltip: 'Cost amount',
+          hint: 'What this activity costs.',
+          decimal: true,
         );
       case _ActivityInput.gate:
         return _textField(
@@ -7403,30 +7256,156 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     }
   }
 
-  Widget _fieldsColumn() {
-    const above = [
-      _ActivityInput.start,
-      _ActivityInput.details,
-      _ActivityInput.cost,
-    ];
-    const below = [
-      _ActivityInput.legs,
-      _ActivityInput.gate,
-      _ActivityInput.baggage,
-      _ActivityInput.shuttleOrigin,
-      _ActivityInput.shuttleOriginCountry,
-      _ActivityInput.shuttleDestination,
-      _ActivityInput.location,
-      _ActivityInput.placeId,
-      _ActivityInput.bookingReference,
-      _ActivityInput.room,
-    ];
+  Widget _serviceProviderField() {
+    return _textField(
+      _serviceProviderController,
+      'Service provider',
+      tooltip: 'Who provides this service',
+      hint: 'The airline, hotel, or other provider.',
+    );
+  }
+
+  Widget _costTypeField() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: _fieldTooltip(
+              'Estimated or actual',
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'estimated', label: Text('Estimated')),
+                  ButtonSegment(value: 'actual', label: Text('Actual')),
+                ],
+                selected: {_costType},
+                onSelectionChanged: widget.readOnly
+                    ? null
+                    : (next) {
+                        setState(() => _costType = next.first);
+                      },
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: _FieldHint(
+              'Estimated is a planned amount. Actual is the amount paid.',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusField() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: DropdownButtonFormField<String>(
+        initialValue: _status,
+        decoration: const InputDecoration(labelText: 'Status'),
+        items: const [
+          DropdownMenuItem(value: 'draft', child: Text('Draft')),
+          DropdownMenuItem(value: 'complete', child: Text('Complete')),
+        ],
+        onChanged: widget.readOnly
+            ? null
+            : (value) {
+                if (value == null) return;
+                setState(() => _status = value);
+              },
+      ),
+    );
+  }
+
+  void _addLink() {
+    final url = _linkUrlController.text.trim();
+    if (url.isEmpty) {
+      setState(() => _error = 'Enter a URL');
+      return;
+    }
+    setState(() {
+      _urlLinks = [
+        ..._urlLinks,
+        UrlLink(linkName: _linkTitleController.text.trim(), linkUrl: url),
+      ];
+      _linkTitleController.clear();
+      _linkUrlController.clear();
+      _error = null;
+    });
+  }
+
+  void _removeLink(int index) {
+    setState(() {
+      _urlLinks = [
+        for (var i = 0; i < _urlLinks.length; i++)
+          if (i != index) _urlLinks[i],
+      ];
+    });
+  }
+
+  Widget _linkRow(int index) {
+    final link = _urlLinks[index];
+    final title = link.linkName.trim();
+    final url = link.linkUrl.trim();
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(title.isEmpty ? url : title),
+      subtitle: title.isEmpty ? null : Text(url),
+      trailing: widget.readOnly
+          ? null
+          : IconButton(
+              tooltip: 'Remove link',
+              onPressed: () => _removeLink(index),
+              icon: const Icon(Icons.close),
+            ),
+    );
+  }
+
+  Widget _linksEditor() {
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _inputWidget(_ActivityInput.name),
-        _inputWidget(_ActivityInput.type),
+        if (!widget.readOnly) ...[
+          ActivityFormPair(
+            first: _textField(
+              _linkTitleController,
+              'Title',
+              tooltip: 'Name for this link',
+              hint: 'Optional name, such as Check in.',
+            ),
+            second: _textField(
+              _linkUrlController,
+              'URL',
+              tooltip: 'Web address',
+              hint: 'The web address for this link.',
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: _addLink,
+              child: const Text('Add link'),
+            ),
+          ),
+        ],
+        for (var index = 0; index < _urlLinks.length; index++) _linkRow(index),
+      ],
+    );
+  }
+
+  Widget _fieldsColumn() {
+    final showLinks =
+        _typeUsesStatusOrLinks(_type) &&
+        (!widget.readOnly || _urlLinks.isNotEmpty);
+    final sections = <String, List<Widget>>{
+      activityFormIdentity: [
+        ActivityFormPair(
+          first: _inputWidget(_ActivityInput.name),
+          second: _inputWidget(_ActivityInput.type),
+        ),
         if (widget.eventPlan)
           _textField(
             _breakoutRoomController,
@@ -7434,14 +7413,64 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
             tooltip: 'Optional ${displayRoomLabel(widget.roomLabel)}',
             hint: 'Optional',
           ),
-        for (final input in above)
-          if (_inputApplies(input)) _inputWidget(input),
-        const Padding(
-          padding: EdgeInsets.only(top: 20, bottom: 4),
-          child: Divider(),
+      ],
+      activityFormTiming: [
+        _inputWidget(_ActivityInput.start),
+        if (_inputApplies(_ActivityInput.legs))
+          _inputWidget(_ActivityInput.legs),
+      ],
+      activityFormPlace: [
+        if (_inputApplies(_ActivityInput.shuttleOrigin))
+          _inputWidget(_ActivityInput.shuttleOrigin),
+        if (_inputApplies(_ActivityInput.shuttleOriginCountry))
+          _inputWidget(_ActivityInput.shuttleOriginCountry),
+        if (_inputApplies(_ActivityInput.shuttleDestination))
+          _inputWidget(_ActivityInput.shuttleDestination),
+        if (_inputApplies(_ActivityInput.location))
+          _inputWidget(_ActivityInput.location),
+        if (_inputApplies(_ActivityInput.placeId))
+          _inputWidget(_ActivityInput.placeId),
+      ],
+      activityFormLogistics: [
+        if (_typeUsesServiceProvider(_type))
+          ActivityFormPair(
+            first: _inputWidget(_ActivityInput.bookingReference),
+            second: _serviceProviderField(),
+          )
+        else
+          _inputWidget(_ActivityInput.bookingReference),
+        ActivityFormPair(
+          first: _inputWidget(_ActivityInput.cost),
+          second: _costTypeField(),
         ),
-        for (final input in below)
-          if (_inputApplies(input)) _inputWidget(input),
+        if (_inputApplies(_ActivityInput.gate))
+          ActivityFormPair(
+            first: _inputWidget(_ActivityInput.gate),
+            second: _inputWidget(_ActivityInput.baggage),
+          ),
+        if (_inputApplies(_ActivityInput.room)) _inputWidget(_ActivityInput.room),
+      ],
+      activityFormLinks: [
+        if (showLinks) _linksEditor(),
+      ],
+      activityFormNotes: [
+        _inputWidget(_ActivityInput.details),
+      ],
+      activityFormOther: [
+        if (_typeUsesStatusOrLinks(_type)) _statusField(),
+      ],
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        activityFormSections([
+          for (final label in activityFormGroupOrder)
+            ActivityFormSection(
+              label: label,
+              children: sections[label] ?? const <Widget>[],
+            ),
+        ]),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(
@@ -7501,18 +7530,24 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
             ],
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _fieldsColumn(),
-          ],
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: activityFormMaxWidth),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _fieldsColumn(),
+              ],
+            ),
+          ),
         ),
       );
     } else {
       final screenWidth = MediaQuery.sizeOf(context).width;
       var sheetWidth = screenWidth - 80;
       if (sheetWidth < 300) sheetWidth = screenWidth - 32;
-      if (sheetWidth > 520) sheetWidth = 520;
+      if (sheetWidth > activityFormMaxWidth) sheetWidth = activityFormMaxWidth;
       form = AlertDialog(
         title: Text(widget.title),
         content: SizedBox(

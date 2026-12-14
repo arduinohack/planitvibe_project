@@ -21,8 +21,10 @@ void main() {
     expect(parsed.message, 'Insufficient AI credits');
 
     final savedPlaceId = TextEditingController();
+    final savedName = TextEditingController();
     final location = TextEditingController(text: 'Old street');
     addTearDown(savedPlaceId.dispose);
+    addTearDown(savedName.dispose);
     addTearDown(location.dispose);
 
     await tester.pumpWidget(
@@ -36,12 +38,9 @@ void main() {
               final selection = applySearchedPlace(
                 place: place,
                 query: 'Hydro, OK',
-                location: location.text,
               );
               savedPlaceId.text = selection.googlePlaceId;
-              if (selection.location != null) {
-                location.text = selection.location!;
-              }
+              savedName.text = selection.placeName;
             },
           ),
         ),
@@ -56,7 +55,12 @@ void main() {
     await tester.pump();
 
     expect(savedPlaceId.text, placeId);
-    expect(location.text, 'Hydro, OK');
+    expect(savedName.text, 'Hydro, OK');
+    expect(location.text, 'Old street');
+    expect(
+      selectedPlaceLabel(placeName: savedName.text, placeId: savedPlaceId.text),
+      'Hydro, OK',
+    );
   });
 
   testWidgets('a full result still shows the name and address', (tester) async {

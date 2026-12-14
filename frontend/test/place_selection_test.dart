@@ -2,79 +2,53 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:planitvibe_frontend/screens/plan_detail_screen.dart';
 
 void main() {
-  test('selecting a result sets the Place ID on the activity', () {
+  test('selecting a result stores the Place ID and the Google name', () {
     final selection = applyPlaceSelection(
-      location: '',
       placeId: '  ChIJISz8NjyuEmsRFTQ9Iw7Ear8  ',
       name: 'Cafe Paris',
     );
 
     expect(selection.googlePlaceId, 'ChIJISz8NjyuEmsRFTQ9Iw7Ear8');
-    expect(selection.location, 'Cafe Paris');
+    expect(selection.placeName, 'Cafe Paris');
+    expect(
+      selectedPlaceLabel(
+        placeName: selection.placeName,
+        placeId: selection.googlePlaceId,
+      ),
+      'Cafe Paris',
+    );
   });
 
-  test('a filled location is replaced by the chosen place name', () {
+  test('a chosen place name stays separate from the typed location', () {
     final selection = applyPlaceSelection(
-      location: 'Harbor lunch',
       placeId: 'ChIJISz8NjyuEmsRFTQ9Iw7Ear8',
       name: 'Cafe Paris',
     );
 
     expect(selection.googlePlaceId, 'ChIJISz8NjyuEmsRFTQ9Iw7Ear8');
-    expect(selection.location, 'Cafe Paris');
+    expect(selection.placeName, 'Cafe Paris');
+    expect(selection.placeName, isNot('Harbor lunch'));
   });
 
-  test('search starts from the location until the user changes it', () {
-    expect(
-      placeSearchTextFromLocation(
-        location: ' Seligman, AZ ',
-        search: '',
-        seed: '',
-      ),
-      'Seligman, AZ',
-    );
-    expect(
-      placeSearchTextFromLocation(
-        location: 'Seligman, AZ',
-        search: 'Seligman',
-        seed: 'Seligman',
-      ),
-      'Seligman, AZ',
-    );
-    expect(
-      placeSearchTextFromLocation(
-        location: '',
-        search: 'Seligman',
-        seed: 'Seligman',
-      ),
-      '',
-    );
-    expect(
-      placeSearchTextFromLocation(
-        location: 'Seligman, AZ',
-        search: 'Cafe',
-        seed: 'Seligman',
-      ),
-      isNull,
-    );
-    expect(
-      placeSearchTextFromLocation(
-        location: 'Seligman, AZ',
-        search: 'Seligman, AZ',
-        seed: 'Seligman, AZ',
-      ),
-      isNull,
-    );
+  test('Search Places opens with the Location text', () {
+    expect(placeSearchOpeningQuery(' Seligman, AZ '), 'Seligman, AZ');
+    expect(placeSearchOpeningQuery('   '), '');
   });
 
-  test('a blank place name does not clear an empty location', () {
+  test('a blank place name does not show the Place ID', () {
     final selection = applyPlaceSelection(
-      location: '   ',
       placeId: 'ChIJISz8NjyuEmsRFTQ9Iw7Ear8',
       name: '  ',
     );
 
     expect(selection.googlePlaceId, 'ChIJISz8NjyuEmsRFTQ9Iw7Ear8');
-    expect(selection.location, isNull);
+    expect(selection.placeName, isEmpty);
+    expect(
+      selectedPlaceLabel(
+        placeName: selection.placeName,
+        placeId: selection.googlePlaceId,
+      ),
+      'Selected place',
+    );
   });
 }
