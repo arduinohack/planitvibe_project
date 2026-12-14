@@ -23,6 +23,7 @@ import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/ai_command_history.dart';
 import '../utils/activity_chain.dart';
+import '../utils/activity_type_icon.dart';
 import '../utils/activity_link.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/activity_time.dart';
@@ -906,6 +907,48 @@ class ItineraryCardBody extends StatelessWidget {
     final edit = onEdit;
     if (edit == null) return child;
     return InkWell(onTap: edit, child: child);
+  }
+}
+
+/// Drag handle, type icon, and activity name. The icon stays left of the name.
+class ItineraryActivityHeading extends StatelessWidget {
+  final int? dragIndex;
+  final IconData icon;
+  final String name;
+  final String iconTooltip;
+  final bool narrow;
+
+  const ItineraryActivityHeading({
+    super.key,
+    required this.dragIndex,
+    required this.icon,
+    required this.name,
+    required this.iconTooltip,
+    required this.narrow,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Text(
+      name,
+      maxLines: narrow ? null : 1,
+      overflow: narrow ? null : TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+    );
+    return Row(
+      children: [
+        if (dragIndex != null) ...[
+          ItineraryDragHandle(index: dragIndex!),
+          const SizedBox(width: 8),
+        ],
+        Tooltip(
+          message: iconTooltip,
+          child: Icon(icon, size: 24),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: title),
+      ],
+    );
   }
 }
 
@@ -2606,14 +2649,15 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final narrow = constraints.maxWidth < 600;
-                    final name = Text(
-                      activity.name.trim(),
-                      maxLines: narrow ? null : 1,
-                      overflow: narrow ? null : TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
+                    final storedType = _activityStoredType(activity);
+                    final heading = ItineraryActivityHeading(
+                      dragIndex: dragIndex != null && !activity.linked
+                          ? dragIndex
+                          : null,
+                      icon: activityTypeIcon(storedType),
+                      iconTooltip: activityTypeLabel(storedType),
+                      name: activity.name.trim(),
+                      narrow: narrow,
                     );
                     final showFlightPath = pathStops.length >= 2;
                     final actions = <Widget>[
@@ -2729,28 +2773,18 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                         ),
                       ],
                     ];
-                    final dragHandle = dragIndex != null && !activity.linked
-                        ? ItineraryDragHandle(index: dragIndex)
-                        : null;
                     if (narrow) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          name,
-                          if (dragHandle != null || actions.isNotEmpty)
-                            Row(
-                              children: [
-                                ?dragHandle,
-                                ...actions,
-                              ],
-                            ),
+                          heading,
+                          if (actions.isNotEmpty) Row(children: actions),
                         ],
                       );
                     }
                     return Row(
                       children: [
-                        ?dragHandle,
-                        Expanded(child: name),
+                        Expanded(child: heading),
                         ...actions,
                       ],
                     );
@@ -3400,6 +3434,29 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           maxLines: 1,
         ),
         actions: [
+          TextButton(
+            onPressed: () => _printPlan(shownPlan),
+            child: const Text(
+              'Print',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+          if (canAddActivity(appBarRole))
+            TextButton(
+              onPressed: _resortByStartTime,
+              child: const Text(
+                'Re-Sort',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          if (canEditPlan(appBarRole) && !shownPlan.trialReadOnly)
+            TextButton(
+              onPressed: () => _openPlanEdit(shownPlan, appBarRole),
+              child: const Text(
+                'Edit',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
           if (!hideChat)
             TextButton(
               onPressed: () => _openChat(shownPlan),
@@ -3539,28 +3596,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                         planId: shown.id,
                         planName: shown.name,
                         token: viewer.token,
-                        canEdit: canEditPlan(storedRole) && !trialReadOnly,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton(
-                              onPressed: () => _printPlan(shown),
-                              child: const Text('Print'),
-                            ),
-                            if (canChange)
-                              TextButton(
-                                onPressed: _resortByStartTime,
-                                child: const Text('Re-sort'),
-                              ),
-                            if (canEditPlan(storedRole) && !trialReadOnly)
-                              IconButton(
-                                tooltip: 'Edit plan',
-                                icon: const Icon(Icons.edit),
-                                onPressed: () =>
-                                    _openPlanEdit(shown, storedRole),
-                              ),
-                          ],
-                        ),
+                        canEdit: false,
                       ),
                       if (others.isNotEmpty) ...[
                         const SizedBox(height: 8),
@@ -8402,6 +8438,19 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ListenableBuilder(
+            listenable: _nameController,
+            builder: (context, _) {
+              final typed = _nameController.text.trim();
+              return PlanTitleImageHeader(
+                planId: widget.plan.id,
+                planName: typed.isEmpty ? widget.plan.name : typed,
+                token: context.read<UserProvider>().token,
+                canEdit: true,
+              );
+            },
+          ),
+          const SizedBox(height: 16),
           TextField(
             controller: _nameController,
             decoration: const InputDecoration(labelText: 'Name'),
