@@ -42,6 +42,11 @@ const {
 } = require('../utils/csvPlanImport');
 const { readExportQuery, buildPlanExport } = require('../utils/planExport');
 const { fetchPlaceMapPng } = require('../utils/placeMap');
+const {
+  fetchFlightPathPng,
+  stopsFromQuery,
+  findFlightWithStops,
+} = require('../utils/flightPath');
 const { suggestPlaces } = require('../utils/placeSuggest');
 const { proposePlanCommand, applyPlanCommand, commandHistory } = require('../utils/aiCommand');
 const { proposeAirlineNotice, applyAirlineNotice } = require('../utils/airlineNotice');
@@ -708,6 +713,50 @@ router.get('/:planId/place-map', async (req, res) => {
     return res.status(200).send(result.png);
   } catch (err) {
     console.error('Place map error:', err);
+    res.status(500).json({ msg: 'Server error' });
+  }
+});
+
+// GET /api/plans/:planId/flight-map?stop=ATL&stop=DEN
+// Member-only PNG of a geodesic path through a flight stored on this plan.
+router.get('/:planId/flight-map', async (req, res) => {
+  const planId = String((req.params && req.params.planId) || '').trim();
+  const requested = stopsFromQuery(req.query && req.query.stop);
+  logger.info('In Get /api/plans/{planId}/flight-map - geodesic path for a flight', {
+    userId: req.user.userId,
+    event: 'GetAPIPlanFlightMap',
+    context: { planId, stops: requested.map((stop) => stop.key) },
+  });
+
+  if (requested.length < 2) {
+    return res.status(400).json({ msg: 'Need at least two airports' });
+  }
+
+  try {
+    const plan = await Plan.findOne({ _id: planId }).select('_id').lean();
+    if (!plan) {
+      return res.status(404).json({ msg: 'Plan not found' });
+    }
+
+    const userId = String((req.user && (req.user.userId || req.user.id)) || '').trim();
+    const membership = await PlanUser.findOne({ planId, userId }).select('_id').lean();
+    if (!membership) {
+      return res.status(404).json({ msg: 'Membership not found' });
+    }
+
+    const stops = await findFlightWithStops(planId, requested);
+    if (!stops) {
+      return res.status(404).json({ msg: 'Flight path not on an activity' });
+    }
+
+    const result = await fetchFlightPathPng(stops);
+    if (result.status !== 200) {
+      return res.status(result.status).json({ msg: result.msg });
+    }
+    res.set('Content-Type', result.contentType || 'image/png');
+    return res.status(200).send(result.png);
+  } catch (err) {
+    console.error('Flight map error:', err);
     res.status(500).json({ msg: 'Server error' });
   }
 });

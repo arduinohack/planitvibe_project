@@ -3360,6 +3360,46 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  /// GET /api/plans/:planId/flight-map?stop=&stop=. 200 is a geodesic PNG.
+  Future<PlanPlaceMapResult> fetchPlanFlightMap({
+    required String planId,
+    required List<String> stops,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        logger.w('Flight map GET status 401');
+        return const PlanPlaceMapResult(status: 401);
+      }
+      if (stops.length < 2) return const PlanPlaceMapResult(status: 400);
+      final query = stops
+          .map((stop) => 'stop=${Uri.encodeQueryComponent(stop)}')
+          .join('&');
+      final response = await http.get(
+        Uri.parse(
+          '$backendBaseUrl${apiPlanFlightMap.replaceAll('{planId}', planId)}?$query',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        logger.w('Flight map GET status ${response.statusCode}');
+      }
+      if (response.statusCode == 401) {
+        return const PlanPlaceMapResult(status: 401);
+      }
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+        return PlanPlaceMapResult(status: response.statusCode);
+      }
+      return PlanPlaceMapResult(status: 200, bytes: response.bodyBytes);
+    } catch (e) {
+      logger.e('Error fetching flight map: $e');
+      return const PlanPlaceMapResult();
+    }
+  }
+
   /// DELETE /api/plans/:planId/members with { email }. 200 is success.
   Future<PlanMemberRemoveResult> removePlanMember({
     required String planId,

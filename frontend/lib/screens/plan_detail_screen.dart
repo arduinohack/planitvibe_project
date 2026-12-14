@@ -30,6 +30,7 @@ import '../utils/airport_catalog.dart';
 import '../utils/airports.dart';
 import '../utils/details_markdown.dart';
 import '../utils/event_rooms.dart';
+import '../utils/flight_path.dart';
 import '../utils/itinerary_cache.dart';
 import '../utils/itinerary_cache_binding.dart';
 import '../utils/logger.dart';
@@ -43,6 +44,7 @@ import '../widgets/airport_code_field.dart';
 import '../widgets/compact_date_time_picker.dart';
 import '../widgets/plan_kind_fields.dart';
 import '../widgets/activity_weather_line.dart';
+import '../widgets/flight_path_map.dart';
 import '../widgets/itinerary_ad_banner.dart';
 import '../widgets/plan_title_image.dart';
 import 'activity_history_screen.dart';
@@ -1866,8 +1868,32 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     }
     try {
       final mapsByPlace = <String, Uint8List>{};
+      final flightMaps = <String, Uint8List>{};
       if (options.includeMaps) {
         for (final activity in activities) {
+          final stops = flightPathStops(activity);
+          final activityId = activity.id?.trim() ?? '';
+          if (stops.length >= 2 && activityId.isNotEmpty) {
+            final result = await planProvider.fetchPlanFlightMap(
+              planId: plan.id,
+              stops: [for (final stop in stops) stop.token],
+              token: userProvider.token,
+            );
+            if (!mounted) return;
+            if (result.status == 401 || result.status == 403) {
+              logger.w('Flight map GET status ${result.status}');
+            }
+            if (result.status == 401) {
+              if (progressShown) navigator.pop();
+              await _endSession(userProvider, planProvider, navigator);
+              return;
+            }
+            final image = result.bytes;
+            if (image != null && image.isNotEmpty) {
+              flightMaps[activityId] = image;
+              continue;
+            }
+          }
           final placeId = activity.googlePlaceId.trim();
           if (placeId.isEmpty || mapsByPlace.containsKey(placeId)) continue;
           final result = await planProvider.fetchPlanPlaceMap(
@@ -1904,6 +1930,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           roomLabel: plan.roomLabel,
           hiddenFields: hiddenFields,
           mapsByPlace: mapsByPlace,
+          flightMaps: flightMaps,
           detailsRichText: plan.detailsRichText,
           timeFormat: plan.timeFormat,
         );
@@ -1919,7 +1946,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               dayHeaders[index],
               plan.timeZone,
               hiddenFields: hiddenFields,
-              mapImage: mapsByPlace[ordered[index].googlePlaceId.trim()],
+              map: _pdfMapArt(ordered[index], mapsByPlace, flightMaps),
               detailsRichText: plan.detailsRichText,
               timeFormat: plan.timeFormat,
             ),
@@ -2458,6 +2485,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final shown = _shownPlan(
       Provider.of<PlanProvider>(context, listen: false),
     );
+    final pathStops = flightPathStops(activity);
     final cardLines = _activityCardContent(
       activity,
       times,
@@ -2663,6 +2691,26 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     spacing: 8,
                     runSpacing: 4,
                     children: cardLines.below,
+                  ),
+                if (pathStops.length >= 2)
+                  FlightPathMap(
+                    planId: widget.plan.id,
+                    stops: pathStops,
+                    token: Provider.of<UserProvider>(
+                      context,
+                      listen: false,
+                    ).token,
+                    load: (stops) => Provider.of<PlanProvider>(
+                      context,
+                      listen: false,
+                    ).fetchPlanFlightMap(
+                      planId: widget.plan.id,
+                      stops: [for (final stop in stops) stop.token],
+                      token: Provider.of<UserProvider>(
+                        context,
+                        listen: false,
+                      ).token,
+                    ),
                   ),
               ],
             ),
@@ -3585,6 +3633,7 @@ List<PlanPdfRow> _eventPdfRows({
   required String roomLabel,
   required Set<String> hiddenFields,
   required Map<String, Uint8List> mapsByPlace,
+  Map<String, Uint8List> flightMaps = const {},
   bool detailsRichText = false,
   String timeFormat = '24',
 }) {
@@ -3607,7 +3656,7 @@ List<PlanPdfRow> _eventPdfRows({
             local == 0 ? group.header : null,
             planZone,
             hiddenFields: hiddenFields,
-            mapImage: mapsByPlace[activities[index].googlePlaceId.trim()],
+            map: _pdfMapArt(activities[index], mapsByPlace, flightMaps),
             detailsRichText: detailsRichText,
             timeFormat: timeFormat,
           ),
@@ -3628,13 +3677,38 @@ List<PlanPdfRow> _eventPdfRows({
   return rows;
 }
 
+class _PdfMapArt {
+  final Uint8List? image;
+  final String key;
+  final String caption;
+
+  const _PdfMapArt({this.image, this.key = '', this.caption = ''});
+}
+
+_PdfMapArt _pdfMapArt(
+  Activity activity,
+  Map<String, Uint8List> mapsByPlace,
+  Map<String, Uint8List> flightMaps,
+) {
+  final id = activity.id?.trim() ?? '';
+  final flight = id.isEmpty ? null : flightMaps[id];
+  if (flight != null && flight.isNotEmpty) {
+    return _PdfMapArt(
+      image: flight,
+      key: 'flight:$id',
+      caption: flightPathCaption(flightPathStops(activity)),
+    );
+  }
+  return _PdfMapArt(image: mapsByPlace[activity.googlePlaceId.trim()]);
+}
+
 PlanPdfRow _pdfActivityRow(
   Activity activity,
   _ShownActivityTimes times,
   String? dayHeader,
   String planZone, {
   Set<String> hiddenFields = const {},
-  Uint8List? mapImage,
+  _PdfMapArt map = const _PdfMapArt(),
   bool detailsRichText = false,
   String timeFormat = '24',
 }) {
@@ -3672,7 +3746,9 @@ PlanPdfRow _pdfActivityRow(
     roomNumber: activity.roomNumber?.trim() ?? '',
     serviceProvider: activity.serviceProvider?.trim() ?? '',
     googlePlaceId: activity.googlePlaceId,
-    mapImage: mapImage,
+    mapImage: map.image,
+    mapKey: map.key,
+    mapCaption: map.caption,
     weather: activity.weather?.pdfLine ?? '',
   );
 }

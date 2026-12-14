@@ -28,6 +28,12 @@ class PlanPdfRow {
   final String googlePlaceId;
   final Uint8List? mapImage;
 
+  /// When set, this map is not collapsed with another row that shares a Place ID.
+  final String mapKey;
+
+  /// Caption under the map. Empty uses the activity name and location.
+  final String mapCaption;
+
   /// Same labels as the plan screen, including Night when set.
   final String weather;
 
@@ -54,6 +60,8 @@ class PlanPdfRow {
     required this.serviceProvider,
     this.googlePlaceId = '',
     this.mapImage,
+    this.mapKey = '',
+    this.mapCaption = '',
     this.weather = '',
     this.includeRow = true,
   });
@@ -426,6 +434,8 @@ pw.Table _dayTable(
 }
 
 String _mapCaption(PlanPdfRow row) {
+  final caption = row.mapCaption.trim();
+  if (caption.isNotEmpty) return caption;
   final name = row.name.trim();
   final location = row.location.trim();
   if (name.isNotEmpty && location.isNotEmpty && name != location) {
@@ -436,15 +446,28 @@ String _mapCaption(PlanPdfRow row) {
   return 'Map';
 }
 
-/// One Google Map per Place ID on this day, in itinerary order.
-List<pw.Widget> _dayMaps(List<PlanPdfRow> activities, double maxWidth) {
-  final blocks = <pw.Widget>[];
+/// Rows that print a map. Place maps collapse by Place ID. A flight path uses [PlanPdfRow.mapKey].
+List<PlanPdfRow> mapsToPrint(List<PlanPdfRow> activities) {
+  final rows = <PlanPdfRow>[];
   final seen = <String>{};
   for (final row in activities) {
     final image = row.mapImage;
     if (image == null || image.isEmpty) continue;
-    final placeId = row.googlePlaceId.trim();
-    if (placeId.isNotEmpty && !seen.add(placeId)) continue;
+    final key = row.mapKey.trim().isNotEmpty
+        ? row.mapKey.trim()
+        : row.googlePlaceId.trim();
+    if (key.isNotEmpty && !seen.add(key)) continue;
+    rows.add(row);
+  }
+  return rows;
+}
+
+/// One Google Map per Place ID on this day, in itinerary order.
+List<pw.Widget> _dayMaps(List<PlanPdfRow> activities, double maxWidth) {
+  final blocks = <pw.Widget>[];
+  for (final row in mapsToPrint(activities)) {
+    final image = row.mapImage;
+    if (image == null || image.isEmpty) continue;
     blocks
       ..add(pw.SizedBox(height: 12))
       ..add(
@@ -452,7 +475,9 @@ List<pw.Widget> _dayMaps(List<PlanPdfRow> activities, double maxWidth) {
           pw.MemoryImage(image),
           width: maxWidth,
           height: 220,
-          fit: pw.BoxFit.cover,
+          fit: row.mapKey.trim().isNotEmpty
+              ? pw.BoxFit.contain
+              : pw.BoxFit.cover,
         ),
       )
       ..add(pw.SizedBox(height: 6))

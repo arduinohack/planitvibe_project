@@ -139,8 +139,9 @@ void main() {
     expect(page.literals, contains('Cost(est):'));
     expect(page.literals.where((text) => text == 'A12'), ['A12']);
     expect(page.literals.where((text) => text == 'Gate'), ['Gate']);
-    expect(page.literals, isNot(contains('AB12')));
-    expect(page.literals, isNot(contains('Booking')));
+    expect(page.literals.where((text) => text == 'AB12'), ['AB12']);
+    expect(_bookingHeadingCount(page.literals), 1);
+    expect(page.columnWidthsOf('Confirmation'), hasLength(1));
     expect(page.columnWidthsOf('Gate'), hasLength(1));
     expect(page.columnWidthsOf('Duration'), hasLength(1));
     expect(page.columnWidthsOf('Name'), hasLength(2));
@@ -467,6 +468,148 @@ void main() {
     expect(shown, contains('Coffee'));
     expect(shown, isNot(contains('Same time')));
   });
+
+  test('a trip prints the booking reference and leaves a blank cell', () async {
+    final bytes = await buildPlanPdf(
+      name: 'Paris',
+      destination: 'Paris',
+      start: '10/20/26',
+      end: '10/21/26',
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1',
+          type: 'Flight',
+          name: 'Outbound',
+          start: '10:00',
+          end: '12:00',
+          duration: '',
+          location: '',
+          details: '',
+          bookingReference: 'HBBMCN',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          type: 'Dining',
+          name: 'Lunch',
+          start: '13:00',
+          end: '14:00',
+          duration: '',
+          location: 'Cafe',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+      ],
+    );
+    final page = _pdfPage(bytes);
+    final shown = page.literals.join(' ');
+    expect(_bookingHeadingCount(page.literals), 1);
+    expect(page.literals.where((text) => text == 'HBBMCN'), ['HBBMCN']);
+    expect(shown, contains('Lunch'));
+  });
+
+  test('a plan with no booking reference omits the column', () async {
+    final bytes = await buildPlanPdf(
+      name: 'Paris',
+      destination: 'Paris',
+      start: '10/20/26',
+      end: '10/21/26',
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1',
+          type: 'Dining',
+          name: 'Lunch',
+          start: '12:00',
+          end: '13:00',
+          duration: '',
+          location: 'Cafe',
+          details: '',
+          bookingReference: '   ',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+      ],
+    );
+    final shown = _pdfPage(bytes).literals.join(' ');
+    expect(shown, contains('Lunch'));
+    expect(shown, isNot(contains('Booking')));
+    expect(shown, isNot(contains('Confirmation')));
+  });
+
+  test('an event prints the booking reference in the compact table', () async {
+    final bytes = await buildPlanPdf(
+      name: 'Summit',
+      destination: 'Hall',
+      start: '10/20/26',
+      end: '10/20/26',
+      compactSharedTimes: true,
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 1 · Hall A',
+          type: 'Activity',
+          name: 'Panel',
+          start: '14:00',
+          end: '15:00',
+          duration: '60 min',
+          location: 'Stage',
+          details: '',
+          bookingReference: 'EVT99',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          type: 'Activity',
+          name: 'Workshop',
+          start: '14:00',
+          end: '15:00',
+          duration: '60 min',
+          location: '',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+      ],
+    );
+    final page = _pdfPage(bytes);
+    final shown = page.literals.join(' ');
+    expect(_bookingHeadingCount(page.literals), 1);
+    expect(page.literals.where((text) => text == 'EVT99'), ['EVT99']);
+    expect(shown, contains('Workshop'));
+    expect(page.literals, isNot(contains('Start')));
+  });
+}
+
+int _bookingHeadingCount(List<String> literals) {
+  var count = 0;
+  for (var index = 0; index + 3 < literals.length; index++) {
+    if (literals[index] == 'Confirmation' &&
+        literals[index + 1] == '/' &&
+        literals[index + 2] == 'Booking' &&
+        literals[index + 3] == 'Reference') {
+      count++;
+    }
+  }
+  return count;
 }
 
 class _PdfPage {
