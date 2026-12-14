@@ -9,6 +9,7 @@ import 'screens/login_screen.dart'; // Login if no token
 import 'screens/signup_screen.dart';
 import 'screens/verify_email_screen.dart';
 import 'session_resume.dart';
+import 'theme/app_theme.dart';
 //import 'screens/home_screen.dart'; // Home if logged in
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -38,9 +39,6 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0D7377),
-    );
     return MaterialApp(
       navigatorKey: _rootNavigatorKey,
       title: 'PlanItVibe',
@@ -50,14 +48,10 @@ class MyApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: colorScheme,
-        appBarTheme: AppBarTheme(
-          backgroundColor: colorScheme.primary,
-          foregroundColor: colorScheme.onPrimary,
-        ),
-      ),
+      theme: planItVibeTheme(),
+      darkTheme: planItVibeTheme(brightness: Brightness.dark),
+      // Stay on the light scheme until app-bar labels stop hard-coding white.
+      themeMode: ThemeMode.light,
       home: isVerifyEmailLocation(Uri.base)
           ? VerifyEmailScreen(token: Uri.base.queryParameters['token'])
           : (mobileBiometricPlatform

@@ -851,8 +851,12 @@ bool _directionsFromCurrentLocation({
   return !now.toUtc().isBefore(bufferStart);
 }
 
-/// Card body. [onEdit] is set for an Owner or Collaborator on a plan activity
-/// that is not linked. Child controls keep their own taps.
+/// Guest, or a linked activity, opens the form without a Save action.
+bool activityFormIsReadOnly({required bool canChange, required bool linked}) {
+  return !canChange || linked;
+}
+
+/// Card body. [onEdit] opens the activity form. Child controls keep their own taps.
 class ItineraryCardBody extends StatelessWidget {
   final VoidCallback? onEdit;
   final Widget child;
@@ -1155,6 +1159,7 @@ class _UtcDateTimePicker extends StatelessWidget {
   final String? zone;
   final ValueChanged<String>? onZoneChanged;
   final bool enableClock;
+  final bool enabled;
   final bool showDaylightLabel;
   final bool useStartPanel;
   final String planTimeZone;
@@ -1177,6 +1182,7 @@ class _UtcDateTimePicker extends StatelessWidget {
     this.zone,
     this.onZoneChanged,
     this.enableClock = true,
+    this.enabled = true,
     this.showDaylightLabel = false,
     this.useStartPanel = false,
     this.planTimeZone = '',
@@ -1214,7 +1220,7 @@ class _UtcDateTimePicker extends StatelessWidget {
               _fieldTooltip(
                 tooltip,
                 OutlinedButton(
-                  onPressed: enableClock
+                  onPressed: enabled && enableClock
                       ? () async {
                           final next = useStartPanel
                               ? await _pickStartTime(
@@ -1246,8 +1252,8 @@ class _UtcDateTimePicker extends StatelessWidget {
                   ),
                 ),
               ),
-              if (enableClock && onClear != null && instant != null)
-                TextButton(onPressed: onClear, child: const Text('Clear')),
+              if (enabled && enableClock && onClear != null && instant != null)
+                OutlinedButton(onPressed: onClear, child: const Text('Clear')),
             ],
           ),
           if (selectedZone != null && changeZone != null) ...[
@@ -1277,10 +1283,12 @@ class _UtcDateTimePicker extends StatelessWidget {
                         for (final choice in zoneChoices)
                           DropdownMenuItem(value: choice, child: Text(choice)),
                       ],
-                      onChanged: (next) {
-                        if (next == null) return;
-                        changeZone(next);
-                      },
+                      onChanged: enabled
+                          ? (next) {
+                              if (next == null) return;
+                              changeZone(next);
+                            }
+                          : null,
                     ),
                   ),
                 ),
@@ -1749,7 +1757,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     );
   }
 
-  Future<void> _openActivityEdit(Activity activity) async {
+  Future<void> _openActivityEdit(
+    Activity activity, {
+    bool readOnly = false,
+  }) async {
     final activityId = activity.id;
     if (activityId == null || activityId.isEmpty) return;
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
@@ -1766,13 +1777,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       final prior = drawn[drawnIndex - 1];
       aboveInstant = prior.endTime ?? prior.startTime;
     }
-    _presence?.editing(widget.plan.id, activityId);
+    if (!readOnly) _presence?.editing(widget.plan.id, activityId);
     try {
       await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (context) => _ActivityFormDialog(
-            title: 'Edit activity',
+            title: readOnly ? 'Activity' : 'Edit activity',
             actionLabel: 'Save',
+            readOnly: readOnly,
             activity: activity,
             planId: widget.plan.id,
             planTimeZone: _shownPlan(planProvider).timeZone,
@@ -1793,7 +1805,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         ),
       );
     } finally {
-      _presence?.idle(widget.plan.id);
+      if (!readOnly) _presence?.idle(widget.plan.id);
     }
   }
 
@@ -2514,11 +2526,13 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       detailsRichText: shown.detailsRichText,
       timeFormat: shown.timeFormat,
     );
-    final canEditCard = canChange &&
-        !activity.linked &&
-        dragIndex != null &&
-        activityId != null &&
-        activityId.isNotEmpty;
+    final hasId = activityId != null && activityId.isNotEmpty;
+    final readOnlyForm = activityFormIsReadOnly(
+      canChange: canChange,
+      linked: activity.linked,
+    );
+    final canEditCard = hasId && !readOnlyForm && dragIndex != null;
+    final canOpenForm = hasId && (canEditCard || readOnlyForm);
     return Column(
       key: blockKey,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2532,9 +2546,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             ),
           ),
         Card(
-          clipBehavior: canEditCard ? Clip.antiAlias : Clip.none,
+          clipBehavior: canOpenForm ? Clip.antiAlias : Clip.none,
           child: ItineraryCardBody(
-            onEdit: canEditCard ? () => _openActivityEdit(activity) : null,
+            onEdit: canOpenForm
+                ? () => _openActivityEdit(activity, readOnly: readOnlyForm)
+                : null,
             child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Column(
@@ -5187,10 +5203,12 @@ class _ActivityFormDialog extends StatefulWidget {
   final String roomLabel;
   final bool detailsRichText;
   final String timeFormat;
+  final bool readOnly;
 
   const _ActivityFormDialog({
     required this.title,
     required this.actionLabel,
+    this.readOnly = false,
     this.activity,
     this.planId,
     this.planTimeZone = '',
@@ -5305,7 +5323,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     final openingSearch = noticeSearch ?? openingLocation;
     _placeSearchController = TextEditingController(text: openingSearch);
     _placeSearchSeed = openingSearch;
-    if (noticeSearch == null && openingLocation.isNotEmpty) {
+    if (!widget.readOnly && noticeSearch == null && openingLocation.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_typeUsesPlaceId(_type)) return;
         _onPlaceSearchChanged(_placeSearchController.text);
@@ -5481,7 +5499,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
 
   Future<void> _onLeaveAttempt() async {
     if (!mounted || _askingToLeave) return;
-    if (!_formChanged()) {
+    if (widget.readOnly || !_formChanged()) {
       _askingToLeave = true;
       await Future<void>.value();
       if (!mounted) return;
@@ -5495,11 +5513,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         title: const Text('Leave this activity?'),
         content: const Text('The unsaved changes will be dropped.'),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Stay'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Leave'),
           ),
@@ -6565,6 +6583,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
                 controller: controller,
                 airports: airportCatalog.airports,
                 label: label,
+                enabled: !widget.readOnly,
                 onAirport: onAirport,
               ),
             ),
@@ -6591,6 +6610,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     bool readOnly = false,
   }) {
     final severalLines = maxLines > 1;
+    final locked = readOnly || widget.readOnly;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Row(
@@ -6601,7 +6621,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
               tooltip,
               TextField(
                 controller: controller,
-                readOnly: readOnly,
+                enabled: !locked,
                 minLines: minLines,
                 maxLines: maxLines,
                 keyboardType: decimal
@@ -6628,7 +6648,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   Widget _legTitle(String label) {
     return Padding(
       padding: const EdgeInsets.only(top: 16),
-      child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+      child: Text(label, style: Theme.of(context).textTheme.titleSmall),
     );
   }
 
@@ -6636,8 +6656,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     if (_extraLegs.isEmpty) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
-      child: TextButton(
-        onPressed: () => _removeLeg(index),
+      child: OutlinedButton(
+        onPressed: widget.readOnly ? null : () => _removeLeg(index),
         child: const Text('Remove'),
       ),
     );
@@ -6665,6 +6685,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       onChanged: onChanged,
       onClear: durationSet ? null : onClear,
       enableClock: !durationSet,
+      enabled: !widget.readOnly,
     );
   }
 
@@ -6705,6 +6726,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         onZoneChanged: _onStartZone,
         onChanged: _setStart,
         onClear: widget.isScreen ? _clearStart : null,
+        enabled: !widget.readOnly,
       ),
       _textField(
         _destinationController,
@@ -6774,6 +6796,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           onZoneChanged: (zone) => _onExtraOriginZone(index, zone),
           onChanged: (instant) => _setExtraDeparture(index, instant),
           onClear: widget.isScreen ? () => _clearExtraDeparture(index) : null,
+          enabled: !widget.readOnly,
         ),
         _textField(
           _extraLegs[index].destination,
@@ -6814,8 +6837,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       ],
       Align(
         alignment: Alignment.centerLeft,
-        child: TextButton(
-          onPressed: _addLeg,
+        child: OutlinedButton(
+          onPressed: widget.readOnly ? null : _addLeg,
           child: const Text('Add leg'),
         ),
       ),
@@ -6961,10 +6984,12 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           for (final choice in choices)
             Text(_zoneAbbrev(instant, choice)),
         ],
-        onChanged: (next) {
-          if (next == null) return;
-          onZone(next);
-        },
+        onChanged: widget.readOnly
+            ? null
+            : (next) {
+                if (next == null) return;
+                onZone(next);
+              },
       ),
     );
   }
@@ -6980,6 +7005,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     VoidCallback? onClear,
   }) {
     final named = zone.trim().isEmpty ? 'UTC' : zone.trim();
+    final theme = Theme.of(context);
+    final locked = widget.readOnly;
+    final borderColor = locked
+        ? theme.colorScheme.outlineVariant
+        : theme.colorScheme.outline;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Row(
@@ -6988,23 +7018,33 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
             width: 76,
             child: Text(
               label,
-              style: TextStyle(
+              style: theme.textTheme.labelLarge?.copyWith(
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: locked
+                    ? theme.colorScheme.onSurface.withValues(alpha: 0.38)
+                    : null,
               ),
             ),
           ),
           Expanded(
             child: InkWell(
-              onTap: onOpen,
+              onTap: locked ? null : onOpen,
               child: Container(
                 alignment: Alignment.centerLeft,
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
                   border: Border(
-                    bottom: BorderSide(color: Theme.of(context).dividerColor),
+                    bottom: BorderSide(color: borderColor),
                   ),
                 ),
-                child: Text(_sheetClockLabel(instant, named)),
+                child: Text(
+                  _sheetClockLabel(instant, named),
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: locked
+                        ? theme.colorScheme.onSurface.withValues(alpha: 0.38)
+                        : null,
+                  ),
+                ),
               ),
             ),
           ),
@@ -7014,8 +7054,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
             zone: named,
             onZone: onZone,
           ),
-          if (onClear != null)
-            TextButton(onPressed: onClear, child: const Text('Clear')),
+          if (!locked && onClear != null)
+            OutlinedButton(onPressed: onClear, child: const Text('Clear')),
         ],
       ),
     );
@@ -7057,36 +7097,40 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 76,
                   child: Text(
                     'Duration',
-                    style: TextStyle(fontWeight: FontWeight.w500),
+                    style: Theme.of(context).textTheme.labelLarge,
                   ),
                 ),
                 SizedBox(
-                  width: 72,
+                  width: 96,
                   child: TextField(
                     controller: _durationHoursController,
+                    enabled: !widget.readOnly,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       isDense: true,
                       suffixText: 'h',
                     ),
-                    onChanged: (_) => _onDurationPartsChanged(),
+                    onChanged: widget.readOnly ? null : (_) => _onDurationPartsChanged(),
                   ),
                 ),
                 const SizedBox(width: 12),
                 SizedBox(
-                  width: 88,
+                  width: 112,
                   child: TextField(
                     controller: _durationMinutesPartController,
+                    enabled: !widget.readOnly,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       isDense: true,
                       suffixText: 'min',
                     ),
-                    onChanged: (_) => _onDurationPartsChanged(),
+                    onChanged: widget.readOnly
+                        ? null
+                        : (_) => _onDurationPartsChanged(),
                   ),
                 ),
                 _FieldHint(durationHint),
@@ -7119,14 +7163,16 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
                           child: Text(activityTypeLabel(type)),
                         ),
                     ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() => _type = value);
-                      if (value == 'flight') {
-                        _ensureAirports();
-                        _ensureAirlines();
-                      }
-                    },
+                    onChanged: widget.readOnly
+                        ? null
+                        : (value) {
+                            if (value == null) return;
+                            setState(() => _type = value);
+                            if (value == 'flight') {
+                              _ensureAirports();
+                              _ensureAirlines();
+                            }
+                          },
                   ),
                 ),
               ),
@@ -7198,8 +7244,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
               if ((widget.planId ?? '').trim().isNotEmpty)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: _openSuggest,
+                  child: OutlinedButton(
+                    onPressed: widget.readOnly ? null : _openSuggest,
                     child: const Text('Suggest'),
                   ),
                 ),
@@ -7211,10 +7257,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
                       'Search for a place by name',
                       TextField(
                         controller: _placeSearchController,
+                        enabled: !widget.readOnly,
                         decoration: const InputDecoration(
                           labelText: 'Search places',
                         ),
-                        onChanged: _onPlaceSearchChanged,
+                        onChanged: widget.readOnly ? null : _onPlaceSearchChanged,
                       ),
                     ),
                   ),
@@ -7228,7 +7275,9 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     _placeSearchError!,
-                    style: const TextStyle(color: Colors.red),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
                 ),
               PlaceSearchResultList(
@@ -7245,6 +7294,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
                       'Optional Google Place ID for maps and directions',
                       TextField(
                         controller: _googlePlaceIdController,
+                        enabled: !widget.readOnly,
                         decoration: const InputDecoration(
                           labelText: 'Google Place ID',
                         ),
@@ -7263,7 +7313,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.detailsRichText)
+            if (widget.detailsRichText && !widget.readOnly)
               DetailsListToolbar(controller: _detailsController),
             _textField(
               _detailsController,
@@ -7310,9 +7360,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
                           ButtonSegment(value: 'actual', label: Text('Actual')),
                         ],
                         selected: {_costType},
-                        onSelectionChanged: (next) {
-                          setState(() => _costType = next.first);
-                        },
+                        onSelectionChanged: widget.readOnly
+                            ? null
+                            : (next) {
+                                setState(() => _costType = next.first);
+                              },
                       ),
                     ),
                   ),
@@ -7392,7 +7444,12 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           if (_inputApplies(input)) _inputWidget(input),
         if (_error != null) ...[
           const SizedBox(height: 12),
-          Text(_error!, style: const TextStyle(color: Colors.red)),
+          Text(
+            _error!,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
         ],
         if (_attachmentActivityId != null) ...[
           const SizedBox(height: 20),
@@ -7430,16 +7487,18 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         appBar: AppBar(
           title: Text(widget.title),
           actions: [
-            IconButton(
-              tooltip: 'Save',
-              icon: const Icon(Icons.save),
-              onPressed: _submit,
-            ),
-            IconButton(
-              tooltip: 'Delete activity',
-              icon: const Icon(Icons.delete),
-              onPressed: _delete,
-            ),
+            if (!widget.readOnly) ...[
+              IconButton(
+                tooltip: 'Save',
+                icon: const Icon(Icons.save),
+                onPressed: _submit,
+              ),
+              IconButton(
+                tooltip: 'Delete activity',
+                icon: const Icon(Icons.delete),
+                onPressed: _delete,
+              ),
+            ],
           ],
         ),
         body: ListView(
@@ -7461,11 +7520,15 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           child: SingleChildScrollView(child: _fieldsColumn()),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.maybePop(context),
             child: const Text('Cancel'),
           ),
-          TextButton(onPressed: _submit, child: Text(widget.actionLabel)),
+          if (!widget.readOnly)
+            FilledButton(
+              onPressed: _submit,
+              child: Text(widget.actionLabel),
+            ),
         ],
       );
     }
@@ -7928,12 +7991,10 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             listenable: _planText,
             builder: (context, _) {
               if (!_planChanged()) return const SizedBox.shrink();
-              return TextButton(
+              return IconButton(
+                tooltip: 'Save',
+                icon: const Icon(Icons.save),
                 onPressed: _submit,
-                style: TextButton.styleFrom(
-                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                ),
-                child: const Text('Save'),
               );
             },
           ),
