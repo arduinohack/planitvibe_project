@@ -16,7 +16,8 @@ enum ActivityType {
   walk,
   ferry,
   dining, // more of a formal reservation vs walk in meal
-  hotel,
+  // Stored value. The picker label is Hotel/Lodging.
+  lodging,
   tour,
   activity,
   meal,
@@ -128,10 +129,10 @@ extension ActivityTypeExtension on ActivityType {
       serviceProviderLabel: '',
       bookingReferenceLabel: '',
     ),
-    ActivityType.hotel: (
+    ActivityType.lodging: (
       icon: Icons.hotel,
       spPresence: true,
-      activityLabel: 'Hotel',
+      activityLabel: 'Hotel/Lodging',
       serviceProviderLabel: 'Confirmation Number',
       bookingReferenceLabel: '',
     ),

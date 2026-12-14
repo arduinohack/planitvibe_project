@@ -55,8 +55,8 @@ String _activityScreenTypeLabel(ActivityType type) {
       return 'Ferry';
     case ActivityType.dining:
       return 'Dining';
-    case ActivityType.hotel:
-      return 'Hotel';
+    case ActivityType.lodging:
+      return 'Hotel/Lodging';
     case ActivityType.tour:
       return 'Tour';
     case ActivityType.activity:

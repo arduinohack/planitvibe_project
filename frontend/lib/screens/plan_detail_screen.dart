@@ -60,7 +60,7 @@ const activityTypes = [
   'public_transport',
   'walking_or_cycling',
   'dining',
-  'hotel',
+  'lodging',
   'tour',
   'attraction',
   'cruise',
@@ -81,7 +81,9 @@ const _activityTypeLabels = {
   'public_transport': 'Public Transport',
   'walking_or_cycling': 'Walking/Cycling',
   'dining': 'Dining',
-  'hotel': 'Hotel',
+  'lodging': 'Hotel/Lodging',
+  // Stored hotel rows still display as Hotel/Lodging.
+  'hotel': 'Hotel/Lodging',
   'tour': 'Tour',
   'attraction': 'Attraction',
   'cruise': 'Cruise',
@@ -127,7 +129,7 @@ const _locationTypes = {
   'public_transport',
   'walking_or_cycling',
   'dining',
-  'hotel',
+  'lodging',
   'tour',
   'attraction',
   'cruise',
@@ -147,7 +149,7 @@ const _placeIdTypes = {
   'walking_or_cycling',
   'shuttle',
   'dining',
-  'hotel',
+  'lodging',
   'tour',
   'attraction',
   'ceremony',
@@ -165,7 +167,7 @@ const _placeIdTypes = {
 
 const _routePlaceTypes = {'shuttle', 'train_ferry', 'cruise'};
 
-const _roomTypes = {'hotel', 'ceremony', 'reception'};
+const _roomTypes = {'lodging', 'ceremony', 'reception'};
 
 const _serviceProviderTypes = {
   'flight',
@@ -176,7 +178,7 @@ const _serviceProviderTypes = {
   'carservice',
   'bus',
   'ferry',
-  'hotel',
+  'lodging',
   'tour',
   'transport',
   'cruise',
@@ -720,7 +722,9 @@ class _ActivityCardContent {
 }
 
 String _readActivityType(String stored) {
-  if (stored.trim().toLowerCase() == 'car') return 'drive';
+  final key = stored.trim().toLowerCase();
+  if (key == 'car') return 'drive';
+  if (key == 'hotel') return 'lodging';
   return stored;
 }
 
@@ -3829,7 +3833,7 @@ List<String> activityTypeChoices(String selected) {
 
 const _suggestPlaceTypes = <String, String>{
   'dining': 'Dining',
-  'hotel': 'Hotel',
+  'lodging': 'Hotel/Lodging',
   'attraction': 'Attraction',
   'tour': 'Tour',
 };
@@ -5891,7 +5895,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _type == 'shuttle' || _type == 'train_ferry' || _type == 'cruise';
 
   bool get _usesRoom =>
-      _type == 'hotel' || _type == 'ceremony' || _type == 'reception';
+      _type == 'lodging' || _type == 'ceremony' || _type == 'reception';
 
   List<FlightLeg> _collectedLegs() {
     return [
@@ -7135,7 +7139,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
             children: [
               Expanded(
                 child: _fieldTooltip(
-                  'Kind of activity (flight, hotel, dining, etc.)',
+                  'Kind of activity (flight, Hotel/Lodging, dining, etc.)',
                   DropdownButtonFormField<String>(
                     initialValue: _type,
                     decoration: const InputDecoration(labelText: 'Activity Type'),

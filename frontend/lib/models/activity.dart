@@ -527,8 +527,9 @@ class Activity {
     switch (typeStr.toLowerCase()) {
       case 'flight':
         return ActivityType.flight;
+      case 'lodging':
       case 'hotel':
-        return ActivityType.hotel;
+        return ActivityType.lodging;
       case 'train_ferry':
       case 'trainferry':
         return ActivityType.train_ferry;

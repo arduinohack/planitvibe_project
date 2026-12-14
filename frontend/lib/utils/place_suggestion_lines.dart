@@ -13,7 +13,7 @@ String suggestionListSubtitle({
 
 const suggestTypeQueryWords = <String, String>{
   'dining': 'restaurant',
-  'hotel': 'hotel',
+  'lodging': 'hotel',
   'attraction': 'attraction',
   'tour': 'tour',
 };
@@ -36,7 +36,7 @@ String? suggestSearchQuery({
   return '$word in $place';
 }
 
-/// Query for an activity whose type is already dining, hotel, attraction, or tour.
+/// Query for an activity whose type is already dining, lodging, attraction, or tour.
 /// The type word, any typed text, and the form location (or plan destination) are combined.
 String? suggestLockedTypeQuery({
   required String typed,

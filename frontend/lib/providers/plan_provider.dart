@@ -153,10 +153,10 @@ Map<String, dynamic> _activityWriteBody({
       body['legs'] = [for (final leg in legs) _flightLegBody(leg)];
     }
   }
-  if (type == 'hotel' || type == 'ceremony' || type == 'reception') {
+  if (type == 'lodging' || type == 'ceremony' || type == 'reception') {
     body['roomNumber'] = roomNumber ?? '';
   }
-  if (type == 'hotel' && confirmation != null) {
+  if (type == 'lodging' && confirmation != null) {
     body['confirmation'] = confirmation.trim();
   }
   if (type == 'shuttle' || type == 'train_ferry' || type == 'cruise') {
@@ -4006,7 +4006,7 @@ class PlanProvider extends ChangeNotifier {
     switch (type) {
       case ActivityType.flight:
         return Icons.flight;
-      case ActivityType.hotel:
+      case ActivityType.lodging:
         return Icons.hotel;
       case ActivityType.train_ferry:
         return Icons.train;
