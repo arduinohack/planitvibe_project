@@ -851,6 +851,45 @@ bool _directionsFromCurrentLocation({
   return !now.toUtc().isBefore(bufferStart);
 }
 
+/// Card body. [onEdit] is set for an Owner or Collaborator on a plan activity
+/// that is not linked. Child controls keep their own taps.
+class ItineraryCardBody extends StatelessWidget {
+  final VoidCallback? onEdit;
+  final Widget child;
+
+  const ItineraryCardBody({super.key, required this.onEdit, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final edit = onEdit;
+    if (edit == null) return child;
+    return InkWell(onTap: edit, child: child);
+  }
+}
+
+/// Reorder handle. A still tap is not a drag, so this claims that tap and the
+/// card body does not open the activity for edit.
+class ItineraryDragHandle extends StatelessWidget {
+  final int index;
+
+  const ItineraryDragHandle({super.key, required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    return ReorderableDragStartListener(
+      index: index,
+      child: GestureDetector(
+        onTap: () {},
+        behavior: HitTestBehavior.opaque,
+        child: const Tooltip(
+          message: 'Reorder activity',
+          child: Icon(Icons.drag_handle),
+        ),
+      ),
+    );
+  }
+}
+
 /// Driving directions when the activity has a stored Google Place ID.
 /// The maps URL is built on the device from that id. Opening it still needs a maps app.
 /// [originStop] adds that stop as the driving origin.
@@ -2475,6 +2514,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       detailsRichText: shown.detailsRichText,
       timeFormat: shown.timeFormat,
     );
+    final canEditCard = canChange &&
+        !activity.linked &&
+        dragIndex != null &&
+        activityId != null &&
+        activityId.isNotEmpty;
     return Column(
       key: blockKey,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2488,7 +2532,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             ),
           ),
         Card(
-          child: Padding(
+          clipBehavior: canEditCard ? Clip.antiAlias : Clip.none,
+          child: ItineraryCardBody(
+            onEdit: canEditCard ? () => _openActivityEdit(activity) : null,
+            child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2542,11 +2589,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                             ],
                           ),
                       ],
-                      if (canChange &&
-                          !activity.linked &&
-                          dragIndex != null &&
-                          activityId != null &&
-                          activityId.isNotEmpty) ...[
+                      if (canEditCard) ...[
                         IconButton(
                           tooltip: 'Insert above',
                           visualDensity: VisualDensity.compact,
@@ -2608,22 +2651,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                             );
                           },
                         ),
-                        IconButton(
-                          tooltip: 'Edit activity',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.edit),
-                          onPressed: () => _openActivityEdit(activity),
-                        ),
                       ],
                     ];
                     final dragHandle = dragIndex != null && !activity.linked
-                        ? ReorderableDragStartListener(
-                            index: dragIndex,
-                            child: const Tooltip(
-                              message: 'Reorder activity',
-                              child: Icon(Icons.drag_handle),
-                            ),
-                          )
+                        ? ItineraryDragHandle(index: dragIndex)
                         : null;
                     if (narrow) {
                       return Column(
@@ -2676,6 +2707,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                   ),
               ],
             ),
+          ),
           ),
         ),
       ],
