@@ -961,6 +961,29 @@ class PlaceSelection {
   const PlaceSelection({required this.googlePlaceId, this.location});
 }
 
+/// Search places text after an airline notice is applied to a flight leg.
+/// Only the departure is used. Null means leave the current text unchanged.
+String? placeSearchTextFromNoticeLeg({
+  required String origin,
+  required String destination,
+}) {
+  final departure = origin.trim();
+  if (departure.isEmpty) return null;
+  return departure;
+}
+
+/// Departure for Search places when a flight form opens.
+/// An empty departure leaves the location text in place.
+String? _noticePlaceSearch(Activity? activity) {
+  if (activity == null || activity.legs.isEmpty) return null;
+  if (_storedActivityType(activity) != 'flight') return null;
+  final leg = activity.legs.first;
+  return placeSearchTextFromNoticeLeg(
+    origin: leg.origin,
+    destination: leg.destination,
+  );
+}
+
 /// Search text that should replace the box when Location changes.
 /// Null means leave the box alone. An empty string clears it.
 /// A search the user has changed does not follow Location.
@@ -4986,9 +5009,11 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       text: activity?.googlePlaceId ?? '',
     );
     final openingLocation = (activity?.location ?? '').trim();
-    _placeSearchController = TextEditingController(text: openingLocation);
-    _placeSearchSeed = openingLocation;
-    if (openingLocation.isNotEmpty) {
+    final noticeSearch = _noticePlaceSearch(activity);
+    final openingSearch = noticeSearch ?? openingLocation;
+    _placeSearchController = TextEditingController(text: openingSearch);
+    _placeSearchSeed = openingSearch;
+    if (noticeSearch == null && openingLocation.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_typeUsesPlaceId(_type)) return;
         _onPlaceSearchChanged(_placeSearchController.text);
