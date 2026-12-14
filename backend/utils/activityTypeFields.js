@@ -28,7 +28,7 @@ const ACTIVITY_TYPES = [
   'drive',
   'car_service',
   'dining',
-  'hotel',
+  'lodging',
   'tour',
   'attraction',
   'cruise',
@@ -47,12 +47,12 @@ const FIELD_TYPES = {
   destinationTimeZone: ['flight', 'train_ferry'],
   gate: ['flight'],
   baggageClaim: ['flight'],
-  roomNumber: ['hotel', 'ceremony', 'reception'],
+  roomNumber: ['lodging', 'ceremony', 'reception'],
   customType: ['custom'],
   origin: ['shuttle', 'train_ferry', 'cruise'],
   originCountry: ['shuttle'],
   destination: ['shuttle', 'train_ferry', 'cruise'],
-  confirmation: ['shuttle', 'flight', 'train_ferry', 'cruise', 'hotel'],
+  confirmation: ['shuttle', 'flight', 'train_ferry', 'cruise', 'lodging'],
 };
 
 const CLEARED_VALUE = {
@@ -63,11 +63,12 @@ function normalizeType(type) {
   return typeof type === 'string' ? type.trim().toLowerCase() : '';
 }
 
-// Retired stored values. drive is Drive. train_ferry is Train/Ferry.
+// Retired stored values. drive is Drive. train_ferry is Train/Ferry. lodging is Hotel/Lodging.
 function activityTypeWriteError(type) {
   const normalized = normalizeType(type);
   if (normalized === 'car') return 'Activity type car is no longer valid';
   if (normalized === 'train') return 'Activity type train is no longer valid';
+  if (normalized === 'hotel') return 'Activity type hotel is no longer valid';
   return null;
 }
 

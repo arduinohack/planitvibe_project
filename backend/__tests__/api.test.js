@@ -1246,14 +1246,14 @@ describe('activity permissions', () => {
     const updated = await request(app)
       .put(`/api/activities/${created.body._id}`)
       .set('Authorization', `Bearer ${ada.token}`)
-      .send({ type: 'hotel', gate: 'Z9' });
+      .send({ type: 'lodging', gate: 'Z9' });
     expect(updated.status).toBe(200);
-    expect(updated.body.type).toBe('hotel');
+    expect(updated.body.type).toBe('lodging');
     expect(updated.body.name).toBe('AA 100');
     expect(updated.body.location).toBe('JFK');
 
     const stored = await Event.findById(created.body._id);
-    expect(stored.type).toBe('hotel');
+    expect(stored.type).toBe('lodging');
     expect(stored.name).toBe('AA 100');
     expect(stored.location).toBe('JFK');
     expect(stored.originTimeZone).toBeFalsy();
@@ -1433,10 +1433,10 @@ describe('activity history', () => {
     const updated = await request(app)
       .put(`/api/activities/${eventId}`)
       .set('Authorization', `Bearer ${grace.token}`)
-      .send({ type: 'hotel', gate: 'Z9' });
+      .send({ type: 'lodging', gate: 'Z9' });
     expect(updated.status).toBe(200);
     const stored = await Event.findById(eventId);
-    expect(stored.type).toBe('hotel');
+    expect(stored.type).toBe('lodging');
     expect(stored.name).toBe('AA 100');
     expect(stored.gate).toBeFalsy();
     expect(stored.originTimeZone).toBeFalsy();
@@ -1486,9 +1486,9 @@ describe('activity history', () => {
     expect(history.body[0].deleted).toBe(true);
     expect(history.body[0].userId).toBe(ada.userId);
     expect(history.body[0].snapshot.name).toBe('AA 100');
-    expect(history.body[0].snapshot.type).toBe('hotel');
+    expect(history.body[0].snapshot.type).toBe('lodging');
     expect(history.body[0].snapshot.deleted).toBeUndefined();
-    expect(history.body[1].snapshot.type).toBe('hotel');
+    expect(history.body[1].snapshot.type).toBe('lodging');
     expect(history.body[2].snapshot.name).toBe('AA 100');
     expect(history.body[2].snapshot.gate).toBe('B12');
     for (const row of history.body) {
@@ -1986,9 +1986,9 @@ describe('activity restore', () => {
     const updated = await request(app)
       .put(`/api/activities/${eventId}`)
       .set('Authorization', `Bearer ${ada.token}`)
-      .send({ type: 'hotel', roomNumber: '12' });
+      .send({ type: 'lodging', roomNumber: '12' });
     expect(updated.status).toBe(200);
-    expect(updated.body.type).toBe('hotel');
+    expect(updated.body.type).toBe('lodging');
     expect(updated.body.roomNumber).toBe('12');
     expect(updated.body.originTimeZone).toBeFalsy();
     expect(updated.body.destinationTimeZone).toBeFalsy();

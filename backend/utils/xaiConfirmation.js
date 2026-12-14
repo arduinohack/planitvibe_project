@@ -214,7 +214,7 @@ function onlyFound(model, source, type) {
   if (confirmation) found.confirmation = confirmation;
   if (start) found.start = start;
   if (end) found.end = end;
-  if (type === 'hotel') {
+  if (isLodgingType(type)) {
     const name = textValue(model.name, source);
     if (name) found.name = name;
     return found;
@@ -333,12 +333,17 @@ function parseModelJson(raw) {
   return data;
 }
 
+function isLodgingType(type) {
+  return String(type || '').trim().toLowerCase() === 'lodging';
+}
+
 function promptFor(text, type) {
-  const kind = type === 'hotel' ? 'hotel' : (type === 'train_ferry' ? 'train/ferry' : type);
-  const fields = type === 'hotel'
+  const lodging = isLodgingType(type);
+  const kind = lodging ? 'hotel' : (type === 'train_ferry' ? 'train/ferry' : type);
+  const fields = lodging
     ? 'booking reference, confirmation, name, start, and end'
     : 'booking reference, confirmation, origin, destination, originCode, destinationCode, flightNumber, start, and end';
-  const placeRule = type === 'hotel'
+  const placeRule = lodging
     ? 'Do not return an origin or a destination.'
     : 'Copy origin and destination as written. When a three-letter airport code is written, put it in originCode or destinationCode. When a flight number such as DL1234 is written, put it in flightNumber.';
   const lines = [
@@ -425,7 +430,7 @@ async function confirmationFieldsFromModel(text, type, aiClient, usage) {
       return insufficientPaste();
     }
   }
-  const hotel = type === 'hotel';
+  const hotel = isLodgingType(type);
   try {
     const response = await postXai({
       endpoint: ENDPOINT,

@@ -22,9 +22,9 @@ const flight = {
 
 describe('activityTypeFields', () => {
   test('flight to hotel clears flight fields and keeps shared fields', () => {
-    const result = applyTypeChange(flight, 'hotel', { gate: 'Z9' });
+    const result = applyTypeChange(flight, 'lodging', { gate: 'Z9' });
 
-    expect(result.type).toBe('hotel');
+    expect(result.type).toBe('lodging');
     expect(result.name).toBe('AA 100');
     expect(result.startTime).toBe(flight.startTime);
     expect(result.endTime).toBe(flight.endTime);
@@ -40,7 +40,7 @@ describe('activityTypeFields', () => {
 
   test('hotel to flight clears roomNumber and requires time zones', () => {
     const hotel = {
-      type: 'hotel',
+      type: 'lodging',
       name: 'Inn',
       startTime: flight.startTime,
       endTime: flight.endTime,
@@ -93,12 +93,15 @@ describe('activityTypeFields', () => {
   });
 
   test('ceremony and reception keep roomNumber like hotel', () => {
-    expect(specificFieldsFor('hotel')).toContain('roomNumber');
+    expect(specificFieldsFor('lodging')).toEqual(expect.arrayContaining([
+      'roomNumber',
+      'confirmation',
+    ]));
     expect(specificFieldsFor('ceremony')).toEqual(expect.arrayContaining(['roomNumber']));
     expect(specificFieldsFor('reception')).toContain('roomNumber');
     expect(specificFieldsFor('flight')).not.toContain('roomNumber');
 
-    const stay = { type: 'hotel', name: 'Stay', roomNumber: '12', location: 'Hall' };
+    const stay = { type: 'lodging', name: 'Stay', roomNumber: '12', location: 'Hall' };
     const ceremony = applyTypeChange(stay, 'ceremony', {});
     expect(ceremony.roomNumber).toBe('12');
     expect(ceremony.name).toBe('Stay');
@@ -169,7 +172,7 @@ describe('activityTypeFields', () => {
       endTimeZone: 'Europe/Paris',
     })).toBeNull();
     expect(assertTypeRequirements('dining', {})).toBeNull();
-    expect(assertTypeRequirements('hotel', {})).toBeNull();
+    expect(assertTypeRequirements('lodging', {})).toBeNull();
     expect(assertTypeRequirements('car_service', {})).toBeNull();
     expect(specificFieldsFor('car_service')).not.toContain('roomNumber');
     expect(specificFieldsFor('car_service')).not.toContain('originTimeZone');
@@ -256,7 +259,7 @@ describe('activityTypeFields', () => {
     expect(transit.baggageClaim).toBeUndefined();
 
     const stay = {
-      type: 'hotel',
+      type: 'lodging',
       name: 'Inn',
       location: 'Paris',
       cost: 80,
@@ -271,7 +274,7 @@ describe('activityTypeFields', () => {
     expect(walking.startTime).toBe(stay.startTime);
     expect(walking.roomNumber).toBeUndefined();
 
-    const backToHotel = applyTypeChange(walking, 'hotel', {});
+    const backToHotel = applyTypeChange(walking, 'lodging', {});
     expect(backToHotel.name).toBe('Inn');
     expect(backToHotel.location).toBe('Paris');
     expect(backToHotel.cost).toBe(80);
@@ -293,6 +296,11 @@ describe('activityTypeFields', () => {
     expect(activityTypeWriteError('car')).toBe('Activity type car is no longer valid');
     expect(activityTypeWriteError(' Car ')).toBe('Activity type car is no longer valid');
     expect(activityTypeWriteError('drive')).toBeNull();
+    expect(ACTIVITY_TYPES).toContain('lodging');
+    expect(ACTIVITY_TYPES).not.toContain('hotel');
+    expect(activityTypeWriteError('hotel')).toBe('Activity type hotel is no longer valid');
+    expect(activityTypeWriteError(' Hotel ')).toBe('Activity type hotel is no longer valid');
+    expect(activityTypeWriteError('lodging')).toBeNull();
     expect(activityTypeWriteError('car_service')).toBeNull();
     expect(activityTypeWriteError('balloon')).toBeNull();
 
@@ -309,7 +317,7 @@ describe('activityTypeFields', () => {
     expect(driving.baggageClaim).toBeUndefined();
 
     const stay = {
-      type: 'hotel',
+      type: 'lodging',
       name: 'Inn',
       location: 'Paris',
       cost: 80,

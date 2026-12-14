@@ -176,9 +176,9 @@ describe('googlePlaceId', () => {
     const changed = await request(app)
       .put(`/api/activities/${created.body._id}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ type: 'hotel' });
+      .send({ type: 'lodging' });
     expect(changed.status).toBe(200);
-    expect(changed.body.type).toBe('hotel');
+    expect(changed.body.type).toBe('lodging');
     expect(changed.body.googlePlaceId).toBe(PLACE_ID);
     expect(changed.body.location).toBe('Bistro');
 

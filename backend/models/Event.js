@@ -32,7 +32,7 @@ const eventSchema = new mongoose.Schema({
   longitude: { type: Number },
   type: {
     type: String,
-    required: true, // 'flight', 'drive', 'train_ferry', 'hotel', etc.
+    required: true, // 'flight', 'drive', 'train_ferry', 'lodging', etc.
     validate: {
       validator(value) {
         return activityTypeWriteError(value) == null;
@@ -74,7 +74,7 @@ const eventSchema = new mongoose.Schema({
   // Type-specific fields (optional, validated in pre-save)
   gate: { type: String },  // For departure
   baggageClaim: { type: String },  // For arrival
-  roomNumber: { type: String },  // For hotel check-in
+  roomNumber: { type: String },  // For lodging check-in
   // Breakout room on an event plan. Trip plans leave this unset.
   roomName: { type: String },
   origin: { type: String },
@@ -107,7 +107,7 @@ eventSchema.pre('save', function (next) {
         if (se.subType == 'arrival' && !se.baggageClaim) validationError = 'Arrival baggage claim required';
       });
       break;
-    case 'hotel':
+    case 'lodging':
       //if (!e.roomNumber) validationError = 'Room number required'; // Room number not assigned until check in,
       if (!e.checkInDate) validationError = 'Check-in date required';
       break;

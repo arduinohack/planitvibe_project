@@ -738,7 +738,7 @@ describe('AI command', () => {
       .send({
         planId,
         name: 'Hotel Le Marais',
-        type: 'hotel',
+        type: 'lodging',
         location: 'Hotel Le Marais, Paris',
         startTime: '2026-10-27T15:00:00.000Z',
         endTime: '2026-10-30T11:00:00.000Z',

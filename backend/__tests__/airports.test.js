@@ -198,7 +198,7 @@ describe('flight leg airport codes', () => {
     const hotel = await request(app)
       .put(`/api/activities/${created.body._id}`)
       .set('Authorization', `Bearer ${ada.token}`)
-      .send({ type: 'hotel' });
+      .send({ type: 'lodging' });
     expect(hotel.status).toBe(200);
     expect(hotel.body.legs).toEqual([]);
     const stored = await Event.findById(created.body._id).lean();

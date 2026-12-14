@@ -321,10 +321,10 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
       });
     }
     const type = typeof req.body?.type === 'string' ? req.body.type.trim().toLowerCase() : '';
-    const confirmationTypes = ['flight', 'train_ferry', 'shuttle', 'cruise', 'hotel'];
+    const confirmationTypes = ['flight', 'train_ferry', 'shuttle', 'cruise', 'lodging'];
     if (!confirmationTypes.includes(type)) {
       return res.status(400).json({
-        message: 'Type must be flight, train_ferry, shuttle, cruise, or hotel',
+        message: 'Type must be flight, train_ferry, shuttle, cruise, or lodging',
       });
     }
     if (typeof req.body?.text !== 'string') {

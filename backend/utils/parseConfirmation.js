@@ -599,7 +599,7 @@ function parseConfirmation(text, type) {
     const booking = bookingToken(labeled(line, bookingLabel));
     if (booking) remember(found, 'bookingReference', booking);
 
-    if (kind === 'hotel') {
+    if (kind === 'lodging') {
       const hotel = cleanPlace(labeled(line, hotelLabel));
       if (hotel && isPlace(hotel) && !parseWhen(hotel)) {
         remember(found, 'name', hotel);
@@ -627,8 +627,8 @@ function parseConfirmation(text, type) {
       }
     }
 
-    const startLabel = kind === 'hotel' ? hotelStart : flightStart;
-    const endLabel = kind === 'hotel' ? hotelEnd : flightEnd;
+    const startLabel = kind === 'lodging' ? hotelStart : flightStart;
+    const endLabel = kind === 'lodging' ? hotelEnd : flightEnd;
     const startValue = labeled(line, startLabel);
     if (startValue) {
       const when = parseWhen(startValue);

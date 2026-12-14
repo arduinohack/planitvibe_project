@@ -161,7 +161,7 @@ describe('parse confirmation', () => {
       .post('/api/activities/parse-confirmation')
       .set('Authorization', `Bearer ${grace.token}`)
       .send({
-        type: 'Hotel',
+        type: 'lodging',
         text: [
           'Hotel: Hilton Paris',
           'Booking reference: H9981',
@@ -442,7 +442,7 @@ describe('parse confirmation', () => {
     const parsed = await request(app)
       .post('/api/activities/parse-confirmation')
       .set('Authorization', `Bearer ${ada.token}`)
-      .send({ text, type: 'hotel' });
+      .send({ text, type: 'lodging' });
 
     expect(parsed.status).toBe(200);
     expect(parsed.body).toEqual({

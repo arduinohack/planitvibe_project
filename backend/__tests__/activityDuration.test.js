@@ -169,14 +169,14 @@ describe('activity start, end, and duration', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({
         name: 'Inn',
-        type: 'hotel',
+        type: 'lodging',
         planId,
         startTime: '2026-07-04T22:00:00.000Z',
         endTime: '2026-07-05T16:00:00.000Z',
       });
 
     expect(created.status).toBe(201);
-    expect(created.body.type).toBe('hotel');
+    expect(created.body.type).toBe('lodging');
     expect(created.body.timeZone).toBe('America/New_York');
     expect(created.body.startTimeZone).toBe('America/New_York');
     expect(created.body.endTimeZone).toBe('America/New_York');
@@ -193,7 +193,7 @@ describe('activity start, end, and duration', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({
         name: 'Inn',
-        type: 'hotel',
+        type: 'lodging',
         planId,
         timeZone: 'America/New_York',
         startTime: '2026-07-04T22:00:00.000Z',

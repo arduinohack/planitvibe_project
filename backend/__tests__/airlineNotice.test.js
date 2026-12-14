@@ -271,7 +271,7 @@ async function seedFlights(token, planId) {
     .send({
       planId,
       name: 'Hayden lodge',
-      type: 'hotel',
+      type: 'lodging',
       location: 'Hayden',
       startTime: '2027-02-07T23:00:00.000Z',
       endTime: '2027-02-08T15:00:00.000Z',
@@ -714,7 +714,7 @@ describe('airline notice local match', () => {
         storedFlight('other-day', { ...outboundFields, flightNumber: 'DL2063' }),
         {
           _id: 'hotel',
-          type: 'hotel',
+          type: 'lodging',
           startTime: '2027-02-08T15:00:00.000Z',
           endTime: '2027-02-08T20:00:00.000Z',
         },

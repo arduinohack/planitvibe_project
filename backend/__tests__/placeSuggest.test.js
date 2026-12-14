@@ -500,7 +500,7 @@ describe('POST /api/plans/:planId/suggest', () => {
     const otherType = await request(app)
       .post(`/api/plans/${planId}/suggest`)
       .set('Authorization', `Bearer ${ada.token}`)
-      .send({ query: 'quiet cafe', activityType: 'hotel', location: 'Paris' });
+      .send({ query: 'quiet cafe', activityType: 'lodging', location: 'Paris' });
     expect(otherType.status).toBe(200);
     expect(placesCalls()).toHaveLength(1);
     expect(placesCalls()[0][1].includedType).toBe('lodging');

@@ -179,7 +179,7 @@ describe('flight numbers', () => {
     const hotel = await request(app)
       .put(`/api/activities/${created.body._id}`)
       .set('Authorization', `Bearer ${ada.token}`)
-      .send({ type: 'hotel' });
+      .send({ type: 'lodging' });
     expect(hotel.status).toBe(200);
     expect(hotel.body.legs).toEqual([]);
   });

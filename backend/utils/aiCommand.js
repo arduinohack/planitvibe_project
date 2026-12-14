@@ -170,7 +170,7 @@ function dayLabel(plan, activity) {
 function hotelLocation(activities) {
   const rows = Array.isArray(activities) ? activities : [];
   for (const row of rows) {
-    if (String(row && row.type || '').toLowerCase() !== 'hotel') continue;
+    if (String(row && row.type || '').toLowerCase() !== 'lodging') continue;
     const location = clip(row.location, 200);
     if (location) return location;
     const name = clip(row.name, 200);
@@ -438,7 +438,7 @@ async function askCommandModel(prompt, apiKey, context) {
   }
 }
 
-const PLACE_TYPES = new Set(['dining', 'hotel', 'attraction', 'tour', 'meal']);
+const PLACE_TYPES = new Set(['dining', 'lodging', 'attraction', 'tour', 'meal']);
 
 function needsPlace(activity) {
   if (!activity) return false;

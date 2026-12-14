@@ -32,7 +32,7 @@ const suggestCache = new Map();
 const INCLUDED_TYPES = {
   dining: 'restaurant',
   meal: 'restaurant',
-  hotel: 'lodging',
+  lodging: 'lodging',
   attraction: 'tourist_attraction',
   tour: 'tourist_attraction',
 };
