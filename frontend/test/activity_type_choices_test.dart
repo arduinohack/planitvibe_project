@@ -18,7 +18,7 @@ void main() {
         'Dining',
         'Drive',
         'Flight',
-        'Hotel',
+        'Hotel/Lodging',
         'Public Transport',
         'Reception',
         'Shuttle',
@@ -34,6 +34,10 @@ void main() {
     expect(choices, isNot(contains('car')));
     expect(activityTypeLabel('public_transport'), 'Public Transport');
     expect(activityTypeLabel('walking_or_cycling'), 'Walking/Cycling');
+    expect(activityTypeLabel('lodging'), 'Hotel/Lodging');
+    expect(activityTypeLabel('hotel'), 'Hotel/Lodging');
+    expect(choices, contains('lodging'));
+    expect(choices, isNot(contains('hotel')));
     expect(activityTypeLabel('train_ferry'), 'Train/Ferry');
     expect(choices, contains('train_ferry'));
     expect(choices, isNot(contains('train')));

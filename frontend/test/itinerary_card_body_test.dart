@@ -9,6 +9,15 @@ Future<void> _setSurface(WidgetTester tester) async {
 }
 
 void main() {
+  test('a guest or a linked activity opens the form read-only', () {
+    expect(
+      activityFormIsReadOnly(canChange: false, linked: false),
+      isTrue,
+    );
+    expect(activityFormIsReadOnly(canChange: true, linked: true), isTrue);
+    expect(activityFormIsReadOnly(canChange: true, linked: false), isFalse);
+  });
+
   testWidgets('an owner tap on the card body opens edit', (tester) async {
     await _setSurface(tester);
     var edits = 0;

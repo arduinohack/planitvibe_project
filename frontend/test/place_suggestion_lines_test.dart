@@ -35,7 +35,7 @@ void main() {
     expect(
       suggestSearchQuery(
         typed: '',
-        activityType: 'hotel',
+        activityType: 'lodging',
         destination: 'Paris',
       ),
       'hotel in Paris',
@@ -97,7 +97,7 @@ void main() {
     expect(
       suggestLockedTypeQuery(
         typed: 'with a pool',
-        activityType: 'hotel',
+        activityType: 'lodging',
         destination: 'Paris',
       ),
       'hotel with a pool in Paris',

@@ -244,11 +244,11 @@ class DetailsListToolbar extends StatelessWidget {
       padding: const EdgeInsets.only(top: 12),
       child: Row(
         children: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => applyDetailsList(controller, numbered: false),
             child: const Text('• List'),
           ),
-          TextButton(
+          OutlinedButton(
             onPressed: () => applyDetailsList(controller, numbered: true),
             child: const Text('1. List'),
           ),

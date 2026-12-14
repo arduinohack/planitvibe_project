@@ -24,7 +24,7 @@ void main() {
     ]) {
       expect(activityTypeOffersPlaceSuggest(type), isTrue, reason: type);
     }
-    for (final type in ['hotel', 'flight', 'drive', 'custom', 'shuttle', '']) {
+    for (final type in ['lodging', 'hotel', 'flight', 'drive', 'custom', 'shuttle', '']) {
       expect(activityTypeOffersPlaceSuggest(type), isFalse, reason: type);
     }
   });
