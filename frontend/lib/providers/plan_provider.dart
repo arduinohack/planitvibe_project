@@ -594,6 +594,7 @@ class AirlineNoticeMatch {
   final String message;
   final List<Map<String, dynamic>> updates;
   final List<Map<String, dynamic>> unmatched;
+  final List<Map<String, dynamic>> dateOptions;
 
   const AirlineNoticeMatch({
     this.status,
@@ -602,6 +603,7 @@ class AirlineNoticeMatch {
     this.message = '',
     this.updates = const [],
     this.unmatched = const [],
+    this.dateOptions = const [],
   });
 }
 
@@ -3156,6 +3158,7 @@ class PlanProvider extends ChangeNotifier {
         message: (data['message'] ?? '').toString().trim(),
         updates: _noticeMaps(data['updates']),
         unmatched: _noticeMaps(data['unmatched']),
+        dateOptions: _noticeMaps(data['dateOptions']),
       );
     } catch (e) {
       logger.e('Error matching an airline notice: $e');

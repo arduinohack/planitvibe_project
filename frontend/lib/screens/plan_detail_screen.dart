@@ -2998,9 +2998,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     final navigator = Navigator.of(context);
-    final result = await showModalBottomSheet<Object>(
+    final result = await showDialog<Object>(
       context: context,
-      isScrollControlled: true,
+      barrierDismissible: false,
       builder: (context) => _AirlineNoticeSheet(planId: widget.plan.id),
     );
     if (!mounted || result == null) return;
@@ -4191,6 +4191,8 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
   String? _error;
   String? _note;
   List<Map<String, dynamic>> _updates = const [];
+  List<Map<String, dynamic>> _dateOptions = const [];
+  List<String?> _dateChoice = const [];
   List<Map<String, dynamic>> _unmatched = const [];
   List<bool> _selected = const [];
 
@@ -4204,17 +4206,75 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
     for (final checked in _selected) {
       if (checked) return true;
     }
+    for (final choice in _dateChoice) {
+      if (choice != null && choice.isNotEmpty) return true;
+    }
     return false;
   }
 
   void _clearProposals() {
-    if (_updates.isEmpty && _unmatched.isEmpty && _note == null) return;
+    if (_updates.isEmpty &&
+        _dateOptions.isEmpty &&
+        _unmatched.isEmpty &&
+        _note == null) {
+      return;
+    }
     setState(() {
       _updates = const [];
+      _dateOptions = const [];
+      _dateChoice = const [];
       _unmatched = const [];
       _selected = const [];
       _note = null;
     });
+  }
+
+  void _chooseDateTarget(int index, String? activityId) {
+    setState(() {
+      final next = List<String?>.from(_dateChoice);
+      while (next.length < _dateOptions.length) {
+        next.add(null);
+      }
+      final chosen = activityId != null && activityId.isNotEmpty
+          ? activityId
+          : null;
+      for (var other = 0; other < next.length; other++) {
+        if (other != index && chosen != null && next[other] == chosen) {
+          next[other] = null;
+        }
+      }
+      if (index < next.length) next[index] = chosen;
+      _dateChoice = next;
+    });
+  }
+
+  List<Map<String, dynamic>> _chosenUpdates() {
+    final chosen = <Map<String, dynamic>>[];
+    final used = <String>{};
+    for (var index = 0; index < _updates.length; index++) {
+      if (index >= _selected.length || !_selected[index]) continue;
+      chosen.add(_updates[index]);
+      final id = _airlineNoticeText(_updates[index], 'activityId');
+      if (id.isNotEmpty) used.add(id);
+    }
+    for (var index = 0; index < _dateOptions.length; index++) {
+      if (index >= _dateChoice.length) continue;
+      final id = _dateChoice[index] ?? '';
+      if (id.isEmpty || used.contains(id)) continue;
+      used.add(id);
+      final option = _dateOptions[index];
+      chosen.add({
+        'activityId': id,
+        'reason': 'Schedule change',
+        'flightNumber': _airlineNoticeText(option, 'flightNumber'),
+        'origin': _airlineNoticeText(option, 'origin'),
+        'destination': _airlineNoticeText(option, 'destination'),
+        'start': _airlineNoticeText(option, 'start'),
+        'end': _airlineNoticeText(option, 'end'),
+        'bookingReference': _airlineNoticeText(option, 'bookingReference'),
+      });
+    }
+    return chosen;
   }
 
   Future<void> _find() async {
@@ -4255,6 +4315,8 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
         _loading = false;
         _error = result.error ?? 'Could not read the airline notice';
         _updates = const [];
+        _dateOptions = const [];
+        _dateChoice = const [];
         _unmatched = const [];
         _selected = const [];
       });
@@ -4265,6 +4327,8 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
         _loading = false;
         _error = _noticeReadError;
         _updates = const [];
+        _dateOptions = const [];
+        _dateChoice = const [];
         _unmatched = const [];
         _selected = const [];
         _note = null;
@@ -4275,9 +4339,11 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
       _loading = false;
       _error = null;
       _updates = result.updates;
+      _dateOptions = result.dateOptions;
+      _dateChoice = List<String?>.filled(result.dateOptions.length, null);
       _unmatched = result.unmatched;
       _selected = List<bool>.filled(result.updates.length, true);
-      _note = result.updates.isEmpty
+      _note = result.updates.isEmpty && result.dateOptions.isEmpty
           ? (result.message.isEmpty ? 'No matching flights' : result.message)
           : null;
     });
@@ -4285,12 +4351,7 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
 
   Future<void> _apply() async {
     if (_loading || !_canApply) return;
-    final chosen = <Map<String, dynamic>>[];
-    for (var index = 0; index < _updates.length; index++) {
-      if (index < _selected.length && _selected[index]) {
-        chosen.add(_updates[index]);
-      }
-    }
+    final chosen = _chosenUpdates();
     if (chosen.isEmpty) return;
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
@@ -4327,107 +4388,160 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
     Navigator.pop(context, true);
   }
 
+  List<Map<String, dynamic>> _dateCandidates(Map<String, dynamic> option) {
+    final raw = option['candidates'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottom),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _sheetHeading(context, 'Airline notice'),
-            const SizedBox(height: 12),
-            const Text(
-              'Paste an airline notice. Review each flight, then apply the ones you want.',
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _textController,
-              decoration: const InputDecoration(
-                hintText: 'Paste the airline notice',
-              ),
-              minLines: 4,
-              maxLines: 8,
-              onChanged: (_) => _clearProposals(),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: _loading ? null : _find,
-                child: const Text('Find updates'),
-              ),
-            ),
-            if (_note != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _note!,
-                  style: const TextStyle(fontSize: 16),
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    var width = screenWidth - 80;
+    if (width < 300) width = screenWidth - 32;
+    if (width > 560) width = 560;
+    final reviewReady = _updates.isNotEmpty || _dateOptions.isNotEmpty;
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        title: _sheetHeading(context, 'Airline notice'),
+        content: SizedBox(
+          width: width,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Paste an airline notice. Review each flight, then apply the ones you want.',
                 ),
-              ),
-            if (_updates.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              for (var index = 0; index < _updates.length; index++)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: index < _selected.length && _selected[index],
-                  onChanged: _loading
-                      ? null
-                      : (value) {
-                          setState(() {
-                            if (index < _selected.length) {
-                              _selected[index] = value ?? false;
-                            }
-                          });
-                        },
-                  title: Text(_airlineNoticeRoute(_updates[index])),
-                  subtitle: Text(
-                    [
-                      _airlineNoticeSpan(_updates[index]),
-                      _airlineNoticeConfirmation(_updates[index]),
-                      _airlineNoticeText(_updates[index], 'reason'),
-                    ].where((line) => line.isNotEmpty).join('\n'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _textController,
+                  decoration: const InputDecoration(
+                    hintText: 'Paste the airline notice',
+                  ),
+                  minLines: 4,
+                  maxLines: 8,
+                  onChanged: (_) => _clearProposals(),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: _loading ? null : _find,
+                    child: const Text('Find updates'),
                   ),
                 ),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: _loading || !_canApply ? null : _apply,
-                    child: const Text('Apply selected'),
+                if (_note != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      _note!,
+                      style: const TextStyle(fontSize: 16),
+                    ),
                   ),
-                  TextButton(
-                    onPressed: _loading ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel'),
-                  ),
+                if (_updates.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  for (var index = 0; index < _updates.length; index++)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: index < _selected.length && _selected[index],
+                      onChanged: _loading
+                          ? null
+                          : (value) {
+                              setState(() {
+                                if (index < _selected.length) {
+                                  _selected[index] = value ?? false;
+                                }
+                              });
+                            },
+                      title: Text(_airlineNoticeRoute(_updates[index])),
+                      subtitle: Text(
+                        [
+                          _airlineNoticeSpan(_updates[index]),
+                          _airlineNoticeConfirmation(_updates[index]),
+                          _airlineNoticeText(_updates[index], 'reason'),
+                        ].where((line) => line.isNotEmpty).join('\n'),
+                      ),
+                    ),
                 ],
-              ),
-            ],
-            if (_unmatched.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Not on this plan',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              const SizedBox(height: 4),
-              for (final item in _unmatched)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(_airlineNoticeDetail(item)),
-                ),
-            ],
-            if (_loading) const LinearProgressIndicator(),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _error!,
-                  style: const TextStyle(color: Colors.red),
-                ),
-              ),
-          ],
+                if (_dateOptions.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Other flights on this date',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  for (var index = 0; index < _dateOptions.length; index++) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_airlineNoticeDetail(_dateOptions[index])),
+                    ),
+                    for (final candidate in _dateCandidates(_dateOptions[index]))
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: index < _dateChoice.length &&
+                            _dateChoice[index] ==
+                                _airlineNoticeText(candidate, 'activityId'),
+                        onChanged: _loading
+                            ? null
+                            : (value) {
+                                final id = _airlineNoticeText(
+                                  candidate,
+                                  'activityId',
+                                );
+                                _chooseDateTarget(
+                                  index,
+                                  value == true ? id : null,
+                                );
+                              },
+                        title: Text(_airlineNoticeRoute(candidate)),
+                        subtitle: Text(_airlineNoticeSpan(candidate)),
+                      ),
+                  ],
+                ],
+                if (reviewReady)
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: _loading || !_canApply ? null : _apply,
+                        child: const Text('Apply selected'),
+                      ),
+                      TextButton(
+                        onPressed: _loading ? null : () => Navigator.pop(context),
+                        child: const Text('Cancel'),
+                      ),
+                    ],
+                  ),
+                if (_unmatched.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Not on this plan',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final item in _unmatched)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(_airlineNoticeDetail(item)),
+                    ),
+                ],
+                if (_loading) const LinearProgressIndicator(),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
