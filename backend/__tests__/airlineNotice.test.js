@@ -639,4 +639,95 @@ describe('airline notice local match', () => {
       '2027-02-13T12:00',
     ]);
   });
+
+  test('a second leg on the same date is offered to the remaining flight', () => {
+    const matched = matchNoticeLegs(
+      [
+        extractedLeg(),
+        extractedLeg({
+          flightNumber: 'DL9999',
+          origin: 'Boston',
+          destination: 'Miami',
+          originCode: '',
+          destinationCode: '',
+          start: '2027-02-07T15:00',
+          end: '2027-02-07T18:00',
+        }),
+      ],
+      [
+        storedFlight('clear', { ...outboundFields, flightNumber: 'DL2063' }),
+        storedFlight('same-day', {
+          origin: 'Denver',
+          destination: 'Chicago',
+          originCode: 'DEN',
+          destinationCode: 'ORD',
+          flightNumber: 'UA100',
+          departure: '2027-02-08T02:30:00.000Z',
+          arrival: '2027-02-08T04:00:00.000Z',
+        }),
+        storedFlight('other-day', {
+          ...outboundFields,
+          flightNumber: 'DL1',
+          departure: OLD_RET_START,
+          arrival: OLD_RET_END,
+        }),
+      ],
+      ZONE,
+    );
+    expect(matched.matches.map((row) => row.activityId)).toEqual(['clear']);
+    expect(matched.dateOptions).toEqual([{
+      flightNumber: 'DL9999',
+      origin: 'Boston',
+      destination: 'Miami',
+      start: '2027-02-07T15:00',
+      end: '2027-02-07T18:00',
+      bookingReference: 'HBBMCN',
+      date: '2027-02-07',
+      candidates: [{
+        activityId: 'same-day',
+        flightNumber: 'UA100',
+        origin: 'Denver',
+        destination: 'Chicago',
+        start: '2027-02-07T21:30',
+        end: '2027-02-07T23:00',
+      }],
+    }]);
+    expect(matched.unmatched).toEqual([]);
+  });
+
+  test('a leg with no flight on that date stays unmatched', () => {
+    const matched = matchNoticeLegs(
+      [extractedLeg({
+        flightNumber: 'DL9999',
+        date: '2027-02-08',
+        origin: 'Denver',
+        destination: 'Seattle',
+        originCode: '',
+        destinationCode: '',
+        start: '2027-02-08T09:00',
+        end: '2027-02-08T11:30',
+        confirmation: '',
+      })],
+      [
+        storedFlight('other-day', { ...outboundFields, flightNumber: 'DL2063' }),
+        {
+          _id: 'hotel',
+          type: 'hotel',
+          startTime: '2027-02-08T15:00:00.000Z',
+          endTime: '2027-02-08T20:00:00.000Z',
+        },
+      ],
+      ZONE,
+    );
+    expect(matched.matches).toEqual([]);
+    expect(matched.dateOptions).toEqual([]);
+    expect(matched.unmatched).toEqual([{
+      flightNumber: 'DL9999',
+      origin: 'Denver',
+      destination: 'Seattle',
+      start: '2027-02-08T09:00',
+      end: '2027-02-08T11:30',
+      reason: 'Not on this plan',
+    }]);
+  });
 });

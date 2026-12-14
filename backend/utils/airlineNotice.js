@@ -341,8 +341,58 @@ function unmatchedFromLeg(leg) {
   return item;
 }
 
+function activityPlanDate(activity, zone) {
+  const legs = Array.isArray(activity && activity.legs) ? activity.legs : [];
+  const start = (activity && activity.startTime) || (legs[0] && legs[0].departure);
+  if (!start) return '';
+  const date = start instanceof Date ? start : new Date(start);
+  if (Number.isNaN(date.getTime())) return '';
+  const local = DateTime.fromJSDate(date, { zone: 'utc' }).setZone(validZone(zone));
+  if (!local.isValid) return '';
+  return local.toISODate() || '';
+}
+
+function dateCandidates(activities, used, date, zone) {
+  const choices = [];
+  const seen = new Set();
+  const list = Array.isArray(activities) ? activities : [];
+  for (const activity of list) {
+    if (!isFlight(activity)) continue;
+    const id = String(activity && activity._id || '');
+    if (!id || used.has(id) || seen.has(id)) continue;
+    if (activityPlanDate(activity, zone) !== date) continue;
+    seen.add(id);
+    const legs = Array.isArray(activity.legs) ? activity.legs : [];
+    const summary = flightSummary(activity, legs[0] || {});
+    choices.push({
+      activityId: summary.id,
+      flightNumber: summary.flightNumber || '',
+      origin: summary.origin || '',
+      destination: summary.destination || '',
+      start: summary.start || '',
+      end: summary.end || '',
+    });
+    if (choices.length >= NOTICE_LIMIT) break;
+  }
+  return choices;
+}
+
+function dateOptionFromLeg(leg, candidates) {
+  return {
+    flightNumber: leg.flightNumber || '',
+    origin: leg.origin || '',
+    destination: leg.destination || '',
+    start: leg.start || '',
+    end: leg.end || '',
+    bookingReference: confirmationCode(leg.confirmation),
+    date: leg.date || '',
+    candidates,
+  };
+}
+
 // Match priority: flight number and date, then airport codes and date, then names and date.
-function matchNoticeLegs(legs, activities) {
+// Legs that miss those tiers can target other flights on the same plan-zone date.
+function matchNoticeLegs(legs, activities, zone) {
   const candidates = flightCandidates(activities);
   const used = new Set();
   const matches = [];
@@ -375,14 +425,22 @@ function matchNoticeLegs(legs, activities) {
     }
     pending = still;
   }
+  const dateOptions = [];
   const unmatched = [];
   for (const leg of pending) {
+    const choices = leg.date
+      ? dateCandidates(activities, used, leg.date, zone)
+      : [];
+    if (choices.length && dateOptions.length < NOTICE_LIMIT) {
+      dateOptions.push(dateOptionFromLeg(leg, choices));
+      continue;
+    }
     const item = unmatchedFromLeg(leg);
     if (!item) continue;
     unmatched.push(item);
     if (unmatched.length >= NOTICE_LIMIT) break;
   }
-  return { matches, unmatched };
+  return { matches, unmatched, dateOptions };
 }
 
 async function askNoticeModel(prompt, key, context) {
@@ -513,16 +571,22 @@ async function proposeAirlineNotice({ plan, text, aiClient, userId }) {
     secret: modelKey,
   });
   const flights = await loadFlights(planId);
-  const built = matchNoticeLegs(legs, flights);
-  if (!built.matches.length) {
+  const built = matchNoticeLegs(legs, flights, plan && plan.timeZone);
+  const dateOptions = built.dateOptions || [];
+  if (!built.matches.length && !dateOptions.length) {
     return {
       status: 200,
-      body: { message: NO_MATCH, updates: [], unmatched: built.unmatched },
+      body: {
+        message: NO_MATCH,
+        updates: [],
+        unmatched: built.unmatched,
+        dateOptions,
+      },
     };
   }
   return {
     status: 200,
-    body: { updates: built.matches, unmatched: built.unmatched },
+    body: { updates: built.matches, unmatched: built.unmatched, dateOptions },
   };
 }
 
