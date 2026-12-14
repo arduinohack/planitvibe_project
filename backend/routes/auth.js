@@ -666,6 +666,15 @@ router.patch('/users/:userId', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'timeFormat must be 12 or 24' });
     }
     if (timeFormat.present) user.timeFormat = timeFormat.value;
+    if (Object.prototype.hasOwnProperty.call(updates, 'boatNavigation')) {
+      const chart = String(updates.boatNavigation || '').trim().toLowerCase();
+      if (chart !== 'cmap' && chart !== 'navionics' && chart !== 'google_maps') {
+        return res.status(400).json({
+          message: 'boatNavigation must be cmap, navionics, or google_maps',
+        });
+      }
+      user.boatNavigation = chart;
+    }
 
     await user.save();
 

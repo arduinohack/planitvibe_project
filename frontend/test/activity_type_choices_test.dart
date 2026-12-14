@@ -11,6 +11,7 @@ void main() {
       [
         'Activity',
         'Attraction',
+        'Boating',
         'Car Service',
         'Ceremony',
         'Cruise',
@@ -38,6 +39,24 @@ void main() {
     expect(activityTypeLabel('hotel'), 'Hotel/Lodging');
     expect(choices, contains('lodging'));
     expect(choices, isNot(contains('hotel')));
+    expect(activityTypeLabel('boating'), 'Boating');
+    expect(choices, contains('boating'));
+    expect(
+      activityTypeFieldSet('boating'),
+      activityTypeFieldSet('drive'),
+    );
+    expect(
+      activityTypeFieldSet('boating'),
+      activityTypeFieldSet('public_transport'),
+    );
+    expect(
+      activityTypeFieldSet('boating'),
+      activityTypeFieldSet('walking_or_cycling'),
+    );
+    expect(activityTypeFieldSet('boating'), isNot(contains('roomNumber')));
+    expect(activityTypeFieldSet('boating'), isNot(contains('route')));
+    expect(activityTypeFieldSet('boating'), isNot(contains('legs')));
+    expect(activityTypeFieldSet('flight'), contains('legs'));
     expect(activityTypeLabel('train_ferry'), 'Train/Ferry');
     expect(choices, contains('train_ferry'));
     expect(choices, isNot(contains('train')));

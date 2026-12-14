@@ -34,6 +34,9 @@ class PlanPdfRow {
   /// Caption under the map. Empty uses the activity name and location.
   final String mapCaption;
 
+  /// Titled shortcuts. The label is the page title, or the URL when none was found.
+  final List<PlanPdfLink> links;
+
   /// Same labels as the plan screen, including Night when set.
   final String weather;
 
@@ -62,9 +65,18 @@ class PlanPdfRow {
     this.mapImage,
     this.mapKey = '',
     this.mapCaption = '',
+    this.links = const [],
     this.weather = '',
     this.includeRow = true,
   });
+}
+
+/// One activity link printed as a shortcut.
+class PlanPdfLink {
+  final String label;
+  final String url;
+
+  const PlanPdfLink({required this.label, required this.url});
 }
 
 /// File name taken from the plan name, safe to share or download.
@@ -122,7 +134,15 @@ const _pdfColumns = [
   _PdfColumn('Baggage claim', _baggageClaimCell),
   _PdfColumn('Room number', _roomNumberCell),
   _PdfColumn('Service provider', _serviceProviderCell),
+  _PdfColumn('Link', _linksCell),
 ];
+
+String _linksCell(PlanPdfRow row) {
+  return [
+    for (final link in row.links)
+      if (link.label.trim().isNotEmpty) link.label.trim(),
+  ].join('\n');
+}
 
 String _typeCell(PlanPdfRow row) => row.type;
 String _nameCell(PlanPdfRow row) {
@@ -414,7 +434,10 @@ pw.Table _dayTable(
     headers: [for (final column in columns) column.heading],
     data: [
       for (final row in activities)
-        [for (final column in columns) _tableCell(column.value(row))],
+        [
+          for (final column in columns)
+            column.heading == 'Link' ? row.links : _tableCell(column.value(row)),
+        ],
     ],
     border: pw.TableBorder.all(width: 0.4),
     headerStyle: pw.TextStyle(
@@ -430,6 +453,29 @@ pw.Table _dayTable(
     cellPadding: const pw.EdgeInsets.all(4),
     columnWidths: columnWidths,
     tableWidth: pw.TableWidth.min,
+    cellBuilder: (index, cell, rowNum) => _pdfLinkWidgets(cell, bodySize),
+  );
+}
+
+pw.Widget? _pdfLinkWidgets(dynamic cell, double bodySize) {
+  if (cell is! List<PlanPdfLink>) return null;
+  if (cell.isEmpty) return pw.SizedBox();
+  return pw.Column(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      for (final link in cell)
+        pw.UrlLink(
+          destination: link.url,
+          child: pw.Text(
+            link.label,
+            style: pw.TextStyle(
+              fontSize: bodySize,
+              color: PdfColors.blue,
+              decoration: pw.TextDecoration.underline,
+            ),
+          ),
+        ),
+    ],
   );
 }
 

@@ -41,6 +41,7 @@ void main() {
               );
               savedPlaceId.text = selection.googlePlaceId;
               savedName.text = selection.placeName;
+              location.text = selection.location;
             },
           ),
         ),
@@ -56,7 +57,7 @@ void main() {
 
     expect(savedPlaceId.text, placeId);
     expect(savedName.text, 'Hydro, OK');
-    expect(location.text, 'Old street');
+    expect(location.text, 'Hydro, OK');
     expect(
       selectedPlaceLabel(placeName: savedName.text, placeId: savedPlaceId.text),
       'Hydro, OK',

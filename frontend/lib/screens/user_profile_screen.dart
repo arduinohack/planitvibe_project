@@ -5,6 +5,7 @@ import '../config/config.dart';
 import '../utils/logger.dart';
 import '../providers/user_provider.dart'; // For update
 import '../models/user.dart'; // User model with Address/Preferences
+import '../utils/boat_navigation.dart';
 import '../widgets/header_stencil.dart';
 
 class UserProfileScreen extends StatefulWidget {
@@ -30,6 +31,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   bool _smsNotifications = false;
   String _temperatureUnit = 'f';
   String _timeFormat = '12';
+  String _boatNavigation = boatNavigationDefault;
   late TextEditingController _directionsBufferController;
   int _savedBufferHours = AppConfig.defaultDirectionsBufferHours;
   bool _bufferReady = false;
@@ -66,6 +68,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     _smsNotifications = _currentUser.notificationPreferences.sms;
     _temperatureUnit = _currentUser.temperatureUnit;
     _timeFormat = _currentUser.timeFormat;
+    _boatNavigation = boatNavigationValue(_currentUser.boatNavigation);
     _directionsBufferController = TextEditingController(
       text: '${AppConfig.defaultDirectionsBufferHours}',
     );
@@ -421,6 +424,30 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
+                const Text('Boat navigation'),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: _boatNavigation,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    helperText: 'Chart opened from a Boating activity',
+                  ),
+                  items: [
+                    for (final choice in boatNavigationChoices)
+                      DropdownMenuItem(
+                        value: choice,
+                        child: Text(boatNavigationLabel(choice)),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => _boatNavigation = value);
+                    if (value != _currentUser.boatNavigation) {
+                      setState(() => _hasChanges = true);
+                    }
+                  },
+                ),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: _directionsBufferController,
                   decoration: const InputDecoration(
@@ -497,6 +524,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       }
       if (_timeFormat != _currentUser.timeFormat) {
         updates['timeFormat'] = _timeFormat;
+      }
+      if (_boatNavigation != _currentUser.boatNavigation) {
+        updates['boatNavigation'] = _boatNavigation;
       }
       final bufferHours = _enteredBufferHours();
       var bufferChanged = false;

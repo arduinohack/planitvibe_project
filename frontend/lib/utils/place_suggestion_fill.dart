@@ -37,11 +37,14 @@ ActivitySuggestionFill fillActivityFromSuggestion({
 }) {
   final name = placeName.trim();
   final place = address.trim();
+  final nextLocation = name.isNotEmpty
+      ? name
+      : (place.isNotEmpty ? place : currentLocation);
   return ActivitySuggestionFill(
     name: name.isEmpty ? currentName : name,
-    location: place.isEmpty ? currentLocation : place,
+    location: nextLocation,
     googlePlaceId: placeId.trim(),
     details: appendSuggestionSummary(currentDetails, summary),
-    setLocation: place.isNotEmpty,
+    setLocation: name.isNotEmpty || place.isNotEmpty,
   );
 }

@@ -114,18 +114,24 @@ class FlightLeg {
 class UrlLink {
   final String linkName; // Optional label (e.g., 'JFK Map')
   final String linkUrl; // The link (e.g., 'https://maps.google.com/?q=JFK')
+  final String linkTitle; // Page title fetched for this URL
 
-  UrlLink({this.linkName = '', required this.linkUrl});
+  UrlLink({this.linkName = '', this.linkTitle = '', required this.linkUrl});
 
   factory UrlLink.fromJson(Map<String, dynamic> json) {
     return UrlLink(
       linkName: json['linkName'] ?? '',
+      linkTitle: json['linkTitle'] ?? '',
       linkUrl: json['linkUrl'] ?? '',
     );
   }
 
   Map<String, dynamic> toJson() {
-    return {'linkName': linkName, 'linkUrl': linkUrl};
+    return {
+      'linkName': linkName,
+      'linkUrl': linkUrl,
+      'linkTitle': linkTitle,
+    };
   }
 }
 
@@ -430,7 +436,6 @@ class Activity {
       duration: _storedDurationMinutes(json['durationMinutes']),
       endTime: json['endTime'] != null ? DateTime.parse(json['endTime']) : null,
       activityNum: json['eventNum'],
-      status: json['status'] ?? 'draft',
       missingFields: List<String>.from(json['missingFields'] ?? []),
       subActivities: (json['subEvents'] as List<dynamic>? ?? [])
           .map((e) => SubActivity.fromJson(e as Map<String, dynamic>))
@@ -495,7 +500,6 @@ class Activity {
       'duration': effectiveDuration?.inMinutes ?? 0, // Use adjusted duration
       'endTime': endTime?.toIso8601String(),
       'eventNum': activityNum ?? 0,
-      'status': status ?? 'draft',
       'missingFields': missingFields ?? [],
       'subEvents': subActivities.map((e) => e.toJson()).toList(),
       'urlLinks': urlLinks.map((e) => e.toJson()).toList(),
@@ -541,6 +545,8 @@ class Activity {
       case 'drive':
       case 'car':
         return ActivityType.drive;
+      case 'boating':
+        return ActivityType.boating;
       case 'public_transport':
       case 'publictransport':
         return ActivityType.publicTransport;

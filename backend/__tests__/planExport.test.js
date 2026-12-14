@@ -34,7 +34,6 @@ const fields = [
   'baggageClaim',
   'roomNumber',
   'serviceProvider',
-  'status',
   'customType',
   'urlLinks',
 ];
@@ -166,7 +165,7 @@ async function seedPlan(owner) {
     serviceProvider: 'Hertz',
     status: 'complete',
     customType: 'shuttle',
-    urlLinks: [{ linkName: 'Map', linkUrl: 'https://example.com/map' }],
+    urlLinks: [{ linkName: 'Map', linkUrl: 'https://example.com/map', linkTitle: 'Example Map' }],
   });
   await Event.updateOne(
     { _id: 'gap-row' },
@@ -238,9 +237,8 @@ describe('plan export', () => {
       '3',
       '101',
       'Hertz',
-      'complete',
       'shuttle',
-      '[{"linkName":"Map","linkUrl":"https://example.com/map"}]',
+      '[{"linkName":"Map","linkUrl":"https://example.com/map","linkTitle":"Example Map"}]',
     ]);
     expect(exported.text).not.toContain('activity-should-stay-out');
     expect(exported.text).not.toContain('Elsewhere');

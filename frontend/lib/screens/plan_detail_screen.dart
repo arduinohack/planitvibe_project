@@ -23,6 +23,7 @@ import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/ai_command_history.dart';
 import '../utils/activity_chain.dart';
+import '../utils/activity_link.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/activity_time.dart';
 import '../utils/clock_format.dart';
@@ -30,6 +31,7 @@ import '../utils/airport_catalog.dart';
 import '../utils/airports.dart';
 import '../utils/details_markdown.dart';
 import '../utils/event_rooms.dart';
+import '../utils/boat_navigation.dart';
 import '../utils/flight_path.dart';
 import '../utils/itinerary_cache.dart';
 import '../utils/itinerary_cache_binding.dart';
@@ -58,6 +60,7 @@ const activityTypes = [
   'flight',
   'train_ferry',
   'drive',
+  'boating',
   'car_service',
   'public_transport',
   'walking_or_cycling',
@@ -77,6 +80,7 @@ const _activityTypeLabels = {
   'flight': 'Flight',
   'train_ferry': 'Train/Ferry',
   'drive': 'Drive',
+  'boating': 'Boating',
   // Stored car rows still display as Drive until migrate-car-to-drive.js runs.
   'car': 'Drive',
   'car_service': 'Car Service',
@@ -126,6 +130,7 @@ enum _ActivityInput {
 /// booking reference, and details. These sets add the fields a type keeps.
 const _locationTypes = {
   'drive',
+  'boating',
   'car_service',
   'carservice',
   'public_transport',
@@ -145,6 +150,7 @@ const _locationTypes = {
 
 const _placeIdTypes = {
   'drive',
+  'boating',
   'car_service',
   'carservice',
   'public_transport',
@@ -208,6 +214,27 @@ bool _typeUsesServiceProvider(String type) =>
 
 bool _typeUsesCustomType(String type) => _storedTypeKey(type) == 'custom';
 
+/// Fields the form keeps for [type]. Boating matches Drive.
+Set<String> activityTypeFieldSet(String type) {
+  return {
+    'name',
+    'start',
+    'end',
+    'duration',
+    'details',
+    'cost',
+    'bookingReference',
+    if (_typeUsesLinks(type)) 'links',
+    if (_typeUsesLocation(type)) 'location',
+    if (_typeUsesPlaceId(type)) 'googlePlaceId',
+    if (_typeUsesRoom(type)) 'roomNumber',
+    if (_typeUsesRoutePlaces(type)) 'route',
+    if (_typeUsesFlightFields(type)) 'legs',
+    if (_typeUsesServiceProvider(type)) 'serviceProvider',
+    if (_typeUsesShuttleFields(type)) 'originCountry',
+  };
+}
+
 /// Suggest a Place is offered only for these stored activity types.
 const suggestPlaceActivityTypes = <String>{
   'activity',
@@ -222,8 +249,8 @@ bool activityTypeOffersPlaceSuggest(String type) {
   return suggestPlaceActivityTypes.contains(type.trim().toLowerCase());
 }
 
-/// Status and links are shared storage. A plain Activity does not show them.
-bool _typeUsesStatusOrLinks(String type) {
+/// Links are shared storage. A plain Activity does not show them.
+bool _typeUsesLinks(String type) {
   final key = _storedTypeKey(type);
   return key.isNotEmpty && key != 'activity';
 }
@@ -554,19 +581,6 @@ String _detailsLabel(Activity activity, {bool richText = false}) {
   return shown;
 }
 
-String? _cardStatusLabel(String? status) {
-  final text = status?.trim() ?? '';
-  if (text.isEmpty) return null;
-  switch (text.toLowerCase()) {
-    case 'draft':
-      return 'Draft';
-    case 'complete':
-      return 'Complete';
-    default:
-      return text;
-  }
-}
-
 /// Card and PDF duration. Hours are not padded. Minutes are always two digits.
 String _cardHoursAndMinutes(int minutes) {
   final negative = minutes < 0;
@@ -811,16 +825,17 @@ _ActivityCardContent _activityCardContent(
   if (_typeUsesServiceProvider(storedType)) {
     _addCardLine(below, 'Service provider', activity.serviceProvider);
   }
-  if (_typeUsesStatusOrLinks(storedType)) {
-    final status = activity.status?.trim().toLowerCase() ?? '';
-    if (status.isNotEmpty && status != 'draft') {
-      _addCardLine(below, 'Status', _cardStatusLabel(activity.status));
-    }
+  if (_typeUsesLinks(storedType)) {
     for (final link in activity.urlLinks) {
       final url = link.linkUrl.trim();
       if (url.isEmpty) continue;
-      final name = link.linkName.trim();
-      _addCardLine(below, 'Link', name.isEmpty ? url : '$name ($url)');
+      final label = activityLinkLabel(
+        linkTitle: link.linkTitle,
+        linkName: link.linkName,
+        linkUrl: url,
+      );
+      if (label.isEmpty) continue;
+      below.add(_ActivityLinkShortcut(label: label, url: url));
     }
   }
   if (_typeUsesCustomType(storedType)) {
@@ -917,6 +932,50 @@ class ItineraryDragHandle extends StatelessWidget {
   }
 }
 
+class _ActivityLinkShortcut extends StatelessWidget {
+  final String label;
+  final String url;
+
+  const _ActivityLinkShortcut({required this.label, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      color: Theme.of(context).colorScheme.primary,
+      decoration: TextDecoration.underline,
+    );
+    return Text.rich(
+      TextSpan(
+        children: [
+          const TextSpan(
+            text: 'Link: ',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: GestureDetector(
+              onTap: () => _openActivityLink(url),
+              behavior: HitTestBehavior.opaque,
+              child: Text(label, style: style),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _openActivityLink(String url) async {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || !uri.hasScheme) return;
+  try {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (error) {
+    logger.e('Could not open link: $error');
+  }
+}
+
 /// Driving directions when the activity has a stored Google Place ID.
 /// The maps URL is built on the device from that id. Opening it still needs a maps app.
 /// [originStop] adds that stop as the driving origin.
@@ -940,6 +999,22 @@ Uri? _activityDirectionsUri(Activity activity, {Activity? originStop}) {
     }
   }
   return Uri.https('www.google.com', '/maps/dir/', query);
+}
+
+/// Map icon target. Boating opens the user's chart. Other types stay on driving directions.
+Uri? activityMapIconUri(
+  Activity activity, {
+  String boatNavigation = boatNavigationDefault,
+  Activity? originStop,
+}) {
+  if (_storedTypeKey(_activityStoredType(activity)) == 'boating') {
+    return boatNavigationUri(
+      service: boatNavigation,
+      googlePlaceId: activity.googlePlaceId,
+      location: activity.location ?? '',
+    );
+  }
+  return _activityDirectionsUri(activity, originStop: originStop);
 }
 
 class _PlusArrowIcon extends StatelessWidget {
@@ -1619,7 +1694,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       includeRoomName: draft.roomName != null,
       roomName: draft.roomName ?? '',
       serviceProvider: draft.serviceProvider,
-      status: draft.status,
       urlLinks: draft.urlLinks,
       insertAfter: insertAfter,
       insertBefore: insertBefore,
@@ -2486,6 +2560,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       Provider.of<PlanProvider>(context, listen: false),
     );
     final pathStops = flightPathStops(activity);
+    final boatService = Provider.of<UserProvider>(context, listen: true)
+            .currentUser
+            ?.boatNavigation ??
+        boatNavigationDefault;
+    final mapUri = activityMapIconUri(activity, boatNavigation: boatService);
     final cardLines = _activityCardContent(
       activity,
       times,
@@ -2536,13 +2615,23 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                         fontWeight: FontWeight.w500,
                       ),
                     );
+                    final showFlightPath = pathStops.length >= 2;
                     final actions = <Widget>[
-                      if (_activityDirectionsUri(activity) != null)
+                      if (showFlightPath || mapUri != null)
                         IconButton(
-                          tooltip: 'Directions',
+                          tooltip: showFlightPath ? 'Flight path' : 'Directions',
                           visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.map),
-                          onPressed: () => _openDirections(activity),
+                          onPressed: () {
+                            if (showFlightPath) {
+                              _openFlightPath(pathStops);
+                            } else if (_storedTypeKey(_activityStoredType(activity)) ==
+                                'boating') {
+                              _openBoatChart(mapUri!);
+                            } else {
+                              _openDirections(activity);
+                            }
+                          },
                         ),
                       if (activityId != null && activityId.isNotEmpty) ...[
                         IconButton(
@@ -2691,26 +2780,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     spacing: 8,
                     runSpacing: 4,
                     children: cardLines.below,
-                  ),
-                if (pathStops.length >= 2)
-                  FlightPathMap(
-                    planId: widget.plan.id,
-                    stops: pathStops,
-                    token: Provider.of<UserProvider>(
-                      context,
-                      listen: false,
-                    ).token,
-                    load: (stops) => Provider.of<PlanProvider>(
-                      context,
-                      listen: false,
-                    ).fetchPlanFlightMap(
-                      planId: widget.plan.id,
-                      stops: [for (final stop in stops) stop.token],
-                      token: Provider.of<UserProvider>(
-                        context,
-                        listen: false,
-                      ).token,
-                    ),
                   ),
               ],
             ),
@@ -2986,6 +3055,57 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       ),
     );
     if (restored == true && mounted) await _load();
+  }
+
+  Future<void> _openFlightPath(List<FlightStop> stops) async {
+    if (stops.length < 2) return;
+    final token = Provider.of<UserProvider>(context, listen: false).token;
+    final plans = Provider.of<PlanProvider>(context, listen: false);
+    final planId = widget.plan.id;
+    final caption = flightPathCaption(stops);
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(caption.isEmpty ? 'Flight path' : caption),
+        content: SizedBox(
+          width: 420,
+          child: FlightPathMap(
+            planId: planId,
+            stops: stops,
+            token: token,
+            load: (next) => plans.fetchPlanFlightMap(
+              planId: planId,
+              stops: [for (final stop in next) stop.token],
+              token: token,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openBoatChart(Uri uri) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Could not open directions')),
+        );
+      }
+    } catch (error) {
+      logger.e('Could not open boat chart: $error');
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open directions')),
+      );
+    }
   }
 
   Future<void> _openDirections(Activity activity) async {
@@ -3749,8 +3869,26 @@ PlanPdfRow _pdfActivityRow(
     mapImage: map.image,
     mapKey: map.key,
     mapCaption: map.caption,
+    links: _pdfLinks(activity),
     weather: activity.weather?.pdfLine ?? '',
   );
+}
+
+List<PlanPdfLink> _pdfLinks(Activity activity) {
+  if (!_typeUsesLinks(_activityStoredType(activity))) return const [];
+  final links = <PlanPdfLink>[];
+  for (final link in activity.urlLinks) {
+    final url = link.linkUrl.trim();
+    if (url.isEmpty) continue;
+    final label = activityLinkLabel(
+      linkTitle: link.linkTitle,
+      linkName: link.linkName,
+      linkUrl: url,
+    );
+    if (label.isEmpty) continue;
+    links.add(PlanPdfLink(label: label, url: url));
+  }
+  return links;
 }
 
 String formatPlanBudget(num? amount) {
@@ -3813,7 +3951,6 @@ class _ActivityFields {
   final List<FlightLeg>? legs;
   final String? roomName;
   final String serviceProvider;
-  final String status;
   final List<UrlLink> urlLinks;
 
   const _ActivityFields({
@@ -3843,7 +3980,6 @@ class _ActivityFields {
     this.legs,
     this.roomName,
     this.serviceProvider = '',
-    this.status = 'draft',
     this.urlLinks = const [],
   });
 }
@@ -5294,8 +5430,12 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final TextEditingController _legDurationController;
   late final TextEditingController _costController;
   late String _costType;
-  late String _status;
   List<UrlLink> _urlLinks = const [];
+  late final FocusNode _linkUrlFocus;
+  String _prefetchedUrl = '';
+  String _prefetchedTitle = '';
+  int _linkFetchGeneration = 0;
+  bool _addingLink = false;
   String _selectedPlaceName = '';
   late final TextEditingController _gateController;
   late final TextEditingController _baggageController;
@@ -5319,12 +5459,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   late final String _openedForm;
   final List<_ExtraLeg> _extraLegs = [];
   final List<_ExtraLeg> _retiredLegs = [];
-
-  String _openingStatus(Activity? activity) {
-    final text = activity?.status?.trim().toLowerCase() ?? '';
-    if (text == 'complete') return 'complete';
-    return 'draft';
-  }
 
   String _storedDurationText(Activity? activity) {
     if (activity == null) return '';
@@ -5373,10 +5507,14 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     );
     _linkTitleController = TextEditingController();
     _linkUrlController = TextEditingController();
-    _status = _openingStatus(activity);
+    _linkUrlFocus = FocusNode()..addListener(_onLinkUrlFocus);
     _urlLinks = [
       for (final link in activity?.urlLinks ?? const <UrlLink>[])
-        UrlLink(linkName: link.linkName, linkUrl: link.linkUrl),
+        UrlLink(
+          linkName: link.linkName,
+          linkUrl: link.linkUrl,
+          linkTitle: link.linkTitle,
+        ),
     ];
     _originController = TextEditingController();
     _originCodeController = TextEditingController();
@@ -5503,7 +5641,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _formToken(_detailsController.text),
       _formToken(_bookingReferenceController.text),
       _formToken(_serviceProviderController.text),
-      _formToken(_status),
       _formToken(_linkTitleController.text),
       _formToken(_linkUrlController.text),
       _formToken(_originController.text),
@@ -5530,6 +5667,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     for (final link in _urlLinks) {
       parts.add(_formToken(link.linkName));
       parts.add(_formToken(link.linkUrl));
+      parts.add(_formToken(link.linkTitle));
     }
     for (final leg in _extraLegs) {
       parts.addAll([
@@ -5712,6 +5850,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _detailsController.dispose();
     _bookingReferenceController.dispose();
     _serviceProviderController.dispose();
+    _linkUrlFocus.removeListener(_onLinkUrlFocus);
+    _linkUrlFocus.dispose();
     _linkTitleController.dispose();
     _linkUrlController.dispose();
     _originController.dispose();
@@ -6252,11 +6392,14 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       legs: _usesFlightFields ? _collectedLegs() : null,
       roomName: widget.eventPlan ? _breakoutRoomController.text.trim() : null,
       serviceProvider: _serviceProviderController.text.trim(),
-      status: _status == 'complete' ? 'complete' : 'draft',
       urlLinks: [
         for (final link in _urlLinks)
           if (link.linkUrl.trim().isNotEmpty)
-            UrlLink(linkName: link.linkName.trim(), linkUrl: link.linkUrl.trim()),
+            UrlLink(
+              linkName: link.linkName.trim(),
+              linkUrl: link.linkUrl.trim(),
+              linkTitle: link.linkTitle.trim(),
+            ),
       ],
     );
   }
@@ -6286,6 +6429,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   }
 
   Future<void> _submit() async {
+    if (!widget.readOnly) await _fillLinkTitles();
+    if (!mounted) return;
     final fields = _fields();
     if (fields == null) return;
     if (!widget.isScreen) {
@@ -6326,7 +6471,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       includeRoomName: fields.roomName != null,
       roomName: fields.roomName ?? '',
       serviceProvider: fields.serviceProvider,
-      status: fields.status,
       urlLinks: fields.urlLinks,
       planId: widget.planId ?? widget.activity?.planId ?? '',
       token: userProvider.token,
@@ -6452,6 +6596,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     if (widget.readOnly) return;
     setState(() {
       _googlePlaceIdController.clear();
+      _locationController.clear();
       _selectedPlaceName = '';
       _error = null;
     });
@@ -6528,6 +6673,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     setState(() {
       _placeSelectBusy = false;
       _googlePlaceIdController.text = selection.googlePlaceId;
+      _locationController.text = selection.location;
       _selectedPlaceName = selection.placeName;
       if (!idOnly) _applySearchPlaceZone(place.timeZone);
     });
@@ -6552,7 +6698,26 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       token: token,
       fetch: (version) => plans.fetchAirlines(token, version: version),
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _applyAirlineToServiceProvider();
+    setState(() {});
+  }
+
+  void _applyAirlineToServiceProvider([String? flightNumber]) {
+    final current = _serviceProviderController.text;
+    final numbers = flightNumber == null
+        ? <String>[
+            _flightNumberController.text,
+            for (final leg in _extraLegs) leg.flightNumber.text,
+          ]
+        : <String>[flightNumber];
+    for (final number in numbers) {
+      final name = airlineNameForFlight(airlineCatalog.airlines, number);
+      final next = serviceProviderForAirline(current: current, airlineName: name);
+      if (next.trim().isEmpty || next == current) continue;
+      _serviceProviderController.text = next;
+      return;
+    }
   }
 
   Widget _flightNumberField(TextEditingController controller) {
@@ -6565,7 +6730,10 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           'Flight number',
           tooltip: 'Flight number for this leg',
           hint: 'Optional, such as DL1234. The airline name comes from the number.',
-          onChanged: (_) => setState(() => _error = null),
+          onChanged: (value) {
+            _applyAirlineToServiceProvider(value);
+            setState(() => _error = null);
+          },
         ),
         if (name.isNotEmpty)
           Padding(
@@ -6645,6 +6813,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     int maxLines = 1,
     ValueChanged<String>? onChanged,
     bool readOnly = false,
+    FocusNode? focusNode,
   }) {
     final severalLines = maxLines > 1;
     final locked = readOnly || widget.readOnly;
@@ -6658,6 +6827,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
               tooltip,
               TextField(
                 controller: controller,
+                focusNode: focusNode,
                 enabled: !locked,
                 minLines: minLines,
                 maxLines: maxLines,
@@ -7428,40 +7598,82 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     );
   }
 
-  Widget _statusField() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: DropdownButtonFormField<String>(
-        initialValue: _status,
-        decoration: const InputDecoration(labelText: 'Status'),
-        items: const [
-          DropdownMenuItem(value: 'draft', child: Text('Draft')),
-          DropdownMenuItem(value: 'complete', child: Text('Complete')),
-        ],
-        onChanged: widget.readOnly
-            ? null
-            : (value) {
-                if (value == null) return;
-                setState(() => _status = value);
-              },
-      ),
-    );
+  void _onLinkUrlFocus() {
+    if (_linkUrlFocus.hasFocus || !mounted) return;
+    final url = _linkUrlController.text.trim();
+    if (url.isEmpty) return;
+    _prefetchLinkTitle(url);
   }
 
-  void _addLink() {
+  Future<String> _prefetchLinkTitle(String url) async {
+    final generation = ++_linkFetchGeneration;
+    final token = Provider.of<UserProvider>(context, listen: false).token;
+    final plans = Provider.of<PlanProvider>(context, listen: false);
+    final title = await plans.fetchLinkTitle(url: url, token: token);
+    if (!mounted || generation != _linkFetchGeneration) return title;
+    if (_linkUrlController.text.trim() != url) return title;
+    _prefetchedUrl = url;
+    _prefetchedTitle = title;
+    return title;
+  }
+
+  Future<String> _titleForUrl(String url) async {
+    if (_prefetchedUrl == url) return _prefetchedTitle;
+    return _prefetchLinkTitle(url);
+  }
+
+  Future<void> _fillLinkTitles() async {
+    final token = Provider.of<UserProvider>(context, listen: false).token;
+    final plans = Provider.of<PlanProvider>(context, listen: false);
+    final next = <UrlLink>[];
+    var changed = false;
+    for (final link in _urlLinks) {
+      final url = link.linkUrl.trim();
+      if (url.isEmpty || link.linkTitle.trim().isNotEmpty) {
+        next.add(link);
+        continue;
+      }
+      final title = await plans.fetchLinkTitle(url: url, token: token);
+      if (!mounted) return;
+      if (title.isEmpty) {
+        next.add(link);
+        continue;
+      }
+      changed = true;
+      next.add(UrlLink(linkName: link.linkName, linkUrl: url, linkTitle: title));
+    }
+    if (!changed || !mounted) return;
+    setState(() => _urlLinks = next);
+  }
+
+  Future<void> _addLink() async {
     final url = _linkUrlController.text.trim();
     if (url.isEmpty) {
       setState(() => _error = 'Enter a URL');
       return;
     }
+    if (_addingLink) return;
+    final name = _linkTitleController.text.trim();
     setState(() {
+      _addingLink = true;
+      _error = null;
+    });
+    final title = await _titleForUrl(url);
+    if (!mounted) return;
+    if (_linkUrlController.text.trim() != url) {
+      setState(() => _addingLink = false);
+      return;
+    }
+    setState(() {
+      _addingLink = false;
       _urlLinks = [
         ..._urlLinks,
-        UrlLink(linkName: _linkTitleController.text.trim(), linkUrl: url),
+        UrlLink(linkName: name, linkUrl: url, linkTitle: title),
       ];
       _linkTitleController.clear();
       _linkUrlController.clear();
-      _error = null;
+      _prefetchedUrl = '';
+      _prefetchedTitle = '';
     });
   }
 
@@ -7476,12 +7688,23 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
 
   Widget _linkRow(int index) {
     final link = _urlLinks[index];
-    final title = link.linkName.trim();
     final url = link.linkUrl.trim();
+    final label = activityLinkLabel(
+      linkTitle: link.linkTitle,
+      linkName: link.linkName,
+      linkUrl: url,
+    );
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text(title.isEmpty ? url : title),
-      subtitle: title.isEmpty ? null : Text(url),
+      onTap: () => _openActivityLink(url),
+      title: Text(
+        label,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.primary,
+          decoration: TextDecoration.underline,
+        ),
+      ),
+      subtitle: label == url ? null : Text(url),
       trailing: widget.readOnly
           ? null
           : IconButton(
@@ -7509,12 +7732,13 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
               'URL',
               tooltip: 'Web address',
               hint: 'The web address for this link.',
+              focusNode: _linkUrlFocus,
             ),
           ),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
-              onPressed: _addLink,
+              onPressed: _addingLink ? null : () => _addLink(),
               child: const Text('Add link'),
             ),
           ),
@@ -7544,7 +7768,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
 
   Widget _fieldsColumn() {
     final showLinks =
-        _typeUsesStatusOrLinks(_type) &&
+        _typeUsesLinks(_type) &&
         (!widget.readOnly || _urlLinks.isNotEmpty);
     final sections = <String, List<Widget>>{
       activityFormIdentity: [
@@ -7592,9 +7816,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       activityFormNotes: [
         _inputWidget(_ActivityInput.details),
       ],
-      activityFormOther: [
-        if (_typeUsesStatusOrLinks(_type)) _statusField(),
-      ],
+      activityFormOther: const <Widget>[],
     };
     return Column(
       mainAxisSize: MainAxisSize.min,

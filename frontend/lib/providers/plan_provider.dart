@@ -108,7 +108,6 @@ Map<String, dynamic> _activityWriteBody({
   bool includeRoomName = false,
   String roomName = '',
   String serviceProvider = '',
-  String status = 'draft',
   List<UrlLink> urlLinks = const [],
 }) {
   final body = <String, dynamic>{
@@ -119,13 +118,13 @@ Map<String, dynamic> _activityWriteBody({
     'details': details,
     'bookingReference': bookingReference.trim(),
     'serviceProvider': serviceProvider.trim(),
-    'status': status.trim().toLowerCase() == 'complete' ? 'complete' : 'draft',
     'urlLinks': [
       for (final link in urlLinks)
         if (link.linkUrl.trim().isNotEmpty)
           {
             'linkName': link.linkName.trim(),
             'linkUrl': link.linkUrl.trim(),
+            'linkTitle': link.linkTitle.trim(),
           },
     ],
     'cost': cost,
@@ -2576,7 +2575,6 @@ class PlanProvider extends ChangeNotifier {
     bool includeRoomName = false,
     String roomName = '',
     String serviceProvider = '',
-    String status = 'draft',
     List<UrlLink> urlLinks = const [],
     required String? token,
   }) async {
@@ -2618,7 +2616,6 @@ class PlanProvider extends ChangeNotifier {
             includeRoomName: includeRoomName,
             roomName: roomName,
             serviceProvider: serviceProvider,
-            status: status,
             urlLinks: urlLinks,
           ),
         ),
@@ -2690,7 +2687,6 @@ class PlanProvider extends ChangeNotifier {
     bool includeRoomName = false,
     String roomName = '',
     String serviceProvider = '',
-    String status = 'draft',
     List<UrlLink> urlLinks = const [],
     required String planId,
     required String? token,
@@ -2733,7 +2729,6 @@ class PlanProvider extends ChangeNotifier {
             includeRoomName: includeRoomName,
             roomName: roomName,
             serviceProvider: serviceProvider,
-            status: status,
             urlLinks: urlLinks,
           ),
         ),
@@ -3400,6 +3395,34 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  /// GET /api/link-title?url=. An empty string means the page had no title.
+  Future<String> fetchLinkTitle({
+    required String url,
+    required String? token,
+  }) async {
+    try {
+      final target = url.trim();
+      if (token == null || token.isEmpty || target.isEmpty) return '';
+      final response = await http
+          .get(
+            Uri.parse('$backendBaseUrl$apiLinkTitle').replace(
+              queryParameters: {'url': target},
+            ),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return '';
+      final data = json.decode(response.body);
+      if (data is Map && data['title'] is String) {
+        return (data['title'] as String).trim();
+      }
+      return '';
+    } catch (e) {
+      logger.e('Error fetching a link title: $e');
+      return '';
+    }
+  }
+
   /// DELETE /api/plans/:planId/members with { email }. 200 is success.
   Future<PlanMemberRemoveResult> removePlanMember({
     required String planId,
@@ -4054,6 +4077,8 @@ class PlanProvider extends ChangeNotifier {
       case ActivityType.carService:
       case ActivityType.drive:
         return Icons.directions_car;
+      case ActivityType.boating:
+        return Icons.sailing;
       case ActivityType.publicTransport:
         return Icons.directions_transit;
       case ActivityType.walkingOrCycling:

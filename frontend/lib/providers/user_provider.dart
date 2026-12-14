@@ -756,6 +756,9 @@ class UserProvider extends ChangeNotifier {
           timeFormat: updates['timeFormat'] is String
               ? updates['timeFormat'] as String
               : _currentUser!.timeFormat,
+          boatNavigation: updates['boatNavigation'] is String
+              ? updates['boatNavigation'] as String
+              : _currentUser!.boatNavigation,
         );
         notifyListeners();
       }

@@ -95,6 +95,9 @@ app.use('/api/attachments', attachmentRouter);
 // Place search. Auth is on the route. Owner or Collaborator only.
 app.use('/api/places', require('./routes/places'));
 
+// Page title for an activity link. Any signed-in user. Failure is an empty title.
+app.use('/api/link-title', authMiddleware, authenticatedLimiter, require('./routes/linkTitle'));
+
 // Airport codes. Auth is on the route. The client caches the full list.
 app.use('/api/airports', require('./routes/airports'));
 

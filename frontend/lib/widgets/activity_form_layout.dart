@@ -192,12 +192,17 @@ Widget activityFormSections(List<ActivityFormSection> sections) {
   );
 }
 
-/// What a chosen place stores. [placeName] is shown. The Place ID is not.
+/// What a chosen place stores. [placeName] is shown. [location] overwrites Location.
 class PlaceSelection {
   final String googlePlaceId;
   final String placeName;
+  final String location;
 
-  const PlaceSelection({required this.googlePlaceId, required this.placeName});
+  const PlaceSelection({
+    required this.googlePlaceId,
+    required this.placeName,
+    required this.location,
+  });
 }
 
 /// Search Places opens with the Location text, trimmed.
@@ -231,28 +236,39 @@ String placeSearchResultLabel({
   return '$name, ${place.address.trim()}';
 }
 
-/// Stores the Place ID and the name to show. Does not change Location.
+/// Place ID, shown name, and Location text.
+/// Location is the display name, the formatted address when that name is empty,
+/// or the search query for an ID-only row.
 PlaceSelection applySearchedPlace({
   required PlaceSuggestion place,
   required String query,
 }) {
   final id = place.placeId.trim();
   final named = place.name.trim();
+  final address = place.address.trim();
   final typed = query.trim();
-  final name = named.isEmpty || named == id
-      ? (typed.isEmpty || typed == id ? '' : typed)
-      : named;
-  return applyPlaceSelection(placeId: id, name: name);
+  final display = named.isEmpty || named == id ? '' : named;
+  final fallbackQuery = typed.isEmpty || typed == id ? '' : typed;
+  final location = display.isNotEmpty
+      ? display
+      : (address.isNotEmpty ? address : fallbackQuery);
+  final shown = display.isNotEmpty
+      ? display
+      : (address.isNotEmpty ? address : fallbackQuery);
+  return applyPlaceSelection(placeId: id, name: shown, location: location);
 }
 
-/// Stores the Place ID and the name to show. A blank name is left blank.
+/// Stores the Place ID, the name to show, and the Location text.
 PlaceSelection applyPlaceSelection({
   required String placeId,
   required String name,
+  String? location,
 }) {
+  final shown = name.trim();
   return PlaceSelection(
     googlePlaceId: placeId.trim(),
-    placeName: name.trim(),
+    placeName: shown,
+    location: location == null ? shown : location.trim(),
   );
 }
 

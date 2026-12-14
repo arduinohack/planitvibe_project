@@ -16,7 +16,6 @@ const EXPORT_FIELDS = [
   'baggageClaim',
   'roomNumber',
   'serviceProvider',
-  'status',
   'customType',
   'urlLinks',
 ];
@@ -86,8 +85,11 @@ function urlLinksCell(links) {
     if (!link || typeof link !== 'object') continue;
     const linkName = textCell(link.linkName);
     const linkUrl = textCell(link.linkUrl);
-    if (!linkName && !linkUrl) continue;
-    stored.push({ linkName, linkUrl });
+    const linkTitle = textCell(link.linkTitle);
+    if (!linkName && !linkUrl && !linkTitle) continue;
+    const storedLink = { linkName, linkUrl };
+    if (linkTitle) storedLink.linkTitle = linkTitle;
+    stored.push(storedLink);
   }
   return stored.length ? JSON.stringify(stored) : '';
 }
@@ -124,8 +126,6 @@ function cellValue(activity, field, planTimeZone) {
       return textCell(activity.roomNumber);
     case 'serviceProvider':
       return textCell(activity.serviceProvider);
-    case 'status':
-      return textCell(activity.status);
     case 'customType':
       return textCell(activity.customType);
     case 'urlLinks':

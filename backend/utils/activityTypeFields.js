@@ -7,7 +7,6 @@ const SHARED_FIELDS = [
   'details',
   'cost',
   'costType',
-  'status',
   'serviceProvider',
   'bookingReference',
   'urlLinks',
@@ -21,11 +20,12 @@ const SHARED_FIELDS = [
   'endTimeZone',
 ];
 
-// Known stored types. drive, public_transport, and walking_or_cycling are shared fields only.
+// Known stored types. drive, boating, public_transport, and walking_or_cycling are shared fields only.
 const ACTIVITY_TYPES = [
   'flight',
   'train_ferry',
   'drive',
+  'boating',
   'car_service',
   'dining',
   'lodging',
@@ -41,7 +41,7 @@ const ACTIVITY_TYPES = [
 ];
 
 // Field → activity types that keep it. Schema default is '' only for customType.
-// drive, public_transport, and walking_or_cycling are omitted: shared fields only.
+// drive, boating, public_transport, and walking_or_cycling are omitted: shared fields only.
 const FIELD_TYPES = {
   originTimeZone: ['flight', 'train_ferry'],
   destinationTimeZone: ['flight', 'train_ferry'],

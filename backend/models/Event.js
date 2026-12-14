@@ -57,7 +57,6 @@ const eventSchema = new mongoose.Schema({
   customType: { type: String, default: '' },
   costType: { type: String, enum: ['estimated', 'actual'], default: 'estimated' },
   eventNum: { type: Number, default: 0, min: 0 },  // Added: Optional order number within plan for drafts (0 for dated)
-  status: { type: String, enum: ['draft', 'complete'], default: 'draft' },  // Added: Draft/complete for incomplete itineraries
   missingFields: [{ type: String }],  // Array of missing field names (e.g., ['flightNumber'])
   serviceProvider: { type: String },           // replaces 'airline', trainline
   bookingReference: { type: String }, // replaces any old PNR field
@@ -65,13 +64,14 @@ const eventSchema = new mongoose.Schema({
     {
       linkName: { type: String, default: '' },
       linkUrl: { type: String, required: true },
+      linkTitle: { type: String, default: '' },
     }
   ],
   subEvents: [this],  // Recursive: array of nested Events
   extras: { type: mongoose.Schema.Types.Mixed },  // Dynamic user fields
   ownerId: { type: String, required: true },
 
-  // Type-specific fields (optional, validated in pre-save)
+  // Type-specific fields (optional)
   gate: { type: String },  // For departure
   baggageClaim: { type: String },  // For arrival
   roomNumber: { type: String },  // For lodging check-in
@@ -86,39 +86,6 @@ const eventSchema = new mongoose.Schema({
   poll: { type: Boolean, default: false },
   // Add more as types evolve (Mongoose ignores unused)
 }, { timestamps: true, collection: 'activities' });  // Auto createdAt/updatedAt. Collection name is activities; the model name stays Event.
-
-// Pre-save hook for type-specific validation
-eventSchema.pre('save', function (next) {
-  const e = this;
-  if (e.status === 'draft') {
-    return next();  // Skip validation for drafts
-  }
-  
-  /* for now, all validation is to be done at front end.
-  // possibly additional validation at backend if status != 'draft'
-  let validationError = '';
-  switch (e.type) {
-    case 'flight':
-      if (!e.flightNumber) validationError = 'Flight number required';
-      if (!e.airline) validationError = 'Airline required';
-      if (e.subEvents && e.subEvents.length < 2) validationError = 'Flight requires 2 sub-events (departure, arrival)';
-      e.subEvents.forEach(se => {
-        if (se.subType === 'departure' && !se.gate) validationError = 'Departure gate required';
-        if (se.subType == 'arrival' && !se.baggageClaim) validationError = 'Arrival baggage claim required';
-      });
-      break;
-    case 'lodging':
-      //if (!e.roomNumber) validationError = 'Room number required'; // Room number not assigned until check in,
-      if (!e.checkInDate) validationError = 'Check-in date required';
-      break;
-    // Add for other types (activity, meal, etc.)
-    default:
-      // Basic validation
-      if (!e.title) validationError = 'Title required';
-  }
-  if (validationError) return next(new Error(validationError)); */
-  next();
-});
 
 // Virtual 'id' alias for _id (for API consistency)
 eventSchema.virtual('id').get(function () {

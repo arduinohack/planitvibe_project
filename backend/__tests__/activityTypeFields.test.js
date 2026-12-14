@@ -241,10 +241,20 @@ describe('activityTypeFields', () => {
     expect(specificFieldsFor('drive')).not.toContain('destinationTimeZone');
     expect(specificFieldsFor('drive')).not.toContain('roomNumber');
 
-    for (const type of ['public_transport', 'walking_or_cycling']) {
+    for (const type of ['public_transport', 'walking_or_cycling', 'boating']) {
       expect(specificFieldsFor(type)).toEqual([]);
       expect(assertTypeRequirements(type, {})).toBeNull();
     }
+
+    const boating = applyTypeChange(flight, 'boating', {});
+    expect(boating.type).toBe('boating');
+    expect(boating.name).toBe('AA 100');
+    expect(boating.location).toBe('JFK');
+    expect(boating.startTime).toBe(flight.startTime);
+    expect(boating.originTimeZone).toBeUndefined();
+    expect(boating.destinationTimeZone).toBeUndefined();
+    expect(boating.gate).toBeUndefined();
+    expect(ACTIVITY_TYPES).toContain('boating');
 
     const transit = applyTypeChange(flight, 'public_transport', {});
     expect(transit.type).toBe('public_transport');

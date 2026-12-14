@@ -1,3 +1,5 @@
+import '../utils/boat_navigation.dart';
+
 enum UserRole { vibeCoordinator, vibePlanner, wanderer }
 
 String _text(dynamic value) {
@@ -109,6 +111,9 @@ class User {
   /// "12" or "24". New accounts and missing values are 12-hour.
   final String timeFormat;
 
+  /// cmap, navionics, or google_maps. Missing values are cmap.
+  final String boatNavigation;
+
   User({
     required this.id,
     required this.firstName,
@@ -121,6 +126,7 @@ class User {
     this.emailVerified = true,
     this.temperatureUnit = 'f',
     this.timeFormat = '12',
+    this.boatNavigation = 'cmap',
   });
 
   // From JSON (for API responses)
@@ -140,6 +146,7 @@ class User {
       emailVerified: _boolOr(json['emailVerified'], true),
       temperatureUnit: _temperatureUnit(json['temperatureUnit']),
       timeFormat: _timeFormat(json['timeFormat']),
+      boatNavigation: boatNavigationValue(json['boatNavigation']?.toString()),
     );
   }
 
@@ -154,6 +161,7 @@ class User {
       'notificationPreferences': notificationPreferences.toJson(),
       'temperatureUnit': temperatureUnit,
       'timeFormat': timeFormat,
+      'boatNavigation': boatNavigation,
     };
   }
 
@@ -170,6 +178,7 @@ class User {
     bool? emailVerified,
     String? temperatureUnit,
     String? timeFormat,
+    String? boatNavigation,
   }) {
     return User(
       id: id ?? this.id,
@@ -184,6 +193,7 @@ class User {
       emailVerified: emailVerified ?? this.emailVerified,
       temperatureUnit: temperatureUnit ?? this.temperatureUnit,
       timeFormat: timeFormat ?? this.timeFormat,
+      boatNavigation: boatNavigation ?? this.boatNavigation,
     );
   }
 }
