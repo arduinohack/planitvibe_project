@@ -5,7 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = 5500;
+const PORT = process.env.PORT || 5502;
 const ROOT = __dirname;
 const clients = new Set();
 

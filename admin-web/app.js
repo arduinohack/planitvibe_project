@@ -1,4 +1,4 @@
-const API = 'https://planitvibe.com';
+const API = 'https://admin-staging.planitvibe.com';
 const TOKEN_KEY = 'planitvibeAdminToken';
 const USER_KEY = 'planitvibeAdminUser';
 const ZONE_KEY = 'planitvibe.admin.timeZone';
