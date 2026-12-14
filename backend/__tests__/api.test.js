@@ -635,7 +635,7 @@ describe('invites', () => {
     );
     expect(notifyUsers).toHaveBeenCalledWith(
       [email],
-      expect.stringContaining('as Traveler'),
+      expect.stringContaining('as Attendee'),
       'email',
     );
     expect(notifyUsers.mock.calls.every((call) => !String(call[1]).includes('undefined'))).toBe(true);

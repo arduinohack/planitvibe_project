@@ -146,6 +146,17 @@ describe('distribution list text', () => {
     expect(list.labeled).toBe(
       'Ada Lovelace (Host) <ada@example.com>, Grace Hopper (Planner) <grace@example.com>, Alan Turing (Guest) <alan@example.com>',
     );
+    const eventWord = buildDistributionList([
+      { email: 'ada@example.com', role: 'Owner', firstName: 'Ada', lastName: 'Lovelace' },
+      { email: 'alan@example.com', role: 'Guest', firstName: 'Alan', lastName: 'Turing' },
+    ], 'event');
+    expect(eventWord.labeled).toBe(
+      'Ada Lovelace (Host) <ada@example.com>, Alan Turing (Guest) <alan@example.com>',
+    );
+    const missingType = buildDistributionList([
+      { email: 'alan@example.com', role: 'Guest', firstName: 'Alan', lastName: 'Turing' },
+    ], '');
+    expect(missingType.labeled).toBe('Alan Turing (Attendee) <alan@example.com>');
     expect(distributionFormat({}).format).toBe('plain');
     expect(distributionFormat({ format: '' }).format).toBe('plain');
     expect(distributionFormat({ format: 'labeled' }).format).toBe('labeled');

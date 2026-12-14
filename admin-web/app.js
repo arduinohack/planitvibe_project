@@ -834,6 +834,28 @@ document.getElementById('plan-dialog-close').addEventListener('click', () => {
   if (dialog && dialog.open) dialog.close();
 });
 
+// Same six words as backend/utils/roleLabels.js. Account type (member, admin) is not a plan role.
+function roleLabel(storedRole, planType) {
+  const trip = { Owner: 'Organizer', Collaborator: 'Co-Planner', Guest: 'Attendee' };
+  const event = { Owner: 'Host', Collaborator: 'Planner', Guest: 'Guest' };
+  const aliases = {
+    Owner: 'Owner',
+    VibeCoordinator: 'Owner',
+    coordinator: 'Owner',
+    Collaborator: 'Collaborator',
+    VibePlanner: 'Collaborator',
+    planner: 'Collaborator',
+    Guest: 'Guest',
+    Wanderer: 'Guest',
+    wanderer: 'Guest',
+  };
+  const role = aliases[typeof storedRole === 'string' ? storedRole.trim() : ''];
+  if (!role) return storedRole == null ? '' : String(storedRole);
+  const type = typeof planType === 'string' ? planType.trim().toLowerCase() : '';
+  const table = type === 'plan' || type === 'event' ? event : trip;
+  return table[role];
+}
+
 function explorerDate(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -885,7 +907,7 @@ function renderExplorer(account) {
       plan.type,
       explorerDate(plan.startDate),
       explorerDate(plan.endDate),
-      plan.role,
+      roleLabel(plan.role, plan.type),
     ]) {
       const cell = document.createElement('td');
       cell.textContent = value == null ? '' : String(value);
@@ -931,7 +953,12 @@ function renderPlanExplorer(plan) {
   const members = Array.isArray(plan.members) ? plan.members : [];
   for (const member of members) {
     const row = document.createElement('tr');
-    for (const value of [member.email, member.firstName, member.lastName, member.role]) {
+    for (const value of [
+      member.email,
+      member.firstName,
+      member.lastName,
+      roleLabel(member.role, plan.type),
+    ]) {
       const cell = document.createElement('td');
       cell.textContent = value == null ? '' : String(value);
       row.appendChild(cell);

@@ -17,6 +17,7 @@ const { compareStoredOrder } = require('../utils/activityTimes');
 const authMiddleware = require('../middleware/auth.js');  // Add this line for token verification
 const { checkPermission } = require('../utils/permissions');
 const { roleCheck, canonicalMembershipRole } = require('../middleware/roleCheck');
+const { roleLabel } = require('../utils/roleLabels');
 const {
   buildDistributionList,
   distributionFormat,
@@ -2253,7 +2254,7 @@ router.post('/:planId/archive', authMiddleware, async (req, res) => {
 });
 
 // POST /api/plans/:planId/recall
-// The Owner or an accepted Co-Planner. The plan counts toward the owner's cap again.
+// The Owner or an accepted Collaborator. The plan counts toward the owner's cap again.
 router.post('/:planId/recall', authMiddleware, async (req, res) => {
   const planId = String(req.params.planId || '');
   try {
@@ -2262,7 +2263,10 @@ router.post('/:planId/recall', authMiddleware, async (req, res) => {
     const callerId = req.user.userId || req.user.id;
     const role = await callerPlanRole(plan, callerId);
     if (role !== 'Owner' && role !== 'Collaborator') {
-      return res.status(403).json({ message: 'Only the Owner or a Co-Planner can recall a plan.' });
+      const collaborator = roleLabel('Collaborator', plan.type);
+      return res.status(403).json({
+        message: `Only the Owner or a ${collaborator} can recall a plan.`,
+      });
     }
     if (!isArchivedStatus(plan)) {
       return res.status(400).json({ message: 'This plan is not archived.' });

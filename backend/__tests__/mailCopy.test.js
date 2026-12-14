@@ -32,16 +32,24 @@ describe('mail copy', () => {
     expect(planKind(undefined)).toBe('plan');
   });
 
-  test('trip roles are Co-Planner and Traveler', () => {
+  test('trip roles are Co-Planner and Attendee', () => {
+    expect(mailRoleLabel('trip', 'Owner')).toBe('Organizer');
     expect(mailRoleLabel('trip', 'Collaborator')).toBe('Co-Planner');
-    expect(mailRoleLabel('trip', 'Guest')).toBe('Traveler');
+    expect(mailRoleLabel('trip', 'Guest')).toBe('Attendee');
     expect(mailRoleLabel('trip', 'VibePlanner')).toBe('Co-Planner');
-    expect(mailRoleLabel('trip', 'Wanderer')).toBe('Traveler');
+    expect(mailRoleLabel('trip', 'Wanderer')).toBe('Attendee');
+    expect(mailRoleLabel('', 'Guest')).toBe('Attendee');
+    expect(mailRoleLabel(undefined, 'Collaborator')).toBe('Co-Planner');
+    expect(mailRoleLabel('trip', 'Stranger')).toBe('');
   });
 
-  test('plan roles are Planner and Guest', () => {
+  test('plan and event roles are Host, Planner, and Guest', () => {
+    expect(mailRoleLabel('plan', 'Owner')).toBe('Host');
     expect(mailRoleLabel('plan', 'Collaborator')).toBe('Planner');
     expect(mailRoleLabel('plan', 'Guest')).toBe('Guest');
+    expect(mailRoleLabel('event', 'Owner')).toBe('Host');
+    expect(mailRoleLabel(' EVENT ', 'Collaborator')).toBe('Planner');
+    expect(mailRoleLabel('event', 'Guest')).toBe('Guest');
   });
 
   test('invite, accept, and welcome mail use labels and names', () => {
@@ -51,7 +59,7 @@ describe('mail copy', () => {
       planType: 'trip',
       storedRole: 'Guest',
     });
-    expect(invite).toContain('as Traveler');
+    expect(invite).toContain('as Attendee');
     expect(invite).toContain('Check app to accept.');
     expect(invite.endsWith(notice)).toBe(true);
     expect(invite).not.toMatch(/undefined/);

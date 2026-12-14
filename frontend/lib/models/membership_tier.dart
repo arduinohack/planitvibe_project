@@ -8,8 +8,6 @@ const String tierPlanItVibeName = 'PlanItVibe';
 const String tierPlusName = 'PlanItVibe Plus';
 const String tierProName = 'PlanItVibe Pro';
 
-const String planItVibeGuestLabel = 'PlanItVibe Guest';
-
 const List<String> membershipTierOrder = <String>[
   tierTrial,
   tierPlanItVibe,

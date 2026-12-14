@@ -13,7 +13,7 @@ void main() {
   test('the include switch uses the plan type word', () {
     expect(includeAudienceTitle('trip'), 'Include attendees');
     expect(includeAudienceTitle('plan'), 'Include guests');
-    expect(includeAudienceTitle(' event '), 'Include attendees');
+    expect(includeAudienceTitle(' event '), 'Include guests');
     expect(includeAudienceTitle(null), 'Include attendees');
   });
 

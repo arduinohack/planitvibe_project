@@ -77,6 +77,28 @@ function canImport(role) {
     || role === 'planner';
 }
 
+// Same six words as backend/utils/roleLabels.js. Stored values stay Owner, Collaborator, Guest.
+function roleLabel(storedRole, planType) {
+  const trip = { Owner: 'Organizer', Collaborator: 'Co-Planner', Guest: 'Attendee' };
+  const event = { Owner: 'Host', Collaborator: 'Planner', Guest: 'Guest' };
+  const aliases = {
+    Owner: 'Owner',
+    VibeCoordinator: 'Owner',
+    coordinator: 'Owner',
+    Collaborator: 'Collaborator',
+    VibePlanner: 'Collaborator',
+    planner: 'Collaborator',
+    Guest: 'Guest',
+    Wanderer: 'Guest',
+    wanderer: 'Guest',
+  };
+  const role = aliases[typeof storedRole === 'string' ? storedRole.trim() : ''];
+  if (!role) return storedRole == null ? '' : String(storedRole);
+  const type = typeof planType === 'string' ? planType.trim().toLowerCase() : '';
+  const table = type === 'plan' || type === 'event' ? event : trip;
+  return table[role];
+}
+
 function closeExportWindows() {
   if (fieldWindow.open) fieldWindow.close();
   if (exportWindow.open) exportWindow.close();
@@ -238,7 +260,8 @@ function renderPlans(rows) {
   for (const row of rows) {
     const item = document.createElement('li');
     const name = row.plan.name || 'Untitled plan';
-    item.textContent = row.role ? `${name} (${row.role})` : name;
+    const label = row.role ? roleLabel(row.role, row.plan && row.plan.type) : '';
+    item.textContent = label ? `${name} (${label})` : name;
     planList.appendChild(item);
   }
 }

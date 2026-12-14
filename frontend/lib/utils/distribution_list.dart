@@ -1,12 +1,15 @@
+import '../models/plan_role_label.dart';
+
 /// Owner and Collaborator can copy the list. Guests cannot.
 bool mayCopyDistributionList(String? storedRole) {
   return storedRole == 'Owner' || storedRole == 'Collaborator';
 }
 
-/// Switch title. Trip plans say attendees. Stored type plan says guests.
+/// Switch title. The guest word comes from [planRoleLabel].
 String includeAudienceTitle(String? planType) {
-  final event = planType != null && planType.trim().toLowerCase() == 'plan';
-  return event ? 'Include guests' : 'Include attendees';
+  final label = planRoleLabel(planType, 'Guest').toLowerCase();
+  final plural = label.endsWith('s') ? label : '${label}s';
+  return 'Include $plural';
 }
 
 /// The clipboard string for a distribution list. [format] is plain or labeled.

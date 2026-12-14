@@ -11,35 +11,51 @@ void main() {
 
   test('trip labels stay off the POST body', () {
     expect(planRoleLabel('trip', 'Collaborator'), 'Co-Planner');
-    expect(planRoleLabel('trip', 'Guest'), 'PlanItVibe Guest');
+    expect(planRoleLabel('trip', 'Guest'), 'Attendee');
   });
 
   test('plan labels stay off the POST body', () {
     expect(planRoleLabel('plan', 'Collaborator'), 'Planner');
-    expect(planRoleLabel('plan', 'Guest'), 'PlanItVibe Guest');
+    expect(planRoleLabel('plan', 'Guest'), 'Guest');
   });
 
-  test('a guest is labeled PlanItVibe Guest', () {
-    expect(planRoleLabel('plan', 'Guest'), 'PlanItVibe Guest');
-    expect(planRoleLabel('plan', 'Collaborator'), 'Planner');
-    expect(planRoleLabel('trip', 'Guest'), 'PlanItVibe Guest');
+  test('guest labels follow the plan type', () {
+    expect(planRoleLabel('plan', 'Guest'), 'Guest');
+    expect(planRoleLabel('event', 'Guest'), 'Guest');
+    expect(planRoleLabel(' EVENT ', 'Owner'), 'Host');
+    expect(planRoleLabel('Plan', 'Collaborator'), 'Planner');
+    expect(planRoleLabel('trip', 'Guest'), 'Attendee');
     expect(planRoleLabel('trip', 'Collaborator'), 'Co-Planner');
+    expect(planRoleLabel(null, 'Guest'), 'Attendee');
+    expect(planRoleLabel('', 'Owner'), 'Organizer');
+    expect(planRoleLabel('other', 'Collaborator'), 'Co-Planner');
+  });
+
+  test('leftover role names use the same table', () {
+    expect(planRoleLabel('trip', 'VibeCoordinator'), 'Organizer');
+    expect(planRoleLabel('trip', 'coordinator'), 'Organizer');
+    expect(planRoleLabel('trip', 'VibePlanner'), 'Co-Planner');
+    expect(planRoleLabel('plan', 'planner'), 'Planner');
+    expect(planRoleLabel('trip', 'Wanderer'), 'Attendee');
+    expect(planRoleLabel('plan', 'wanderer'), 'Guest');
+    expect(planRoleLabel('trip', 'Stranger'), 'Stranger');
+    expect(planRoleLabel('trip', '  '), 'Unknown');
   });
 
   test('trip people list uses trip labels and Pending', () {
     expect(planMemberRoleLine('trip', 'Owner', 'accepted'), 'Organizer');
     expect(planMemberRoleLine('trip', 'Collaborator', 'accepted'), 'Co-Planner');
-    expect(planMemberRoleLine('trip', 'Guest', 'accepted'), 'PlanItVibe Guest');
+    expect(planMemberRoleLine('trip', 'Guest', 'accepted'), 'Attendee');
     expect(planMemberRoleLine('trip', 'Collaborator', 'pending'), 'Co-Planner Pending');
-    expect(planMemberRoleLine('trip', 'Guest', 'pending'), 'PlanItVibe Guest Pending');
+    expect(planMemberRoleLine('trip', 'Guest', 'pending'), 'Attendee Pending');
   });
 
   test('plan people list uses plan labels and Pending', () {
     expect(planMemberRoleLine('plan', 'Owner', 'accepted'), 'Host');
     expect(planMemberRoleLine('plan', 'Collaborator', 'accepted'), 'Planner');
-    expect(planMemberRoleLine('plan', 'Guest', 'accepted'), 'PlanItVibe Guest');
+    expect(planMemberRoleLine('plan', 'Guest', 'accepted'), 'Guest');
     expect(planMemberRoleLine('plan', 'Collaborator', 'pending'), 'Planner Pending');
-    expect(planMemberRoleLine('plan', 'Guest', 'pending'), 'PlanItVibe Guest Pending');
+    expect(planMemberRoleLine('plan', 'Guest', 'pending'), 'Guest Pending');
   });
 
   test('only the Owner can assign an accepted Co-Planner or Planner', () {

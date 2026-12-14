@@ -1,19 +1,11 @@
 const { canonicalMembershipRole } = require('../middleware/roleCheck');
 const { personDisplayName } = require('./mailCopy');
+const { roleLabel } = require('./roleLabels');
 
 const ROLE_RANK = { Owner: 0, Collaborator: 1, Guest: 2 };
 
-function eventRoleLabels(planType) {
-  return typeof planType === 'string' && planType.trim().toLowerCase() === 'plan';
-}
-
 function distributionRoleLabel(planType, storedRole) {
-  const eventLabels = eventRoleLabels(planType);
-  const role = canonicalMembershipRole(storedRole);
-  if (role === 'Owner') return eventLabels ? 'Host' : 'Organizer';
-  if (role === 'Collaborator') return eventLabels ? 'Planner' : 'Co-Planner';
-  if (role === 'Guest') return eventLabels ? 'Guest' : 'Attendee';
-  return '';
+  return roleLabel(storedRole, planType);
 }
 
 function distributionFormat(query) {

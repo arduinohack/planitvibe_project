@@ -222,6 +222,7 @@ describe('archive and recall', () => {
       .post(`/api/plans/${planId}/recall`)
       .set(bearer(alan.token));
     expect(guestRecall.status).toBe(403);
+    expect(guestRecall.body.message).toBe('Only the Owner or a Co-Planner can recall a plan.');
 
     const overCap = await request(app)
       .post(`/api/plans/${planId}/recall`)

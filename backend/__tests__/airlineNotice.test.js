@@ -379,8 +379,10 @@ describe('airline notice match', () => {
     }]);
     expect(xaiCalls()).toHaveLength(1);
     const sent = xaiCalls()[0];
-    expect(sent[2].timeout).toBe(60000);
+    expect(sent[2].timeout).toBe(90000);
     expect(sent[1].model).toBe('grok-4.7');
+    expect(sent[1].temperature).toBe(0);
+    expect(sent[1].reasoning).toEqual({ effort: 'low' });
     expect(sent[1].input).toContain(notice);
     expect(sent[1].input).not.toContain(seeded.outboundId);
     expect(sent[1].input).not.toContain(seeded.returnId);
@@ -502,7 +504,7 @@ describe('airline notice match', () => {
     const planId = await createPlan(owner.token);
     await setCredits(owner.userId, 3);
     const seeded = await seedFlights(owner.token, planId);
-    const error = new Error('timeout of 60000ms exceeded');
+    const error = new Error('timeout of 90000ms exceeded');
     error.code = 'ECONNABORTED';
     axios.post.mockRejectedValue(error);
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});

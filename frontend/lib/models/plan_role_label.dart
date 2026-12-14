@@ -1,24 +1,55 @@
-import 'membership_tier.dart';
+/// Display labels for stored Owner, Collaborator, and Guest.
+/// `plan` and `event` use the event column. Any other type, including none, uses the trip column.
+const Map<String, String> _tripRoleLabels = {
+  'Owner': 'Organizer',
+  'Collaborator': 'Co-Planner',
+  'Guest': 'Attendee',
+};
 
-/// UI label for a stored membership role. Only the plan type `plan` uses the
-/// plan labels. Any other type, including a missing type, uses the trip labels.
-/// Guest is always PlanItVibe Guest. The stored role itself is unchanged.
-String planRoleLabel(String? planType, String storedRole) {
-  final usesPlanLabels = (planType ?? '').trim().toLowerCase() == 'plan';
+const Map<String, String> _eventRoleLabels = {
+  'Owner': 'Host',
+  'Collaborator': 'Planner',
+  'Guest': 'Guest',
+};
+
+String? _canonicalStoredRole(String storedRole) {
   switch (storedRole.trim().toLowerCase()) {
     case 'owner':
     case 'vibecoordinator':
-      return usesPlanLabels ? 'Host' : 'Organizer';
+    case 'coordinator':
+      return 'Owner';
     case 'collaborator':
     case 'vibeplanner':
-      return usesPlanLabels ? 'Planner' : 'Co-Planner';
+    case 'planner':
+      return 'Collaborator';
     case 'guest':
     case 'wanderer':
-      return planItVibeGuestLabel;
+      return 'Guest';
     default:
-      final raw = storedRole.trim();
-      return raw.isEmpty ? 'Unknown' : raw;
+      return null;
   }
+}
+
+bool _usesEventRoleLabels(String? planType) {
+  final type = (planType ?? '').trim().toLowerCase();
+  return type == 'plan' || type == 'event';
+}
+
+/// Label for a stored membership role. A missing plan type uses the trip labels.
+/// An empty role is Unknown. An unrecognized role is shown as stored.
+String roleLabel(String storedRole, String? planType) {
+  final role = _canonicalStoredRole(storedRole);
+  if (role == null) {
+    final raw = storedRole.trim();
+    return raw.isEmpty ? 'Unknown' : raw;
+  }
+  final table = _usesEventRoleLabels(planType) ? _eventRoleLabels : _tripRoleLabels;
+  return table[role] ?? storedRole;
+}
+
+/// Screen helper. Argument order is plan type, then stored role.
+String planRoleLabel(String? planType, String storedRole) {
+  return roleLabel(storedRole, planType);
 }
 
 /// Role line on the plan people list. Pending keeps the type label and adds Pending.

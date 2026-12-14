@@ -1,4 +1,4 @@
-const { canonicalMembershipRole } = require('../middleware/roleCheck');
+const { roleLabel } = require('./roleLabels');
 
 function trimmed(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -17,12 +17,7 @@ function personDisplayName(person, emailFallback) {
 }
 
 function mailRoleLabel(planType, storedRole) {
-  const trip = planKind(planType) === 'trip';
-  const role = canonicalMembershipRole(storedRole);
-  if (role === 'Collaborator') return trip ? 'Co-Planner' : 'Planner';
-  if (role === 'Guest') return trip ? 'Traveler' : 'Guest';
-  if (role === 'Owner') return trip ? 'Organizer' : 'Host';
-  return '';
+  return roleLabel(storedRole, planType);
 }
 
 function namedPlan(planName, planType) {
