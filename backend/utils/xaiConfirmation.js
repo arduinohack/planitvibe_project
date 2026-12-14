@@ -1,5 +1,5 @@
-const axios = require('axios');
 const { normalizeAirportCode } = require('./airports');
+const { postXai } = require('./xai');
 const { normalizeFlightNumber } = require('./airlines');
 const { yearForWeekday, weekdayOfDateInText } = require('./parseConfirmation');
 const { logModelAttempt, recordAiUsage } = require('./aiUsage');
@@ -427,9 +427,9 @@ async function confirmationFieldsFromModel(text, type, aiClient, usage) {
   }
   const hotel = type === 'hotel';
   try {
-    const response = await axios.post(
-      ENDPOINT,
-      {
+    const response = await postXai({
+      endpoint: ENDPOINT,
+      body: {
         model: MODEL,
         input: promptFor(text, type),
         text: {
@@ -441,14 +441,15 @@ async function confirmationFieldsFromModel(text, type, aiClient, usage) {
           },
         },
       },
-      {
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-        },
-        timeout: 60000,
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
       },
-    );
+      timeout: 60000,
+      userId: usage && usage.userId,
+      planId: usage && usage.planId,
+      function: 'CONFIRMATION',
+    });
     const model = parseModelJson(outputText(response && response.data));
     if (!model) {
       await logModelAttempt(usage, {

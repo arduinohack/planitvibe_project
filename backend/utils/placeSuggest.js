@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const axios = require('axios');
+const { postXai } = require('./xai');
 const { googleMapsKey, redactKey } = require('./placeMap');
 const { apiKeyFromClient } = require('./xaiConfirmation');
 const { logModelAttempt, recordAiUsage } = require('./aiUsage');
@@ -266,9 +267,9 @@ async function askModel(prompt, schemaName, schema, apiKey, usage) {
   const key = typeof apiKey === 'string' ? apiKey.trim() : '';
   if (!key) return null;
   try {
-    const response = await axios.post(
-      XAI_ENDPOINT,
-      {
+    const response = await postXai({
+      endpoint: XAI_ENDPOINT,
+      body: {
         model: XAI_MODEL,
         input: prompt,
         text: {
@@ -280,15 +281,16 @@ async function askModel(prompt, schemaName, schema, apiKey, usage) {
           },
         },
       },
-      {
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-        },
-        timeout: 20000,
-        validateStatus: () => true,
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
       },
-    );
+      timeout: 20000,
+      validateStatus: () => true,
+      userId: usage && usage.userId,
+      planId: usage && usage.planId,
+      function: 'PLACE_SUGGEST',
+    });
     const status = response && response.status;
     const ok = Boolean(response && status >= 200 && status < 300);
     const parsed = ok ? parseModelObject(modelOutputText(response.data)) : null;

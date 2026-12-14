@@ -1,5 +1,5 @@
-const axios = require('axios');
 const { DateTime } = require('luxon');
+const { postXai } = require('./xai');
 const { Event } = require('../models/Event');
 const { suggestPlaces } = require('./placeSuggest');
 const { apiKeyFromClient } = require('./xaiConfirmation');
@@ -391,13 +391,13 @@ function proposalFromModel(raw, activities, zone) {
   return null;
 }
 
-async function askCommandModel(prompt, apiKey) {
+async function askCommandModel(prompt, apiKey, context) {
   const key = typeof apiKey === 'string' ? apiKey.trim() : '';
   if (!key) return { ok: false, error: NOT_CONFIGURED };
   try {
-    const response = await axios.post(
-      XAI_ENDPOINT,
-      {
+    const response = await postXai({
+      endpoint: XAI_ENDPOINT,
+      body: {
         model: XAI_MODEL,
         input: prompt,
         text: {
@@ -409,15 +409,16 @@ async function askCommandModel(prompt, apiKey) {
           },
         },
       },
-      {
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-        },
-        timeout: 60000,
-        validateStatus: () => true,
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
       },
-    );
+      timeout: 60000,
+      validateStatus: () => true,
+      userId: context && context.userId,
+      planId: context && context.planId,
+      function: 'AI_COMMAND',
+    });
     const status = response && response.status;
     const ok = Boolean(response && status >= 200 && status < 300);
     const parsed = ok ? parseModelObject(modelOutputText(response && response.data)) : null;
@@ -590,6 +591,7 @@ async function proposePlanCommand({ plan, instruction, history, aiClient, userId
   const asked = await askCommandModel(
     commandPrompt(plan, activities, instruction, history),
     modelKey,
+    { userId, planId },
   );
   const built = asked.ok ? proposalFromModel(asked.parsed, activities, plan.timeZone) : null;
   if (built && built.proposal && built.proposal.action === 'add' && isGapFill(instruction)) {

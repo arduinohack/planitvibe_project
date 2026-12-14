@@ -68,6 +68,8 @@ if (require.main === module) {
   startAirportImport();
   const { startAirlineImport } = require('./utils/airlineImport');
   startAirlineImport();
+  const { ensureXaiLogDir } = require('./utils/xai');
+  ensureXaiLogDir();
 }
 
 module.exports = app;

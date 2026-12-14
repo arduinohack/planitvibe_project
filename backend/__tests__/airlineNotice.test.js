@@ -379,7 +379,7 @@ describe('airline notice match', () => {
     }]);
     expect(xaiCalls()).toHaveLength(1);
     const sent = xaiCalls()[0];
-    expect(sent[2].timeout).toBe(30000);
+    expect(sent[2].timeout).toBe(60000);
     expect(sent[1].model).toBe('grok-4.7');
     expect(sent[1].input).toContain(notice);
     expect(sent[1].input).not.toContain(seeded.outboundId);

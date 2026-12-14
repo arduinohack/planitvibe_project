@@ -1,5 +1,5 @@
-const axios = require('axios');
 const { DateTime } = require('luxon');
+const { postXai } = require('./xai');
 const { Event } = require('../models/Event');
 const { normalizeAirportCode } = require('./airports');
 const { normalizeFlightNumber } = require('./airlines');
@@ -385,11 +385,11 @@ function matchNoticeLegs(legs, activities) {
   return { matches, unmatched };
 }
 
-async function askNoticeModel(prompt, key) {
+async function askNoticeModel(prompt, key, context) {
   try {
-    const response = await axios.post(
-      XAI_ENDPOINT,
-      {
+    const response = await postXai({
+      endpoint: XAI_ENDPOINT,
+      body: {
         model: XAI_MODEL,
         input: prompt,
         text: {
@@ -401,15 +401,16 @@ async function askNoticeModel(prompt, key) {
           },
         },
       },
-      {
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-        },
-        timeout: EXTRACT_TIMEOUT,
-        validateStatus: () => true,
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
       },
-    );
+      timeout: EXTRACT_TIMEOUT,
+      validateStatus: () => true,
+      userId: context && context.userId,
+      planId: context && context.planId,
+      function: 'AIRLINE_NOTICE',
+    });
     const status = response && response.status;
     const ok = Boolean(response && status >= 200 && status < 300);
     const parsed = ok ? parseModelObject(modelOutputText(response && response.data)) : null;
@@ -477,7 +478,7 @@ async function proposeAirlineNotice({ plan, text, aiClient, userId }) {
     }
   }
 
-  const asked = await askNoticeModel(extractPrompt(text), modelKey);
+  const asked = await askNoticeModel(extractPrompt(text), modelKey, { userId, planId });
   if (asked.timeout) {
     await noteAttempt(usage, {
       data: asked.data,
