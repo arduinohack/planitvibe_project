@@ -1,5 +1,4 @@
 import '../utils/activity_time.dart';
-import '../utils/clock_format.dart';
 
 String _text(dynamic value) {
   if (value == null) return '';
@@ -44,6 +43,8 @@ class PlanMember {
   }
 }
 
+String _twoDigit(int value) => value.toString().padLeft(2, '0');
+
 /// Clock for a people row. A plan zone uses that IANA name. An empty plan
 /// zone uses [deviceTimeZone], then the device clock.
 String planMemberClock(
@@ -60,8 +61,7 @@ String planMemberClock(
     return '${itineraryClockLabel(instant, device)} ${zoneDaylightLabel(instant, device)}';
   }
   final local = instant.toLocal();
-  final clock =
-      '${local.month}/${local.day} ${formatClock12(local.hour, local.minute)}';
+  final clock = '${local.month}/${local.day} ${_twoDigit(local.hour)}:${_twoDigit(local.minute)}';
   final name = local.timeZoneName.trim();
   if (name.isEmpty) return clock;
   return '$clock $name';

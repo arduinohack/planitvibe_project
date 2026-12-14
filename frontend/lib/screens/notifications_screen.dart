@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/user_provider.dart'; // For preferences
-import '../utils/clock_format.dart';
 import '../utils/logger.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -125,7 +124,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     itemCount: _notifications.length,
                     itemBuilder: (context, index) {
                       final notif = _notifications[index];
-                      final stamp = (notif['timestamp'] as DateTime).toLocal();
                       final isNew =
                           DateTime.now()
                               .difference(notif['timestamp'])
@@ -140,7 +138,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           title: Text(notif['title']),
                           subtitle: Text(notif['message']),
                           trailing: Text(
-                            formatClock12(stamp.hour, stamp.minute),
+                            notif['timestamp']
+                                .toLocal()
+                                .toString()
+                                .split(' ')[1]
+                                .substring(0, 5), // Time only
                           ),
                           onTap: () {
                             logger.i('Tapped notification ${notif['id']}');

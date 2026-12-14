@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/plan_provider.dart';
-import '../utils/clock_format.dart';
 import '../providers/user_provider.dart';
 import 'login_screen.dart';
 
@@ -192,5 +191,5 @@ String _historyTime(String raw) {
   final local = parsed.toLocal();
   return '${local.year.toString().padLeft(4, '0')}-'
       '${_two(local.month)}-${_two(local.day)} '
-      '${formatClock12(local.hour, local.minute)}';
+      '${_two(local.hour)}:${_two(local.minute)}';
 }

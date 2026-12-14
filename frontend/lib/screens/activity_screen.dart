@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../models/activity.dart';
 import '../models/activity_type.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
-import '../utils/clock_format.dart';
 import '../utils/logger.dart';
 
 String _costBoxText(double? cost) {
@@ -124,6 +124,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
   List<SubActivity> _subActivities = [];
   List<UrlLink> _urlLinks = [];
 
+  // Formatting
+  final _dateTimeFormat = DateFormat('yyyy-MM-dd HH:mm');
+
   bool _isSaving = false; // Loading spinner
   final String _linkName = '';
   final String _linkUrl = '';
@@ -159,11 +162,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
       _bookingReferenceController.text = (e.bookingReference ?? '').trim();
       _startTime = e.startTime;
       _startTimeController.text = _startTime != null
-          ? formatDatedClock(_startTime!)
+          ? _dateTimeFormat.format(_startTime!)
           : '';
       _endTime = e.endTime;
       _endTimeController.text = _endTime != null
-          ? formatDatedClock(_endTime!)
+          ? _dateTimeFormat.format(_endTime!)
           : '';
       _durationMinutes = e.duration?.inMinutes ?? 0;
       _durationController.text = _durationMinutes.toString();
@@ -206,8 +209,13 @@ class _ActivityScreenState extends State<ActivityScreen> {
       if (_startTimeController.text.isEmpty) {
         setState(() => _startTime = null); // Clear to null on empty
       } else {
-        final parsed = tryParseDatedClock(_startTimeController.text);
-        if (parsed != null) setState(() => _startTime = parsed);
+        try {
+          setState(
+            () => _startTime = _dateTimeFormat.parse(_startTimeController.text),
+          );
+        } catch (e) {
+          // Invalid format—keep previous
+        }
       }
     });
 
@@ -215,8 +223,13 @@ class _ActivityScreenState extends State<ActivityScreen> {
       if (_endTimeController.text.isEmpty) {
         setState(() => _endTime = null); // Clear to null on empty
       } else {
-        final parsed = tryParseDatedClock(_endTimeController.text);
-        if (parsed != null) setState(() => _endTime = parsed);
+        try {
+          setState(
+            () => _endTime = _dateTimeFormat.parse(_endTimeController.text),
+          );
+        } catch (e) {
+          // Invalid format—keep previous
+        }
       }
     });
   }
@@ -397,7 +410,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                   if (picked != null) startTime = picked;
                 },
                 child: Text(
-                  'Time: ${formatDatedClock(startTime)}',
+                  'Time: ${DateFormat('yyyy-MM-dd HH:mm').format(startTime)}',
                 ),
               ),
             ],
@@ -551,8 +564,13 @@ class _ActivityScreenState extends State<ActivityScreen> {
                         if (value.isEmpty) {
                           setState(() => _startTime = null);
                         } else {
-                          final parsed = tryParseDatedClock(value);
-                          if (parsed != null) setState(() => _startTime = parsed);
+                          try {
+                            setState(
+                              () => _startTime = _dateTimeFormat.parse(value),
+                            );
+                          } catch (e) {
+                            // Invalid format—keep previous
+                          }
                         }
                       },
                     ),
@@ -565,7 +583,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       );
                       if (newDateTime != null) {
                         setState(() => _startTime = newDateTime);
-                        _startTimeController.text = formatDatedClock(newDateTime);
                         updateDuration();
                       }
                     },
@@ -596,8 +613,13 @@ class _ActivityScreenState extends State<ActivityScreen> {
                         if (value.isEmpty) {
                           setState(() => _endTime = null);
                         } else {
-                          final parsed = tryParseDatedClock(value);
-                          if (parsed != null) setState(() => _endTime = parsed);
+                          try {
+                            setState(
+                              () => _endTime = _dateTimeFormat.parse(value),
+                            );
+                          } catch (e) {
+                            // Invalid format—keep previous
+                          }
                         }
                       },
                     ),
@@ -610,7 +632,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       );
                       if (newDateTime != null) {
                         setState(() => _endTime = newDateTime);
-                        _endTimeController.text = formatDatedClock(newDateTime);
                         updateDuration();
                       }
                     },

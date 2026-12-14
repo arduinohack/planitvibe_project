@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../presence/plan_presence.dart';
-import '../utils/clock_format.dart';
 
 class ChatScreen extends StatefulWidget {
   final String planId;
@@ -200,10 +200,7 @@ class _ChatBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final time = message.createdAt;
-    final local = time?.toLocal();
-    final clock = local == null
-        ? ''
-        : formatClock12(local.hour, local.minute);
+    final clock = time == null ? '' : DateFormat.jm().format(time.toLocal());
     final background = mine ? scheme.primary : scheme.surfaceContainerHighest;
     final foreground = mine ? scheme.onPrimary : scheme.onSurface;
     final muted = mine ? scheme.onPrimary.withValues(alpha: 0.8) : scheme.onSurfaceVariant;

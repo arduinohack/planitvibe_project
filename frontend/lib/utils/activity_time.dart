@@ -1,8 +1,6 @@
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-import 'clock_format.dart';
-
 const activityZoneChoices = <String>[
   'UTC',
   'America/New_York',
@@ -127,11 +125,13 @@ String zoneAbbreviation(DateTime instant, String zone) {
   return zoneDaylightLabel(instant, zone);
 }
 
-/// Wall clock in [zone] as m/d h:mm am/pm. A missing instant is "not set".
+/// Wall clock in [zone] as m/d HH:mm. A missing instant is "not set".
 String itineraryClockLabel(DateTime? instant, String zone) {
   if (instant == null) return 'not set';
   final clock = clockInZone(instant, zone);
-  return '${clock.month}/${clock.day} ${formatClock12(clock.hour, clock.minute)}';
+  final hour = clock.hour.toString().padLeft(2, '0');
+  final minute = clock.minute.toString().padLeft(2, '0');
+  return '${clock.month}/${clock.day} $hour:$minute';
 }
 
 List<String> activityZoneOptions(String selected) {
