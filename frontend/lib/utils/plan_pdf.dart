@@ -20,7 +20,6 @@ class PlanPdfRow {
   final String origin;
   final String originCountry;
   final String destination;
-  final String confirmation;
   final String cost;
   final String gate;
   final String baggageClaim;
@@ -48,7 +47,6 @@ class PlanPdfRow {
     this.origin = '',
     this.originCountry = '',
     this.destination = '',
-    this.confirmation = '',
     required this.cost,
     required this.gate,
     required this.baggageClaim,
@@ -106,7 +104,7 @@ const _pdfColumns = [
   _PdfColumn('Origin country', _originCountryCell),
   _PdfColumn('Destination', _destinationCell),
   _PdfColumn('Details', _detailsCell, flex: true),
-  _PdfColumn('Confirmation', _confirmationCell),
+  _PdfColumn('Confirmation / Booking Reference', _bookingReferenceCell),
   _PdfColumn(
     'Cost',
     _costCell,
@@ -134,7 +132,7 @@ String _originCell(PlanPdfRow row) => row.origin;
 String _originCountryCell(PlanPdfRow row) => row.originCountry;
 String _destinationCell(PlanPdfRow row) => row.destination;
 String _detailsCell(PlanPdfRow row) => row.details;
-String _confirmationCell(PlanPdfRow row) => row.confirmation;
+String _bookingReferenceCell(PlanPdfRow row) => row.bookingReference.trim();
 String _costCell(PlanPdfRow row) => row.cost;
 String _gateCell(PlanPdfRow row) => row.gate;
 String _baggageClaimCell(PlanPdfRow row) => row.baggageClaim;

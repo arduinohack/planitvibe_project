@@ -3654,11 +3654,12 @@ PlanPdfRow _pdfActivityRow(
     details: hiddenFields.contains('details')
         ? ''
         : _detailsLabel(activity, richText: detailsRichText),
-    bookingReference: '',
+    bookingReference: hiddenFields.contains('bookingReference')
+        ? ''
+        : activity.bookingReference?.trim() ?? '',
     origin: activity.origin?.trim() ?? '',
     originCountry: activity.originCountry?.trim() ?? '',
     destination: activity.destination?.trim() ?? '',
-    confirmation: activity.confirmation?.trim() ?? '',
     cost: hiddenFields.contains('cost') ? '' : _pdfCostCell(activity),
     gate: activity.gate?.trim() ?? '',
     baggageClaim: activity.baggageClaim?.trim() ?? '',
