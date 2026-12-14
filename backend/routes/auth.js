@@ -23,6 +23,7 @@ const {
   forgotPasswordLimiter,
   resendVerificationLimiter,
 } = require('../middleware/authRateLimit');
+const { timeFormatField } = require('../utils/timeFormat');
 const {
   INVALID_LINK,
   ALREADY_VERIFIED,
@@ -660,6 +661,11 @@ router.patch('/users/:userId', authMiddleware, async (req, res) => {
       }
       user.temperatureUnit = unit;
     }
+    const timeFormat = timeFormatField(updates);
+    if (timeFormat.invalid) {
+      return res.status(400).json({ message: 'timeFormat must be 12 or 24' });
+    }
+    if (timeFormat.present) user.timeFormat = timeFormat.value;
 
     await user.save();
 

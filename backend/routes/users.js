@@ -15,6 +15,7 @@ const { NAME_LIMIT, generateApiKey } = require('../utils/apiKey');
 const { getCreditBalances } = require('../utils/aiCredits');
 const AiUsage = require('../models/AiUsage');
 const { accessSummary } = require('../utils/planAccess');
+const { timeFormatOr12 } = require('../utils/timeFormat');
 const { createCreditCheckout } = require('../utils/stripeCredits');
 const {
   TIER_PLANITVIBE,
@@ -154,7 +155,7 @@ async function sendCreditStatus(req, res) {
     const userId = callerId(req);
     if (!userId) return res.status(401).json({ message: 'No token, authorization denied' });
     const user = await User.findById(userId)
-      .select('tier subscriptionStatus subscribedAt plusCurrentPeriodEnd')
+      .select('tier subscriptionStatus subscribedAt plusCurrentPeriodEnd timeFormat')
       .lean();
     if (!user) return res.status(404).json({ message: 'User not found' });
     const [balances, summary] = await Promise.all([
@@ -165,6 +166,7 @@ async function sendCreditStatus(req, res) {
       aiCredits: balances.aiCredits,
       monthlyCredits: balances.monthlyCredits,
       purchasedCredits: balances.purchasedCredits,
+      timeFormat: timeFormatOr12(user.timeFormat),
       ...summary,
       ...subscriptionStatusFields(user, balances),
     });

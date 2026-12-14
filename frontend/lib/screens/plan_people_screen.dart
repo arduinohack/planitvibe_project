@@ -273,12 +273,17 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
     String planType,
     String? callerRole,
     String planTimeZone,
+    String timeFormat,
   ) {
     final title = member.name.isNotEmpty ? member.name : member.email;
     final listedStatus = member.status.trim().toLowerCase();
     final canRemove = (listedStatus == 'pending' || listedStatus == 'accepted') &&
         canRemoveStoredRole(callerRole, member.role);
-    final timeLine = planMemberTimeLine(member, planTimeZone);
+    final timeLine = planMemberTimeLine(
+      member,
+      planTimeZone,
+      timeFormat: timeFormat,
+    );
     final canAssign = canAssignAsOwner(callerRole, member.role, member.status);
     final canResend = canResendInvite(callerRole, member.role, member.status);
     final email = member.email.trim();
@@ -473,6 +478,7 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
     required List<PlanMember> members,
     required String planType,
     required String planTimeZone,
+    required String timeFormat,
     required List<String> roles,
     required String? callerRole,
   }) {
@@ -511,7 +517,7 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
             const SizedBox(height: 8),
         ],
         for (final member in members)
-          _memberTile(member, planType, callerRole, planTimeZone),
+          _memberTile(member, planType, callerRole, planTimeZone, timeFormat),
         if (roles.isNotEmpty) ...[
           if (members.isNotEmpty) const SizedBox(height: 8),
           _inviteForm(planType, roles),
@@ -528,10 +534,12 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
     final roles = inviteStoredRoles(storedRole);
     var planType = widget.plan.type;
     var planTimeZone = widget.plan.timeZone;
+    var timeFormat = widget.plan.timeFormat;
     for (final plan in planProvider.plans) {
       if (plan.id == widget.plan.id) {
         planType = plan.type;
         planTimeZone = plan.timeZone;
+        timeFormat = plan.timeFormat;
         break;
       }
     }
@@ -548,6 +556,7 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
         members: members,
         planType: planType,
         planTimeZone: planTimeZone,
+        timeFormat: timeFormat,
         roles: roles,
         callerRole: storedRole,
       ),

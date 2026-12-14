@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'activity_time.dart';
+import 'clock_format.dart';
 
 /// One itinerary row already ordered for the plan screen.
 class PlanPdfRow {
@@ -367,16 +368,19 @@ Map<int, pw.TableColumnWidth> _balancedColumnWidths(
 
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
-/// Generation clock in the plan zone: mm/dd/yy hh:nn, 24-hour, plus the zone name.
-String weatherForecastNote(DateTime generatedAt, String timeZone) {
+/// Generation clock in the plan zone: mm/dd/yy plus the plan clock and zone name.
+String weatherForecastNote(
+  DateTime generatedAt,
+  String timeZone, {
+  String timeFormat = '24',
+}) {
   final clock = clockInZone(generatedAt, timeZone);
   final month = _twoDigits(clock.month);
   final day = _twoDigits(clock.day);
   final year = _twoDigits(clock.year % 100);
-  final hour = _twoDigits(clock.hour);
-  final minute = _twoDigits(clock.minute);
   final zone = clock.abbreviation.trim();
-  final stamp = '$month/$day/$year $hour:$minute';
+  final stamp =
+      '$month/$day/$year ${formatClock(clock.hour, clock.minute, timeFormat)}';
   final when = zone.isEmpty ? stamp : '$stamp $zone';
   return 'Weather forecast as of $when.';
 }
@@ -385,14 +389,12 @@ bool _rowsHaveWeather(List<PlanPdfRow> rows) {
   return rows.any((row) => row.includeRow && row.weather.trim().isNotEmpty);
 }
 
-/// Local clock of the device that builds the file: mm/dd/yy hh:nn, 24-hour.
-String _generatedLabel(DateTime time) {
+/// Local clock of the device that builds the file: mm/dd/yy plus the plan clock.
+String _generatedLabel(DateTime time, String timeFormat) {
   final month = _twoDigits(time.month);
   final day = _twoDigits(time.day);
   final year = _twoDigits(time.year % 100);
-  final hour = _twoDigits(time.hour);
-  final minute = _twoDigits(time.minute);
-  return 'Generated: $month/$day/$year $hour:$minute';
+  return 'Generated: $month/$day/$year ${formatClock(time.hour, time.minute, timeFormat)}';
 }
 
 pw.Table _dayTable(
@@ -525,6 +527,7 @@ Future<Uint8List> buildPlanPdf({
   String timeZone = '',
   DateTime? generatedAt,
   bool compactSharedTimes = false,
+  String timeFormat = '24',
 }) async {
   final document = pw.Document();
   final days = _daysInOrder(rows);
@@ -532,9 +535,9 @@ Future<Uint8List> buildPlanPdf({
   final headerFont = PdfFont.helveticaBold(document.document);
   final bodyFont = PdfFont.helvetica(document.document);
   final generatedAtTime = generatedAt ?? DateTime.now();
-  final generated = _generatedLabel(generatedAtTime.toLocal());
+  final generated = _generatedLabel(generatedAtTime.toLocal(), timeFormat);
   final forecastNote = _rowsHaveWeather(rows)
-      ? weatherForecastNote(generatedAtTime, timeZone)
+      ? weatherForecastNote(generatedAtTime, timeZone, timeFormat: timeFormat)
       : null;
   final chrome = const pw.TextStyle(fontSize: 9);
   document.addPage(

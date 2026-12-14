@@ -34,6 +34,7 @@ const {
   reporterLabel,
   notifyTemplateReport,
 } = require('../utils/templateReports');
+const { creatorTimeFormat } = require('../utils/timeFormat');
 
 const publicRouter = express.Router();
 const ownerRouter = express.Router();
@@ -321,6 +322,7 @@ publicRouter.post('/:id/copy', authMiddleware, async (req, res) => {
       autoCalculateEndDate: false,
       startDate: shifted.startDate,
       endDate: shifted.endDate,
+      timeFormat: await creatorTimeFormat(callerId),
       ownerId: callerId,
       basedOnTemplateId: String(doc._id),
       basedOnTitle: doc.title,

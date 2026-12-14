@@ -29,6 +29,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   bool _emailNotifications = true; // For preferences
   bool _smsNotifications = false;
   String _temperatureUnit = 'f';
+  String _timeFormat = '12';
   late TextEditingController _directionsBufferController;
   int _savedBufferHours = AppConfig.defaultDirectionsBufferHours;
   bool _bufferReady = false;
@@ -64,6 +65,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     _emailNotifications = _currentUser.notificationPreferences.email;
     _smsNotifications = _currentUser.notificationPreferences.sms;
     _temperatureUnit = _currentUser.temperatureUnit;
+    _timeFormat = _currentUser.timeFormat;
     _directionsBufferController = TextEditingController(
       text: '${AppConfig.defaultDirectionsBufferHours}',
     );
@@ -393,6 +395,28 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                 ),
                 const SizedBox(height: 24),
                 const Text(
+                  'Time',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Text('Clock on new plans and outside a plan'),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: '12', label: Text('12-hour')),
+                    ButtonSegment(value: '24', label: Text('24-hour')),
+                  ],
+                  selected: {_timeFormat},
+                  onSelectionChanged: (selected) {
+                    final value = selected.first;
+                    setState(() => _timeFormat = value);
+                    if (value != _currentUser.timeFormat) {
+                      setState(() => _hasChanges = true);
+                    }
+                  },
+                ),
+                const SizedBox(height: 24),
+                const Text(
                   'Directions',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
@@ -470,6 +494,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       }
       if (_temperatureUnit != _currentUser.temperatureUnit) {
         updates['temperatureUnit'] = _temperatureUnit;
+      }
+      if (_timeFormat != _currentUser.timeFormat) {
+        updates['timeFormat'] = _timeFormat;
       }
       final bufferHours = _enteredBufferHours();
       var bufferChanged = false;

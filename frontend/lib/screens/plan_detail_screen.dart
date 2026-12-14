@@ -25,6 +25,7 @@ import '../utils/ai_command_history.dart';
 import '../utils/activity_chain.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/activity_time.dart';
+import '../utils/clock_format.dart';
 import '../utils/airport_catalog.dart';
 import '../utils/airports.dart';
 import '../utils/details_markdown.dart';
@@ -310,12 +311,17 @@ String _dateTimeButtonLabel(
   DateTime? instant,
   String? zone, {
   bool showDaylightLabel = false,
+  String timeFormat = '24',
 }) {
   if (instant == null) return 'Choose date and time';
   final named = zone?.trim() ?? '';
-  if (showDaylightLabel) return planClockButtonLabel(instant, named);
-  if (named.isEmpty) return '${itineraryClockLabel(instant, 'UTC')} UTC';
-  return itineraryClockLabel(instant, named);
+  if (showDaylightLabel) {
+    return planClockButtonLabel(instant, named, timeFormat: timeFormat);
+  }
+  if (named.isEmpty) {
+    return '${itineraryClockLabel(instant, 'UTC', timeFormat: timeFormat)} UTC';
+  }
+  return itineraryClockLabel(instant, named, timeFormat: timeFormat);
 }
 
 DateTime _wallClock(DateTime value) {
@@ -502,10 +508,10 @@ List<_ShownActivityTimes> _shownActivityTimes(List<Activity> activities) {
   return shown;
 }
 
-String _pdfClock(DateTime? instant, String zone) {
+String _pdfClock(DateTime? instant, String zone, {String timeFormat = '24'}) {
   if (instant == null) return 'not set';
   final label = zoneDaylightLabel(instant, zone).trim();
-  final clock = itineraryClockLabel(instant, zone);
+  final clock = itineraryClockLabel(instant, zone, timeFormat: timeFormat);
   if (label.isEmpty) return clock;
   return '$clock $label';
 }
@@ -586,9 +592,13 @@ String _cardZoneName(String zone) {
 }
 
 /// Wall clock plus the three-letter code for this instant. The tooltip is the IANA name.
-List<InlineSpan> _cardZoneClockSpans(DateTime instant, String zone) {
+List<InlineSpan> _cardZoneClockSpans(
+  DateTime instant,
+  String zone, {
+  String timeFormat = '24',
+}) {
   final named = _cardZoneName(zone);
-  final clock = itineraryClockLabel(instant, named);
+  final clock = itineraryClockLabel(instant, named, timeFormat: timeFormat);
   final code = clockInZone(instant, named).abbreviation.trim();
   return [
     TextSpan(text: code.isEmpty ? clock : '$clock '),
@@ -601,7 +611,12 @@ List<InlineSpan> _cardZoneClockSpans(DateTime instant, String zone) {
   ];
 }
 
-Widget _cardClockLine(String label, DateTime instant, String zone) {
+Widget _cardClockLine(
+  String label,
+  DateTime instant,
+  String zone, {
+  String timeFormat = '24',
+}) {
   return Text.rich(
     TextSpan(
       children: [
@@ -609,7 +624,7 @@ Widget _cardClockLine(String label, DateTime instant, String zone) {
           text: '$label: ',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-        ..._cardZoneClockSpans(instant, zone),
+        ..._cardZoneClockSpans(instant, zone, timeFormat: timeFormat),
       ],
     ),
   );
@@ -619,8 +634,9 @@ Widget? _flightLegCardLine(
   String label,
   FlightLeg leg,
   String startZone,
-  String endZone,
-) {
+  String endZone, {
+  String timeFormat = '24',
+}) {
   final departureZone = leg.originTimeZone.trim().isNotEmpty
       ? leg.originTimeZone.trim()
       : startZone;
@@ -639,7 +655,7 @@ Widget? _flightLegCardLine(
   void addClock(DateTime? instant, String zone) {
     if (instant == null) return;
     if (spans.isNotEmpty) spans.add(const TextSpan(text: ', '));
-    spans.addAll(_cardZoneClockSpans(instant, zone));
+    spans.addAll(_cardZoneClockSpans(instant, zone, timeFormat: timeFormat));
   }
 
   final flightNumber = leg.flightNumber.trim();
@@ -703,6 +719,7 @@ _ActivityCardContent _activityCardContent(
   String planZone, {
   Set<String> hiddenFields = const {},
   bool detailsRichText = false,
+  String timeFormat = '24',
 }) {
   final above = <Widget>[];
   final below = <Widget>[];
@@ -711,11 +728,11 @@ _ActivityCardContent _activityCardContent(
   final endZone = _activityEndZone(activity, planZone);
   final start = times.start;
   if (start != null) {
-    above.add(_cardClockLine('Start', start, startZone));
+    above.add(_cardClockLine('Start', start, startZone, timeFormat: timeFormat));
   }
   final end = times.end;
   if (end != null) {
-    above.add(_cardClockLine('End', end, endZone));
+    above.add(_cardClockLine('End', end, endZone, timeFormat: timeFormat));
   }
   _addCardLine(above, 'Duration', _cardDurationLabel(activity));
   if (!hiddenFields.contains('details')) {
@@ -738,6 +755,7 @@ _ActivityCardContent _activityCardContent(
         activity.legs[index],
         startZone,
         endZone,
+        timeFormat: timeFormat,
       );
       if (line != null) below.add(line);
     }
@@ -1106,6 +1124,7 @@ class _UtcDateTimePicker extends StatelessWidget {
   final String hint;
   final String tooltip;
   final String zoneTooltip;
+  final String timeFormat;
 
   const _UtcDateTimePicker({
     required this.id,
@@ -1124,6 +1143,7 @@ class _UtcDateTimePicker extends StatelessWidget {
     this.planTimeZone = '',
     this.aboveInstant,
     this.fallbackStart,
+    this.timeFormat = '24',
   });
 
   @override
@@ -1182,6 +1202,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                       instant,
                       selectedZone,
                       showDaylightLabel: showDaylightLabel,
+                      timeFormat: timeFormat,
                     ),
                   ),
                 ),
@@ -1574,6 +1595,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         eventPlan: isEventPlan(_shownPlan(planProvider).type),
         roomLabel: _shownPlan(planProvider).roomLabel,
         detailsRichText: _shownPlan(planProvider).detailsRichText,
+        timeFormat: _shownPlan(planProvider).timeFormat,
         initialStart: openingStart,
         initialEnd: openingEnd,
         aboveInstant: openingAbove,
@@ -1719,6 +1741,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             eventPlan: isEventPlan(_shownPlan(planProvider).type),
             roomLabel: _shownPlan(planProvider).roomLabel,
             detailsRichText: _shownPlan(planProvider).detailsRichText,
+            timeFormat: _shownPlan(planProvider).timeFormat,
             chainStart: chainStart,
             aboveInstant: aboveInstant,
             fallbackStart: defaultChainStart(
@@ -1891,6 +1914,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           hiddenFields: hiddenFields,
           mapsByPlace: mapsByPlace,
           detailsRichText: plan.detailsRichText,
+          timeFormat: plan.timeFormat,
         );
       } else {
         final ordered = activitiesByUtcStart(activities);
@@ -1906,6 +1930,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               hiddenFields: hiddenFields,
               mapImage: mapsByPlace[ordered[index].googlePlaceId.trim()],
               detailsRichText: plan.detailsRichText,
+              timeFormat: plan.timeFormat,
             ),
         ];
       }
@@ -1920,6 +1945,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         titleImage: await _titleImageBytes(plan.id, userProvider.token),
         timeZone: plan.timeZone,
         compactSharedTimes: eventPlan,
+        timeFormat: plan.timeFormat,
       );
       if (progressShown && mounted) navigator.pop();
       progressShown = false;
@@ -2438,14 +2464,16 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   }) {
     final activityId = activity.id;
     final endZone = _activityEndZone(activity, planZone);
+    final shown = _shownPlan(
+      Provider.of<PlanProvider>(context, listen: false),
+    );
     final cardLines = _activityCardContent(
       activity,
       times,
       planZone,
       hiddenFields: hiddenFields,
-      detailsRichText: _shownPlan(
-        Provider.of<PlanProvider>(context, listen: false),
-      ).detailsRichText,
+      detailsRichText: shown.detailsRichText,
+      timeFormat: shown.timeFormat,
     );
     return Column(
       key: blockKey,
@@ -2909,6 +2937,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                       ?.readOnly ??
                   false) &&
               !_trialReadOnly(planProvider),
+          timeFormat: _shownPlan(planProvider).timeFormat,
+          timeZone: _shownPlan(planProvider).timeZone,
         ),
       ),
     );
@@ -3001,7 +3031,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final result = await showDialog<Object>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => _AirlineNoticeSheet(planId: widget.plan.id),
+      builder: (context) => _AirlineNoticeSheet(
+        planId: widget.plan.id,
+        timeFormat: _shownPlan(planProvider).timeFormat,
+      ),
     );
     if (!mounted || result == null) return;
     if (result == 'unauthorized') {
@@ -3028,6 +3061,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         days: daySpan,
         initialDay: day,
         planTimeZone: shown.timeZone,
+        timeFormat: shown.timeFormat,
       ),
     );
     if (!mounted || result == null) return;
@@ -3170,6 +3204,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           unavailable: guestChatUnavailable(role, plan.guestChatMode),
           connection: connection,
           currentUserId: userProvider.currentUserId ?? _selfId,
+          timeFormat: plan.timeFormat,
+          timeZone: plan.timeZone,
         ),
       ),
     );
@@ -3544,6 +3580,7 @@ List<PlanPdfRow> _eventPdfRows({
   required Set<String> hiddenFields,
   required Map<String, Uint8List> mapsByPlace,
   bool detailsRichText = false,
+  String timeFormat = '24',
 }) {
   final shownTimes = _shownActivityTimes(activities);
   final rows = <PlanPdfRow>[];
@@ -3566,6 +3603,7 @@ List<PlanPdfRow> _eventPdfRows({
             hiddenFields: hiddenFields,
             mapImage: mapsByPlace[activities[index].googlePlaceId.trim()],
             detailsRichText: detailsRichText,
+            timeFormat: timeFormat,
           ),
         );
       }
@@ -3592,6 +3630,7 @@ PlanPdfRow _pdfActivityRow(
   Set<String> hiddenFields = const {},
   Uint8List? mapImage,
   bool detailsRichText = false,
+  String timeFormat = '24',
 }) {
   final storedType = activity.typeLabel.trim().isEmpty
       ? activity.type.name
@@ -3600,8 +3639,16 @@ PlanPdfRow _pdfActivityRow(
     dayHeader: dayHeader,
     type: activityTypeLabel(storedType),
     name: activity.name.trim(),
-    start: _pdfClock(times.start, _activityStartZone(activity, planZone)),
-    end: _pdfClock(times.end, _activityEndZone(activity, planZone)),
+    start: _pdfClock(
+      times.start,
+      _activityStartZone(activity, planZone),
+      timeFormat: timeFormat,
+    ),
+    end: _pdfClock(
+      times.end,
+      _activityEndZone(activity, planZone),
+      timeFormat: timeFormat,
+    ),
     duration: _durationLabel(activity),
     location: activity.location?.trim() ?? '',
     details: hiddenFields.contains('details')
@@ -4154,7 +4201,7 @@ class _AirlineNoticeWaitDialogState extends State<AirlineNoticeWaitDialog> {
   }
 }
 
-String _airlineNoticeClock(String raw) {
+String _airlineNoticeClock(String raw, {String timeFormat = '24'}) {
   final match = RegExp(
     r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$',
   ).firstMatch(raw.trim());
@@ -4177,11 +4224,9 @@ String _airlineNoticeClock(String raw) {
   final day = int.parse(match.group(3)!);
   final year = match.group(1);
   final hour = int.parse(match.group(4)!);
-  final minute = match.group(5);
-  if (month < 1 || month > 12 || hour > 23) return raw.trim();
-  final shownHour = hour % 12 == 0 ? 12 : hour % 12;
-  final suffix = hour >= 12 ? 'PM' : 'AM';
-  return '${months[month - 1]} $day, $year $shownHour:$minute $suffix';
+  final minute = int.parse(match.group(5)!);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59) return raw.trim();
+  return '${months[month - 1]} $day, $year ${formatClock(hour, minute, timeFormat)}';
 }
 
 String _airlineNoticeText(Map<String, dynamic> item, String key) {
@@ -4201,9 +4246,15 @@ String _airlineNoticeRoute(Map<String, dynamic> item) {
   return '$number $places';
 }
 
-String _airlineNoticeSpan(Map<String, dynamic> item) {
-  final start = _airlineNoticeClock(_airlineNoticeText(item, 'start'));
-  final end = _airlineNoticeClock(_airlineNoticeText(item, 'end'));
+String _airlineNoticeSpan(Map<String, dynamic> item, {String timeFormat = '24'}) {
+  final start = _airlineNoticeClock(
+    _airlineNoticeText(item, 'start'),
+    timeFormat: timeFormat,
+  );
+  final end = _airlineNoticeClock(
+    _airlineNoticeText(item, 'end'),
+    timeFormat: timeFormat,
+  );
   if (start.isEmpty) return end;
   if (end.isEmpty) return start;
   return '$start - $end';
@@ -4215,10 +4266,13 @@ String _airlineNoticeConfirmation(Map<String, dynamic> item) {
   return 'Confirmation / Booking Reference $code';
 }
 
-String _airlineNoticeDetail(Map<String, dynamic> item) {
+String _airlineNoticeDetail(
+  Map<String, dynamic> item, {
+  String timeFormat = '24',
+}) {
   final lines = <String>[
     _airlineNoticeRoute(item),
-    _airlineNoticeSpan(item),
+    _airlineNoticeSpan(item, timeFormat: timeFormat),
     _airlineNoticeConfirmation(item),
     _airlineNoticeText(item, 'reason'),
   ].where((line) => line.isNotEmpty);
@@ -4227,8 +4281,12 @@ String _airlineNoticeDetail(Map<String, dynamic> item) {
 
 class _AirlineNoticeSheet extends StatefulWidget {
   final String planId;
+  final String timeFormat;
 
-  const _AirlineNoticeSheet({required this.planId});
+  const _AirlineNoticeSheet({
+    required this.planId,
+    this.timeFormat = '24',
+  });
 
   @override
   State<_AirlineNoticeSheet> createState() => _AirlineNoticeSheetState();
@@ -4523,7 +4581,10 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
                       title: Text(_airlineNoticeRoute(_updates[index])),
                       subtitle: Text(
                         [
-                          _airlineNoticeSpan(_updates[index]),
+                          _airlineNoticeSpan(
+                            _updates[index],
+                            timeFormat: widget.timeFormat,
+                          ),
                           _airlineNoticeConfirmation(_updates[index]),
                           _airlineNoticeText(_updates[index], 'reason'),
                         ].where((line) => line.isNotEmpty).join('\n'),
@@ -4539,7 +4600,12 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
                   for (var index = 0; index < _dateOptions.length; index++) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text(_airlineNoticeDetail(_dateOptions[index])),
+                      child: Text(
+                        _airlineNoticeDetail(
+                          _dateOptions[index],
+                          timeFormat: widget.timeFormat,
+                        ),
+                      ),
                     ),
                     for (final candidate in _dateCandidates(_dateOptions[index]))
                       CheckboxListTile(
@@ -4561,7 +4627,12 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
                                 );
                               },
                         title: Text(_airlineNoticeRoute(candidate)),
-                        subtitle: Text(_airlineNoticeSpan(candidate)),
+                        subtitle: Text(
+                          _airlineNoticeSpan(
+                            candidate,
+                            timeFormat: widget.timeFormat,
+                          ),
+                        ),
                       ),
                   ],
                 ],
@@ -4588,7 +4659,12 @@ class _AirlineNoticeSheetState extends State<_AirlineNoticeSheet> {
                   for (final item in _unmatched)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(_airlineNoticeDetail(item)),
+                      child: Text(
+                        _airlineNoticeDetail(
+                          item,
+                          timeFormat: widget.timeFormat,
+                        ),
+                      ),
                     ),
                 ],
                 if (_loading) const LinearProgressIndicator(),
@@ -4614,12 +4690,14 @@ class _OptimizeDaySheet extends StatefulWidget {
   final List<PlanItineraryDay> days;
   final int initialDay;
   final String planTimeZone;
+  final String timeFormat;
 
   const _OptimizeDaySheet({
     required this.planId,
     required this.days,
     required this.initialDay,
     required this.planTimeZone,
+    this.timeFormat = '24',
   });
 
   @override
@@ -4770,7 +4848,11 @@ class _OptimizeDaySheetState extends State<_OptimizeDaySheet> {
   String _clock(Object? value) {
     final text = value?.toString().trim() ?? '';
     if (text.isEmpty) return 'not set';
-    return itineraryClockLabel(DateTime.tryParse(text), widget.planTimeZone);
+    return itineraryClockLabel(
+      DateTime.tryParse(text),
+      widget.planTimeZone,
+      timeFormat: widget.timeFormat,
+    );
   }
 
   String _changeLine(Map<String, dynamic> change) {
@@ -5071,6 +5153,7 @@ class _ActivityFormDialog extends StatefulWidget {
   final bool eventPlan;
   final String roomLabel;
   final bool detailsRichText;
+  final String timeFormat;
 
   const _ActivityFormDialog({
     required this.title,
@@ -5082,6 +5165,7 @@ class _ActivityFormDialog extends StatefulWidget {
     this.eventPlan = false,
     this.roomLabel = 'Room',
     this.detailsRichText = false,
+    this.timeFormat = '24',
     this.initialStart,
     this.initialEnd,
     this.chainStart,
@@ -6538,6 +6622,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     return _UtcDateTimePicker(
       id: id,
       label: 'Arrival',
+      timeFormat: widget.timeFormat,
       hint: 'When this leg arrives. The clock uses the time zone under it.',
       tooltip: 'Arrival time of this leg',
       zoneTooltip: 'Time zone of the destination',
@@ -6574,6 +6659,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       _UtcDateTimePicker(
         id: 'leg-1-departure',
         label: 'Departure',
+        timeFormat: widget.timeFormat,
         hint: 'When this leg leaves. The clock uses the time zone under it.',
         tooltip: 'Departure time of this leg',
         zoneTooltip: 'Time zone of the origin',
@@ -6642,6 +6728,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         _UtcDateTimePicker(
           id: 'leg-${index + 2}-departure',
           label: 'Departure',
+          timeFormat: widget.timeFormat,
           hint: 'When this leg leaves. The clock uses the time zone under it.',
           tooltip: 'Departure time of this leg',
           zoneTooltip: 'Time zone of the origin',
@@ -6769,9 +6856,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     final clock = clockInZone(instant, zone.trim().isEmpty ? 'UTC' : zone);
     final month = clock.month.toString().padLeft(2, '0');
     final day = clock.day.toString().padLeft(2, '0');
-    final hour = clock.hour.toString().padLeft(2, '0');
-    final minute = clock.minute.toString().padLeft(2, '0');
-    return '$month/$day  $hour:$minute';
+    return '$month/$day  ${formatClock(clock.hour, clock.minute, widget.timeFormat)}';
   }
 
   String _zoneAbbrev(DateTime? instant, String zone) {
@@ -7473,6 +7558,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   late bool _autoEnd;
   late final Set<String> _hiddenFields;
   late String _timeZone;
+  late String _timeFormat;
+  late final String _openedTimeFormat;
   DateTime? _start;
   DateTime? _end;
   DateTime? _openedStart;
@@ -7503,6 +7590,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _openedEnd = plan.endDate;
     final storedZone = plan.timeZone.trim();
     _timeZone = storedZone.isEmpty ? 'UTC' : storedZone;
+    _timeFormat = plan.timeFormat == '12' ? '12' : '24';
+    _openedTimeFormat = _timeFormat;
     _autoStart = plan.autoCalculateStartDate;
     _autoEnd = plan.autoCalculateEndDate;
     _detailsRichText = plan.detailsRichText;
@@ -7552,6 +7641,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         _destinationController.text.trim() != _openedDestination ||
         _budgetController.text.trim() != _openedBudget ||
         _timeZone != _openedTimeZone ||
+        _timeFormat != _openedTimeFormat ||
         !_sameInstant(_start, _openedStart) ||
         !_sameInstant(_end, _openedEnd) ||
         _autoStart != _openedAutoStart ||
@@ -7657,6 +7747,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
       startDate: start,
       endDate: end,
       timeZone: timeZone,
+      timeFormat: _timeFormat,
       autoCalculateStartDate: _autoStart,
       autoCalculateEndDate: _autoEnd,
       detailsRichText: _detailsRichText,
@@ -7848,6 +7939,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             label: 'Start',
             value: _start,
             zone: _timeZone,
+            timeFormat: _timeFormat,
             showDaylightLabel: true,
             onChanged: (value) => setState(() => _start = value.toUtc()),
             onClear: () => setState(() => _start = null),
@@ -7857,6 +7949,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             label: 'End',
             value: _end,
             zone: _timeZone,
+            timeFormat: _timeFormat,
             showDaylightLabel: true,
             onChanged: (value) => setState(() => _end = value.toUtc()),
             onClear: () => setState(() => _end = null),
@@ -7878,6 +7971,28 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
             title: const Text('Use bullets and numbers in Details'),
             value: _detailsRichText,
             onChanged: (value) => setState(() => _detailsRichText = value),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text(
+              'Time format',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: '12', label: Text('12-hour')),
+                ButtonSegment(value: '24', label: Text('24-hour')),
+              ],
+              selected: {_timeFormat},
+              onSelectionChanged: (next) {
+                setState(() => _timeFormat = next.first);
+              },
+            ),
           ),
           const Padding(
             padding: EdgeInsets.only(top: 12),

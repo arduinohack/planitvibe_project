@@ -74,6 +74,8 @@ const userSchema = new mongoose.Schema({
   stencilImageType: { type: String, default: 'image/jpeg' },
   // Itinerary weather. f is Fahrenheit and c is Celsius.
   temperatureUnit: { type: String, enum: ['f', 'c'], default: 'f' },
+  // Default clock for new plans and for screens that are not inside a plan.
+  timeFormat: { type: String, enum: ['12', '24'], default: '12' },
   createdAt: { type: Date, default: Date.now }
 });
 

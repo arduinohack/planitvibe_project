@@ -2,16 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
+import '../utils/activity_time.dart';
+import '../utils/clock_format.dart';
 import 'login_screen.dart';
 
 class ActivityHistoryScreen extends StatefulWidget {
   final String activityId;
   final bool canRestore;
+  final String timeFormat;
+  final String timeZone;
 
   const ActivityHistoryScreen({
     super.key,
     required this.activityId,
     required this.canRestore,
+    this.timeFormat = '24',
+    this.timeZone = '',
   });
 
   @override
@@ -71,7 +77,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Restore this version?'),
         content: Text(
-          'Restore the ${revision.action} from ${_historyTime(revision.createdAt)}?',
+          'Restore the ${revision.action} from ${_historyTime(revision.createdAt, timeFormat: widget.timeFormat, timeZone: widget.timeZone)}?',
         ),
         actions: [
           TextButton(
@@ -158,7 +164,9 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Time: ${_historyTime(revision.createdAt)}'),
+                        Text(
+                          'Time: ${_historyTime(revision.createdAt, timeFormat: widget.timeFormat, timeZone: widget.timeZone)}',
+                        ),
                         const SizedBox(height: 4),
                         Text('Person: ${revision.userId}'),
                         const SizedBox(height: 4),
@@ -185,11 +193,35 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
-String _historyTime(String raw) {
+String _historyTime(
+  String raw, {
+  String timeFormat = '24',
+  String timeZone = '',
+}) {
   final parsed = DateTime.tryParse(raw);
   if (parsed == null) return raw;
-  final local = parsed.toLocal();
-  return '${local.year.toString().padLeft(4, '0')}-'
-      '${_two(local.month)}-${_two(local.day)} '
-      '${_two(local.hour)}:${_two(local.minute)}';
+  final zone = timeZone.trim();
+  final int year;
+  final int month;
+  final int day;
+  final int hour;
+  final int minute;
+  if (zone.isEmpty) {
+    final local = parsed.toLocal();
+    year = local.year;
+    month = local.month;
+    day = local.day;
+    hour = local.hour;
+    minute = local.minute;
+  } else {
+    final clock = clockInZone(parsed, zone);
+    year = clock.year;
+    month = clock.month;
+    day = clock.day;
+    hour = clock.hour;
+    minute = clock.minute;
+  }
+  return '${year.toString().padLeft(4, '0')}-'
+      '${_two(month)}-${_two(day)} '
+      '${formatClock(hour, minute, timeFormat)}';
 }

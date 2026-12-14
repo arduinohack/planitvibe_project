@@ -1,4 +1,5 @@
 import '../utils/activity_time.dart';
+import '../utils/clock_format.dart';
 
 String _text(dynamic value) {
   if (value == null) return '';
@@ -43,25 +44,25 @@ class PlanMember {
   }
 }
 
-String _twoDigit(int value) => value.toString().padLeft(2, '0');
-
 /// Clock for a people row. A plan zone uses that IANA name. An empty plan
 /// zone uses [deviceTimeZone], then the device clock.
 String planMemberClock(
   DateTime instant, {
   String planTimeZone = '',
   String? deviceTimeZone,
+  String timeFormat = '24',
 }) {
   final plan = planTimeZone.trim();
   if (plan.isNotEmpty) {
-    return '${itineraryClockLabel(instant, plan)} ${zoneDaylightLabel(instant, plan)}';
+    return '${itineraryClockLabel(instant, plan, timeFormat: timeFormat)} ${zoneDaylightLabel(instant, plan)}';
   }
   final device = (deviceTimeZone ?? '').trim();
   if (device.isNotEmpty) {
-    return '${itineraryClockLabel(instant, device)} ${zoneDaylightLabel(instant, device)}';
+    return '${itineraryClockLabel(instant, device, timeFormat: timeFormat)} ${zoneDaylightLabel(instant, device)}';
   }
   final local = instant.toLocal();
-  final clock = '${local.month}/${local.day} ${_twoDigit(local.hour)}:${_twoDigit(local.minute)}';
+  final clock =
+      '${local.month}/${local.day} ${formatClock(local.hour, local.minute, timeFormat)}';
   final name = local.timeZoneName.trim();
   if (name.isEmpty) return clock;
   return '$clock $name';
@@ -74,6 +75,7 @@ String planMemberTimeLine(
   PlanMember member,
   String planTimeZone, {
   String? deviceTimeZone,
+  String timeFormat = '24',
 }) {
   final status = member.status.trim().toLowerCase();
   if (status == 'accepted') {
@@ -83,6 +85,7 @@ String planMemberTimeLine(
       instant,
       planTimeZone: planTimeZone,
       deviceTimeZone: deviceTimeZone,
+      timeFormat: timeFormat,
     );
     return 'Last activity $clock';
   }
@@ -99,7 +102,7 @@ String planMemberTimeLine(
     return '';
   }
   if (instant == null) return label;
-  return '$label ${planMemberClock(instant, planTimeZone: planTimeZone, deviceTimeZone: deviceTimeZone)}';
+  return '$label ${planMemberClock(instant, planTimeZone: planTimeZone, deviceTimeZone: deviceTimeZone, timeFormat: timeFormat)}';
 }
 
 bool _isStoredOwner(String role) {

@@ -13,6 +13,7 @@ const {
   templateFieldsFromPlan,
   shiftedTemplatePlan,
 } = require('../utils/planTemplate');
+const { creatorTimeFormat } = require('../utils/timeFormat');
 
 const router = express.Router();
 
@@ -71,6 +72,7 @@ router.post('/:templateId/create-plan', authMiddleware, async (req, res) => {
       name: named.name,
       startDate: shifted.startDate,
       endDate: shifted.endDate,
+      timeFormat: await creatorTimeFormat(callerId),
       ownerId: callerId,
     });
     const copies = shifted.activities.map((activity) => ({

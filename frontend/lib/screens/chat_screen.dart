@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../presence/plan_presence.dart';
+import '../utils/activity_time.dart';
+import '../utils/clock_format.dart';
 
 class ChatScreen extends StatefulWidget {
   final String planId;
@@ -10,6 +11,8 @@ class ChatScreen extends StatefulWidget {
   final bool unavailable;
   final PlanPresenceConnection connection;
   final String? currentUserId;
+  final String timeFormat;
+  final String timeZone;
 
   const ChatScreen({
     super.key,
@@ -19,6 +22,8 @@ class ChatScreen extends StatefulWidget {
     this.guest = false,
     this.unavailable = false,
     this.currentUserId,
+    this.timeFormat = '24',
+    this.timeZone = '',
   });
 
   @override
@@ -126,6 +131,8 @@ class _ChatScreenState extends State<ChatScreen> {
                         message: message,
                         mine: mine,
                         scheme: scheme,
+                        timeFormat: widget.timeFormat,
+                        timeZone: widget.timeZone,
                       );
                     },
                   ),
@@ -190,17 +197,23 @@ class _ChatBubble extends StatelessWidget {
   final PlanChatMessage message;
   final bool mine;
   final ColorScheme scheme;
+  final String timeFormat;
+  final String timeZone;
 
   const _ChatBubble({
     required this.message,
     required this.mine,
     required this.scheme,
+    required this.timeFormat,
+    required this.timeZone,
   });
 
   @override
   Widget build(BuildContext context) {
     final time = message.createdAt;
-    final clock = time == null ? '' : DateFormat.jm().format(time.toLocal());
+    final clock = time == null
+        ? ''
+        : _chatClock(time, timeFormat: timeFormat, timeZone: timeZone);
     final background = mine ? scheme.primary : scheme.surfaceContainerHighest;
     final foreground = mine ? scheme.onPrimary : scheme.onSurface;
     final muted = mine ? scheme.onPrimary.withValues(alpha: 0.8) : scheme.onSurfaceVariant;
@@ -240,4 +253,18 @@ class _ChatBubble extends StatelessWidget {
       ),
     );
   }
+}
+
+String _chatClock(
+  DateTime time, {
+  required String timeFormat,
+  required String timeZone,
+}) {
+  final zone = timeZone.trim();
+  if (zone.isEmpty) {
+    final local = time.toLocal();
+    return formatClock(local.hour, local.minute, timeFormat);
+  }
+  final clock = clockInZone(time, zone);
+  return formatClock(clock.hour, clock.minute, timeFormat);
 }

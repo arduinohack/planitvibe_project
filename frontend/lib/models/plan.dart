@@ -437,6 +437,11 @@ bool guestChatUnavailable(String? storedRole, String? mode) {
   return storedRoleIsGuest(storedRole) && guestChatModeOf(mode) == guestChatNone;
 }
 
+/// A missing plan clock stays 24-hour. New plans store "12" or "24".
+String _planTimeFormat(dynamic value) {
+  return _stringValue(value).trim() == '12' ? '12' : '24';
+}
+
 String _stringValue(dynamic value, {String fallback = ''}) {
   if (value == null) return fallback;
   if (value is Map) {
@@ -487,6 +492,8 @@ class Plan {
   final double? budget;
   final String planningState; // "initial", "reviewing", "complete"
   final String timeZone;
+  /// "12" or "24". Missing stored values stay 24-hour.
+  final String timeFormat;
   final String roomLabel;
   final List<PlanUser> participants;
   final String ownerId;
@@ -525,6 +532,7 @@ class Plan {
     required this.budget,
     required this.planningState,
     required this.timeZone,
+    this.timeFormat = '24',
     this.roomLabel = 'Room',
     this.participants = const [],
     required this.ownerId,
@@ -564,6 +572,7 @@ class Plan {
       budget: budget,
       planningState: planningState,
       timeZone: timeZone,
+      timeFormat: timeFormat,
       roomLabel: roomLabel,
       participants: participants,
       ownerId: ownerId,
@@ -617,6 +626,7 @@ class Plan {
       budget: json['budget'] is num ? (json['budget'] as num).toDouble() : null,
       planningState: _stringValue(json['planningState'], fallback: 'initial'),
       timeZone: _stringValue(json['timeZone']).trim(),
+      timeFormat: _planTimeFormat(json['timeFormat']),
       roomLabel: displayRoomLabel(json['roomLabel']?.toString()),
       participants: _participants(json['participants']),
       activityIds: _stringList(json['eventIds'] ?? json['activityIds']),

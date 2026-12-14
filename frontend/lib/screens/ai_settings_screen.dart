@@ -10,6 +10,7 @@ import '../config/constants.dart';
 import '../models/membership_tier.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
+import '../utils/clock_format.dart';
 import 'login_screen.dart';
 
 /// Whole balances stay whole. Any fraction shows one decimal, such as 2.5.
@@ -110,13 +111,15 @@ String aiUsageFeatureLabel(String feature) {
   }
 }
 
-/// Device-zone date and time. Blank or unreadable stays an em dash.
-String aiUsageWhenText(String? iso) {
+/// Device-zone date and the user's clock. Blank or unreadable stays an em dash.
+String aiUsageWhenText(String? iso, {String timeFormat = '12'}) {
   final text = iso?.trim() ?? '';
   if (text.isEmpty) return '—';
   final parsed = DateTime.tryParse(text);
   if (parsed == null) return '—';
-  return DateFormat.yMMMd().add_jm().format(parsed.toLocal());
+  final local = parsed.toLocal();
+  final date = DateFormat.yMMMd().format(local);
+  return '$date ${formatClock(local.hour, local.minute, timeFormat)}';
 }
 
 /// Newest first. The server already sorts; this keeps that order on the device.
@@ -614,7 +617,16 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
-                              child: Text(aiUsageWhenText(row.createdAt)),
+                              child: Text(
+                                aiUsageWhenText(
+                                  row.createdAt,
+                                  timeFormat: context
+                                          .watch<UserProvider>()
+                                          .currentUser
+                                          ?.timeFormat ??
+                                      '12',
+                                ),
+                              ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(

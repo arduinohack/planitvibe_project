@@ -19,6 +19,11 @@ String _temperatureUnit(dynamic value) {
   return _text(value).trim().toLowerCase() == 'c' ? 'c' : 'f';
 }
 
+/// Missing or unknown stays 12-hour, the user default.
+String _timeFormat(dynamic value) {
+  return _text(value).trim() == '24' ? '24' : '12';
+}
+
 class Address {
   final String street;
   final String city;
@@ -101,6 +106,9 @@ class User {
   /// f is Fahrenheit. c is Celsius.
   final String temperatureUnit;
 
+  /// "12" or "24". New accounts and missing values are 12-hour.
+  final String timeFormat;
+
   User({
     required this.id,
     required this.firstName,
@@ -112,6 +120,7 @@ class User {
     required this.createdAt,
     this.emailVerified = true,
     this.temperatureUnit = 'f',
+    this.timeFormat = '12',
   });
 
   // From JSON (for API responses)
@@ -130,6 +139,7 @@ class User {
           DateTime.tryParse(_text(json['createdAt'])) ?? DateTime.now(),
       emailVerified: _boolOr(json['emailVerified'], true),
       temperatureUnit: _temperatureUnit(json['temperatureUnit']),
+      timeFormat: _timeFormat(json['timeFormat']),
     );
   }
 
@@ -143,6 +153,7 @@ class User {
       'address': address.toJson(),
       'notificationPreferences': notificationPreferences.toJson(),
       'temperatureUnit': temperatureUnit,
+      'timeFormat': timeFormat,
     };
   }
 
@@ -158,6 +169,7 @@ class User {
     DateTime? createdAt,
     bool? emailVerified,
     String? temperatureUnit,
+    String? timeFormat,
   }) {
     return User(
       id: id ?? this.id,
@@ -171,6 +183,7 @@ class User {
       createdAt: createdAt ?? this.createdAt,
       emailVerified: emailVerified ?? this.emailVerified,
       temperatureUnit: temperatureUnit ?? this.temperatureUnit,
+      timeFormat: timeFormat ?? this.timeFormat,
     );
   }
 }

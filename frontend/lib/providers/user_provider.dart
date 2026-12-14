@@ -753,6 +753,9 @@ class UserProvider extends ChangeNotifier {
           temperatureUnit: updates['temperatureUnit'] is String
               ? updates['temperatureUnit'] as String
               : _currentUser!.temperatureUnit,
+          timeFormat: updates['timeFormat'] is String
+              ? updates['timeFormat'] as String
+              : _currentUser!.timeFormat,
         );
         notifyListeners();
       }

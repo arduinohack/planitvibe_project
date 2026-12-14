@@ -1,6 +1,8 @@
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'clock_format.dart';
+
 const activityZoneChoices = <String>[
   'UTC',
   'America/New_York',
@@ -125,13 +127,16 @@ String zoneAbbreviation(DateTime instant, String zone) {
   return zoneDaylightLabel(instant, zone);
 }
 
-/// Wall clock in [zone] as m/d HH:mm. A missing instant is "not set".
-String itineraryClockLabel(DateTime? instant, String zone) {
+/// Wall clock in [zone] as m/d plus the plan clock. A missing instant is "not set".
+/// Omitted [timeFormat] stays 24-hour so existing labels keep their digits.
+String itineraryClockLabel(
+  DateTime? instant,
+  String zone, {
+  String timeFormat = '24',
+}) {
   if (instant == null) return 'not set';
   final clock = clockInZone(instant, zone);
-  final hour = clock.hour.toString().padLeft(2, '0');
-  final minute = clock.minute.toString().padLeft(2, '0');
-  return '${clock.month}/${clock.day} $hour:$minute';
+  return '${clock.month}/${clock.day} ${formatClock(clock.hour, clock.minute, timeFormat)}';
 }
 
 List<String> activityZoneOptions(String selected) {
@@ -227,8 +232,12 @@ DateTime nextPlanMorning(DateTime current, String planTimeZone) {
 
 /// Plan start and end button. The clock is the wall time in [zone].
 /// A July Eastern instant reads Eastern DT. A January Eastern instant reads Eastern ST.
-String planClockButtonLabel(DateTime? instant, String zone) {
+String planClockButtonLabel(
+  DateTime? instant,
+  String zone, {
+  String timeFormat = '24',
+}) {
   if (instant == null) return 'Choose date and time';
   final named = zone.trim().isEmpty ? 'UTC' : zone.trim();
-  return '${itineraryClockLabel(instant, named)} ${zoneDaylightLabel(instant, named)}';
+  return '${itineraryClockLabel(instant, named, timeFormat: timeFormat)} ${zoneDaylightLabel(instant, named)}';
 }

@@ -25,6 +25,7 @@ const {
 const { DateTime, IANAZone } = require('luxon');  // For time zone/DST in Day Numbers
 const { v4: uuidv4 } = require('uuid');
 const { notifyUsers } = require('../utils/notifications');
+const { creatorTimeFormat, timeFormatField } = require('../utils/timeFormat');
 const { logSupport } = require('../utils/logSupport');
 const multer = require('multer');
 const {
@@ -120,7 +121,7 @@ router.post('/', authMiddleware, async (req, res) => {
 
     logger.info('userId: ', req.user.userId);
     
-    // Create the plan document
+    // Create the plan document. Clocks follow the creator's default.
     const plan = new Plan({
       _id: planId,
       type,
@@ -130,6 +131,7 @@ router.post('/', authMiddleware, async (req, res) => {
       endDate: req.body.endDate ? new Date(req.body.endDate) : null,  // FIXED: Allow null
       location: req.body.location,
       timeZone: req.body.timeZone,
+      timeFormat: await creatorTimeFormat(callerId),
       budget: req.body.budget || 0,
       autoCalculateStartDate: req.body.autoCalculateStartDate || true,
       autoCalculateEndDate: req.body.autoCalculateEndDate || true,
@@ -918,6 +920,7 @@ router.post('/:planId/link', authMiddleware, async (req, res) => {
       destination: source.destination,
       location: source.location,
       timeZone: source.timeZone,
+      timeFormat: await creatorTimeFormat(callerId),
       budget: 0,
       autoCalculateStartDate: false,
       autoCalculateEndDate: false,
@@ -1260,6 +1263,7 @@ router.post('/import', authMiddleware, async (req, res) => {
       name: planName || await nextImportName(destination, timeZone),
       ...importPlaceFields(storedType, destination),
       timeZone,
+      timeFormat: await creatorTimeFormat(callerId),
       ownerId: callerId,
     });
     await created.save();
@@ -1930,7 +1934,7 @@ router.post('/:planId/ai-command/apply', authMiddleware, async (req, res) => {
 
 // PUT /api/plans/:planId
 // Owner or Collaborator may edit name, type, destination, location, budget,
-// dates, and time zone. ownerId stays as stored. A Guest is 403.
+// dates, time zone, and time format. ownerId stays as stored. A Guest is 403.
 router.put('/:planId', authMiddleware, async (req, res) => {
   const planId = String(req.params.planId || '');
   try {
@@ -2031,6 +2035,11 @@ router.put('/:planId', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Hidden fields are not valid' });
     }
 
+    const timeFormat = timeFormatField(body);
+    if (timeFormat.invalid) {
+      return res.status(400).json({ message: 'Time format must be 12 or 24' });
+    }
+
     if (type.present) plan.type = nextType;
     if (name.present) plan.name = name.value;
     if (destination.present) plan.destination = destination.value;
@@ -2043,6 +2052,7 @@ router.put('/:planId', authMiddleware, async (req, res) => {
     if (autoEnd.present) plan.autoCalculateEndDate = autoEnd.value;
     if (detailsRichText.present) plan.detailsRichText = detailsRichText.value;
     if (hiddenFields.present) plan.hiddenFields = hiddenFields.value;
+    if (timeFormat.present) plan.timeFormat = timeFormat.value;
 
     const roomLabel = textField(body, 'roomLabel');
     if (roomLabel.invalid) {
@@ -2132,6 +2142,9 @@ router.post('/:planId/copy', authMiddleware, async (req, res) => {
         : undefined,
       planningState: source.planningState,
       timeZone: source.timeZone,
+      timeFormat: source.timeFormat === '12' || source.timeFormat === '24'
+        ? source.timeFormat
+        : await creatorTimeFormat(callerId),
       ownerId: callerId,
     });
     const activities = await Event.find({ planId }).lean();

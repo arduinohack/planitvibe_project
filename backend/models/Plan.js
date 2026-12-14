@@ -24,6 +24,8 @@ const planSchema = new mongoose.Schema({
   },
   planningState: { type: String, enum: ['initial', 'reviewing', 'complete'], default: 'initial' },
   timeZone: { type: String, required: false },
+  // 12-hour or 24-hour clocks on this plan. Set on create. No schema default.
+  timeFormat: { type: String, enum: ['12', '24'] },
   // Event plans only. Trip updates leave this alone.
   roomLabel: { type: String, default: 'Room' },
   ownerId: { type: String, ref: 'User', required: true },
