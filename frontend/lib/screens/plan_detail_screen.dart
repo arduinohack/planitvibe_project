@@ -204,6 +204,20 @@ bool _typeUsesServiceProvider(String type) =>
 
 bool _typeUsesCustomType(String type) => _storedTypeKey(type) == 'custom';
 
+/// Suggest a Place is offered only for these stored activity types.
+const suggestPlaceActivityTypes = <String>{
+  'activity',
+  'attraction',
+  'ceremony',
+  'dining',
+  'reception',
+  'tour',
+};
+
+bool activityTypeOffersPlaceSuggest(String type) {
+  return suggestPlaceActivityTypes.contains(type.trim().toLowerCase());
+}
+
 /// Status and links are shared storage. A plain Activity does not show them.
 bool _typeUsesStatusOrLinks(String type) {
   final key = _storedTypeKey(type);
@@ -1250,6 +1264,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   late Plan _plan;
   Plan? _linkedSource;
   List<PlanMember> _linkedPlanners = const [];
+  List<PlanMember> _planMembers = const [];
   int? _itineraryDay;
   String? _roomFilter;
   bool _presenceStarted = false;
@@ -1389,6 +1404,18 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       await _endSession(userProvider, planProvider, navigator);
       return;
     }
+    final members = await _refreshPlanMembers(userProvider.token);
+    if (!mounted) return;
+    if (members == 401) {
+      setState(() {
+        _loaded = true;
+        _status = status;
+        _offlineName = null;
+        _offlineTimeZone = null;
+      });
+      await _endSession(userProvider, planProvider, navigator);
+      return;
+    }
     setState(() {
       _loaded = true;
       _status = status;
@@ -1419,6 +1446,19 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final opened = widget.plan.sourcePlanId.trim();
     if (opened.isNotEmpty) return opened;
     return _plan.sourcePlanId.trim();
+  }
+
+  /// Accepted members of this plan. 401 ends the session.
+  /// A successful read replaces the list used for the poll icon.
+  Future<int?> _refreshPlanMembers(String? token) async {
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final read = await planProvider.readPlanMembers(
+      planId: widget.plan.id,
+      token: token,
+    );
+    if (!mounted) return read.status;
+    if (read.status == 200) _planMembers = read.members;
+    return read.status;
   }
 
   /// Loads the source plan and its members. Returns 401 when the session ends.
@@ -2485,7 +2525,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           icon: const Icon(Icons.history),
                           onPressed: () => _openActivityHistory(activity),
                         ),
-                        if (canChange && !activity.linked && !activity.poll)
+                        if (canChange &&
+                            !activity.linked &&
+                            !activity.poll &&
+                            planHasPollAudience(_planMembers))
                           PopupMenuButton<String>(
                             tooltip: 'Poll',
                             padding: EdgeInsets.zero,
@@ -2707,7 +2750,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final summary = Provider.of<PlanProvider>(context).reactionsFor(activityId);
     final busy = _reactionBusy.contains(activityId);
     final poll = activity.poll;
-    final canStartPoll = canChange && !activity.linked && !poll;
+    final canStartPoll =
+        canChange &&
+        !activity.linked &&
+        !poll &&
+        planHasPollAudience(_planMembers);
     final buttons = poll
         ? [
             _reactionButton(
@@ -3127,6 +3174,17 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         builder: (context) => PlanPeopleScreen(plan: plan),
       ),
     );
+    if (!mounted) return;
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final navigator = Navigator.of(context);
+    final status = await _refreshPlanMembers(userProvider.token);
+    if (!mounted) return;
+    if (status == 401) {
+      await _endSession(userProvider, planProvider, navigator);
+      return;
+    }
+    if (status == 200) setState(() {});
   }
 
   void _openChat(Plan plan) {
@@ -7165,17 +7223,6 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if ((widget.planId ?? '').trim().isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: OutlinedButton(
-                    onPressed: widget.readOnly ? null : _openSuggest,
-                    child: const Text('Suggest'),
-                  ),
-                ),
-              ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -7396,6 +7443,24 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     );
   }
 
+  bool get _showPlaceSuggest {
+    if ((widget.planId ?? '').trim().isEmpty) return false;
+    return activityTypeOffersPlaceSuggest(_type);
+  }
+
+  Widget _placeSuggestButton() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: OutlinedButton(
+          onPressed: widget.readOnly ? null : _openSuggest,
+          child: const Text('Suggest a Place'),
+        ),
+      ),
+    );
+  }
+
   Widget _fieldsColumn() {
     final showLinks =
         _typeUsesStatusOrLinks(_type) &&
@@ -7428,6 +7493,7 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           _inputWidget(_ActivityInput.shuttleDestination),
         if (_inputApplies(_ActivityInput.location))
           _inputWidget(_ActivityInput.location),
+        if (_showPlaceSuggest) _placeSuggestButton(),
         if (_inputApplies(_ActivityInput.placeId))
           _inputWidget(_ActivityInput.placeId),
       ],

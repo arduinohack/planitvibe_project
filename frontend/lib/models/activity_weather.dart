@@ -67,7 +67,7 @@ class ActivityWeather {
   String get summary {
     if (!available) {
       if (reason == 'past') return 'Weather not available for past dates';
-      return 'Forecast not yet available';
+      return 'Weather forecast not yet available';
     }
     return '$temperatureLabel · ${conditionText(condition)} · ${windText(wind)}';
   }

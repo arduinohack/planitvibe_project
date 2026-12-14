@@ -129,6 +129,28 @@ bool _isCollaboratorRole(String role) {
   }
 }
 
+bool _isGuestRole(String role) {
+  switch (role.trim().toLowerCase()) {
+    case 'guest':
+    case 'wanderer':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/// Accepted Co-Planners and Guests can answer a poll. Pending and rejected
+/// people do not count, and neither does the Owner.
+bool planHasPollAudience(List<PlanMember> members) {
+  for (final member in members) {
+    if (!_isAcceptedMember(member)) continue;
+    if (_isCollaboratorRole(member.role) || _isGuestRole(member.role)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Accepted owner, then accepted co-planners. Pending people, guests, and
 /// attendees are left out. An empty email is left out.
 List<PlanMember> linkedPlanPlanners(List<PlanMember> members) {

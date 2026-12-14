@@ -38,8 +38,8 @@ void main() {
       'available': false,
       'reason': 'tooFar',
     });
-    expect(later?.summary, 'Forecast not yet available');
-    expect(later?.pdfLine, 'Forecast not yet available');
+    expect(later?.summary, 'Weather forecast not yet available');
+    expect(later?.pdfLine, 'Weather forecast not yet available');
     expect(later?.available, isFalse);
     final past = ActivityWeather.fromJson({
       'available': false,
@@ -95,7 +95,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Forecast not yet available'), findsOneWidget);
+    expect(find.text('Weather forecast not yet available'), findsOneWidget);
     expect(find.byIcon(Icons.wb_sunny), findsNothing);
     expect(find.byIcon(Icons.nightlight), findsNothing);
   });
