@@ -1,7 +1,7 @@
 const axios = require('axios');
 
 const TIMEOUT_MS = 4000;
-const MAX_BYTES = 262144;
+const MAX_BYTES = 1048576;
 const MAX_TITLE = 300;
 
 function emptyTitle() {
