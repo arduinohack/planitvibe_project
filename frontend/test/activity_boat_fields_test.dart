@@ -109,11 +109,12 @@ void main() {
     expect(find.text('Origin country'), findsOneWidget);
   });
 
-  testWidgets('shared groups stay in the same order', (tester) async {
+  testWidgets('grouping labels are hidden and name stays above start', (
+    tester,
+  ) async {
     addTearDown(tester.view.reset);
     for (final type in ['drive', 'train_ferry', 'boating']) {
       await pumpForm(tester, type);
-      var lastDy = -1.0;
       for (final label in [
         'Identity',
         'Timing',
@@ -121,12 +122,13 @@ void main() {
         'Logistics',
         'Links',
         'Notes',
+        'Other',
       ]) {
-        final dy = tester.getTopLeft(find.text(label)).dy;
-        expect(dy, greaterThan(lastDy));
-        lastDy = dy;
+        expect(find.text(label), findsNothing);
       }
-      expect(find.text('Other'), findsNothing);
+      final name = tester.getTopLeft(find.text('Name')).dy;
+      final start = tester.getTopLeft(find.text('Start')).dy;
+      expect(name, lessThan(start));
     }
   });
 
@@ -232,13 +234,11 @@ void main() {
 }
 
 Future<void> chooseActivityType(WidgetTester tester, String label) async {
-  final typeField = find.byWidgetPredicate(
-    (widget) =>
-        widget is DropdownButtonFormField<String> &&
-        widget.decoration.labelText == 'Activity Type',
-  );
-  await tester.tap(typeField);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(label).last);
+  final field = find.byKey(const ValueKey('activity-type-search'));
+  await tester.tap(field);
+  await tester.pump();
+  await tester.enterText(field, label);
+  await tester.pump();
+  await tester.tap(find.widgetWithText(ListTile, label));
   await tester.pumpAndSettle();
 }

@@ -1,0 +1,383 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:planitvibe_frontend/models/activity.dart';
+import 'package:planitvibe_frontend/models/activity_type.dart';
+import 'package:planitvibe_frontend/providers/plan_provider.dart';
+import 'package:planitvibe_frontend/providers/user_provider.dart';
+import 'package:planitvibe_frontend/screens/plan_detail_screen.dart';
+import 'package:provider/provider.dart';
+
+void main() {
+  Future<void> openCreate(
+    WidgetTester tester, {
+    DateTime? initialStart,
+    DateTime? initialEnd,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: TextButton(
+                onPressed: () {
+                  Navigator.of(context).push<Object?>(
+                    MaterialPageRoute(
+                      builder: (context) => ActivityFormDialog(
+                        title: 'Edit Activity',
+                        actionLabel: 'Add',
+                        planTimeZone: 'UTC',
+                        initialStart: initialStart,
+                        initialEnd: initialEnd,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+  }
+
+  Activity timed(String type, {List<FlightLeg> legs = const []}) {
+    return Activity(
+      planId: 'plan-1',
+      name: 'Crossing',
+      type: type == 'flight' ? ActivityType.flight : ActivityType.train_ferry,
+      typeLabel: type,
+      startTime: DateTime.utc(2026, 6, 1, 10),
+      endTime: DateTime.utc(2026, 6, 1, 12),
+      startTimeZone: 'UTC',
+      endTimeZone: 'UTC',
+      legs: legs,
+    );
+  }
+
+  Future<void> pumpEdit(WidgetTester tester, Activity activity) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Edit Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          activity: activity,
+          linkTitleFetcher: (url) async => 'Fetched title',
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('create opens on the type picker and cancel creates nothing', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    Object? popped = 'pending';
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  popped = await Navigator.of(context).push<Object?>(
+                    MaterialPageRoute(
+                      builder: (context) => const ActivityFormDialog(
+                        title: 'Edit Activity',
+                        actionLabel: 'Add',
+                        planTimeZone: 'UTC',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Activity'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-type-search')), findsOneWidget);
+    expect(find.text('Name'), findsNothing);
+    expect(find.text('Save the activity to attach a file.'), findsNothing);
+    expect(
+      tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.save)).onPressed,
+      isNull,
+    );
+    expect(find.byTooltip('Delete activity'), findsNothing);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(popped, isNull);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
+  testWidgets('a chosen type shows a dense form without group labels', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await openCreate(
+      tester,
+      initialStart: DateTime.utc(2026, 6, 1, 8),
+      initialEnd: DateTime.utc(2026, 6, 1, 9),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('activity-type-search')),
+      'din',
+    );
+    await tester.pump();
+    expect(find.widgetWithText(ListTile, 'Dining'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Flight'), findsNothing);
+    expect(find.text('No matching types'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('activity-type-search')),
+      'zzz',
+    );
+    await tester.pump();
+    expect(find.text('No matching types'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('activity-type-search')),
+      '',
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ListTile, 'Drive'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Activity'), findsOneWidget);
+    expect(find.text('Name'), findsWidgets);
+    for (final label in [
+      'Identity',
+      'Timing',
+      'Place',
+      'Logistics',
+      'Links',
+      'Notes',
+      'Other',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+
+    final nameField = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == 'Name',
+    );
+    expect(tester.getSize(nameField).width, greaterThan(250));
+    final name = tester.getTopLeft(find.text('Name').first).dy;
+    final start = tester.getTopLeft(find.text('Start')).dy;
+    final end = tester.getTopLeft(find.text('End')).dy;
+    final duration = tester.getTopLeft(find.text('Duration')).dy;
+    expect(name, lessThan(start));
+    expect((start - end).abs(), lessThan(2));
+    expect((start - duration).abs(), lessThan(2));
+    expect(tester.getTopLeft(find.text('End')).dx, greaterThan(tester.getTopLeft(find.text('Start')).dx));
+    expect(
+      tester.getTopLeft(find.text('Duration')).dx,
+      greaterThan(tester.getTopLeft(find.text('End')).dx),
+    );
+
+    expect(find.byTooltip('Clear'), findsNWidgets(2));
+    expect(find.byIcon(Icons.close), findsNWidgets(2));
+    expect(find.text('Clear'), findsNothing);
+    expect(tester.getSize(find.byKey(const ValueKey('duration-hours'))).width, lessThan(50));
+    expect(tester.getSize(find.byKey(const ValueKey('duration-minutes'))).width, lessThan(60));
+
+    final details = tester.widget<TextField>(
+      find.byKey(const ValueKey('activity-details')),
+    );
+    expect(find.text('Details/Notes'), findsOneWidget);
+    expect(details.minLines, 1);
+    expect(details.maxLines, 4);
+    expect(details.style?.fontSize, 13);
+
+    expect(
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.save))
+          .onPressed,
+      isNotNull,
+    );
+    expect(find.text('Save the activity to attach a file.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('override-activity-times')), findsNothing);
+  });
+
+  testWidgets('train times lock start end and duration until override', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pumpEdit(tester, timed('train_ferry'));
+
+    expect(find.byKey(const ValueKey('duration-hours')), findsOneWidget);
+    expect(
+      tester.widget(find.byKey(const ValueKey('duration-hours'))),
+      isA<Text>(),
+    );
+    expect(find.text('2 h'), findsOneWidget);
+    expect(
+      tester.widget<DropdownButton<String>>(
+        find.byKey(const ValueKey('activity-start-zone|UTC')),
+      ).onChanged,
+      isNull,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('override-activity-times')));
+    await tester.pump();
+
+    final hours = tester.widget<TextField>(
+      find.byKey(const ValueKey('duration-hours')),
+    );
+    expect(hours.enabled, isTrue);
+    expect(
+      tester.widget<DropdownButton<String>>(
+        find.byKey(const ValueKey('activity-start-zone|UTC')),
+      ).onChanged,
+      isNotNull,
+    );
+  });
+
+  testWidgets('flight legs lock the span and override restores leg one', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => UserProvider()),
+          ChangeNotifierProvider(create: (_) => PlanProvider()),
+        ],
+        child: MaterialApp(
+          home: ActivityFormDialog(
+            title: 'Edit Activity',
+            actionLabel: 'Save',
+            planTimeZone: 'UTC',
+            activity: Activity(
+              planId: 'plan-1',
+              name: 'AA 100',
+              type: ActivityType.flight,
+              typeLabel: 'flight',
+              legs: [
+                FlightLeg(
+                  origin: 'New York',
+                  destination: 'Chicago',
+                  originTimeZone: 'UTC',
+                  destinationTimeZone: 'UTC',
+                  departure: DateTime.utc(2026, 6, 1, 15),
+                  arrival: DateTime.utc(2026, 6, 1, 16),
+                ),
+                FlightLeg(
+                  origin: 'Chicago',
+                  destination: 'London',
+                  originTimeZone: 'UTC',
+                  destinationTimeZone: 'UTC',
+                  departure: DateTime.utc(2026, 6, 1, 12),
+                  arrival: DateTime.utc(2026, 6, 1, 20),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock'))).data,
+      '06/01  12:00',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('activity-end-zone-clock'))).data,
+      '06/01  20:00',
+    );
+    expect(find.text('8 h'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('override-activity-times')));
+    await tester.pump();
+
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock'))).data,
+      '06/01  15:00',
+    );
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('duration-hours'))).enabled,
+      isTrue,
+    );
+  });
+
+  testWidgets('add link fetches a title and existing links are delete-only', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pumpEdit(
+      tester,
+      Activity(
+        planId: 'plan-1',
+        name: 'Drive',
+        type: ActivityType.drive,
+        typeLabel: 'drive',
+        urlLinks: [
+          UrlLink(linkUrl: 'https://example.com/old', linkTitle: 'Old page'),
+        ],
+      ),
+    );
+
+    expect(find.text('Old page'), findsOneWidget);
+    expect(find.text('https://example.com/old'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.decoration?.labelText == 'URL',
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(find.byTooltip('Remove link'));
+    await tester.pump();
+    expect(find.text('Old page'), findsNothing);
+
+    await tester.tap(find.text('Add link'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('add-link-url')),
+      'https://example.com/a',
+    );
+    await tester.tap(find.text('Look up title'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('add-link-title'))).controller?.text,
+      'Fetched title',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('add-link-title')),
+      'My chart',
+    );
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('My chart'), findsOneWidget);
+    expect(find.text('Fetched title'), findsNothing);
+    expect(find.text('https://example.com/a'), findsNothing);
+    expect(find.byTooltip('Remove link'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.decoration?.labelText == 'URL',
+      ),
+      findsNothing,
+    );
+  });
+}
