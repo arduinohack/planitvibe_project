@@ -43,16 +43,20 @@ void main() {
     expect(choices, contains('boating'));
     expect(
       activityTypeFieldSet('boating'),
-      activityTypeFieldSet('drive'),
+      {
+        ...activityTypeFieldSet('drive'),
+        'origin',
+        'destination',
+        'originTimeZone',
+        'destinationTimeZone',
+      },
     );
-    expect(
-      activityTypeFieldSet('boating'),
-      activityTypeFieldSet('public_transport'),
-    );
-    expect(
-      activityTypeFieldSet('boating'),
-      activityTypeFieldSet('walking_or_cycling'),
-    );
+    expect(activityTypeFieldSet('drive'), isNot(contains('origin')));
+    expect(activityTypeFieldSet('drive'), isNot(contains('originTimeZone')));
+    expect(activityTypeFieldSet('public_transport'), isNot(contains('origin')));
+    expect(activityTypeFieldSet('walking_or_cycling'), isNot(contains('destinationTimeZone')));
+    expect(activityTypeFieldSet('train_ferry'), contains('route'));
+    expect(activityTypeFieldSet('train_ferry'), isNot(contains('originTimeZone')));
     expect(activityTypeFieldSet('boating'), isNot(contains('roomNumber')));
     expect(activityTypeFieldSet('boating'), isNot(contains('route')));
     expect(activityTypeFieldSet('boating'), isNot(contains('legs')));

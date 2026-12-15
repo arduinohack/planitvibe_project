@@ -204,6 +204,8 @@ bool _typeUsesPlaceId(String type) =>
 bool _typeUsesRoutePlaces(String type) =>
     _routePlaceTypes.contains(_storedTypeKey(type));
 
+bool _typeUsesBoatEndpoints(String type) => _storedTypeKey(type) == 'boating';
+
 bool _typeUsesRoom(String type) => _roomTypes.contains(_storedTypeKey(type));
 
 bool _typeUsesFlightFields(String type) => _storedTypeKey(type) == 'flight';
@@ -215,7 +217,7 @@ bool _typeUsesServiceProvider(String type) =>
 
 bool _typeUsesCustomType(String type) => _storedTypeKey(type) == 'custom';
 
-/// Fields the form keeps for [type]. Boating matches Drive.
+/// Fields the form keeps for [type]. Boating adds one origin and destination.
 Set<String> activityTypeFieldSet(String type) {
   return {
     'name',
@@ -230,6 +232,12 @@ Set<String> activityTypeFieldSet(String type) {
     if (_typeUsesPlaceId(type)) 'googlePlaceId',
     if (_typeUsesRoom(type)) 'roomNumber',
     if (_typeUsesRoutePlaces(type)) 'route',
+    if (_typeUsesBoatEndpoints(type)) ...{
+      'origin',
+      'destination',
+      'originTimeZone',
+      'destinationTimeZone',
+    },
     if (_typeUsesFlightFields(type)) 'legs',
     if (_typeUsesServiceProvider(type)) 'serviceProvider',
     if (_typeUsesShuttleFields(type)) 'originCountry',
@@ -800,7 +808,7 @@ _ActivityCardContent _activityCardContent(
     _addCardLine(below, 'Gate', activity.gate);
     _addCardLine(below, 'Baggage claim', activity.baggageClaim);
   }
-  if (_typeUsesRoutePlaces(storedType)) {
+  if (_typeUsesRoutePlaces(storedType) || _typeUsesBoatEndpoints(storedType)) {
     _addCardLine(below, 'Origin', activity.origin);
     if (_typeUsesShuttleFields(storedType)) {
       _addCardLine(below, 'Origin country', activity.originCountry);
@@ -1690,7 +1698,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     }
     final draft = await showDialog<_ActivityFields>(
       context: context,
-      builder: (context) => _ActivityFormDialog(
+      builder: (context) => ActivityFormDialog(
         title: 'Add activity',
         actionLabel: 'Add',
         planId: widget.plan.id,
@@ -1732,6 +1740,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       origin: draft.origin,
       originCountry: draft.originCountry,
       destination: draft.destination,
+      originTimeZone: draft.originTimeZone,
+      destinationTimeZone: draft.destinationTimeZone,
       durationMinutes: draft.durationMinutes,
       legs: draft.legs,
       includeRoomName: draft.roomName != null,
@@ -1840,7 +1850,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     try {
       await Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (context) => _ActivityFormDialog(
+          builder: (context) => ActivityFormDialog(
             title: readOnly ? 'Activity' : 'Edit activity',
             actionLabel: 'Save',
             readOnly: readOnly,
@@ -3980,6 +3990,8 @@ class _ActivityFields {
   final String? origin;
   final String? originCountry;
   final String? destination;
+  final String? originTimeZone;
+  final String? destinationTimeZone;
   final int? durationMinutes;
   final bool writeStart;
   final bool writeEnd;
@@ -4009,6 +4021,8 @@ class _ActivityFields {
     this.origin,
     this.originCountry,
     this.destination,
+    this.originTimeZone,
+    this.destinationTimeZone,
     this.durationMinutes,
     this.writeStart = false,
     this.writeEnd = false,
@@ -5400,7 +5414,7 @@ class _SuggestPlacesSheetState extends State<_SuggestPlacesSheet> {
 
 enum _ActivityLeaveChoice { save, stay, discard }
 
-class _ActivityFormDialog extends StatefulWidget {
+class ActivityFormDialog extends StatefulWidget {
   final String title;
   final String actionLabel;
   final Activity? activity;
@@ -5419,7 +5433,8 @@ class _ActivityFormDialog extends StatefulWidget {
   final String timeFormat;
   final bool readOnly;
 
-  const _ActivityFormDialog({
+  const ActivityFormDialog({
+    super.key,
     required this.title,
     required this.actionLabel,
     this.readOnly = false,
@@ -5442,10 +5457,10 @@ class _ActivityFormDialog extends StatefulWidget {
   bool get isScreen => activity != null;
 
   @override
-  State<_ActivityFormDialog> createState() => _ActivityFormDialogState();
+  State<ActivityFormDialog> createState() => ActivityFormDialogState();
 }
 
-class _ActivityFormDialogState extends State<_ActivityFormDialog> {
+class ActivityFormDialogState extends State<ActivityFormDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _durationController;
   late final TextEditingController _durationHoursController;
@@ -6161,6 +6176,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
   bool get _usesRoutePlaces =>
       _type == 'shuttle' || _type == 'train_ferry' || _type == 'cruise';
 
+  bool get _usesBoatEndpoints => _typeUsesBoatEndpoints(_type);
+
   bool get _usesRoom =>
       _type == 'lodging' || _type == 'ceremony' || _type == 'reception';
 
@@ -6429,13 +6446,17 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       gate: _usesFlightFields ? _gateController.text.trim() : null,
       baggageClaim: _usesFlightFields ? _baggageController.text.trim() : null,
       roomNumber: _usesRoom ? _roomController.text.trim() : null,
-      origin: _usesRoutePlaces ? _shuttleOriginController.text.trim() : null,
+      origin: _usesRoutePlaces || _usesBoatEndpoints
+          ? _shuttleOriginController.text.trim()
+          : null,
       originCountry: _usesShuttleFields
           ? _shuttleOriginCountryController.text.trim()
           : null,
-      destination: _usesRoutePlaces
+      destination: _usesRoutePlaces || _usesBoatEndpoints
           ? _shuttleDestinationController.text.trim()
           : null,
+      originTimeZone: _usesBoatEndpoints ? _startZone : null,
+      destinationTimeZone: _usesBoatEndpoints ? _endZone : null,
       durationMinutes: minutes,
       writeStart: writeStart,
       writeEnd: writeEnd,
@@ -6514,6 +6535,8 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       origin: fields.origin,
       originCountry: fields.originCountry,
       destination: fields.destination,
+      originTimeZone: fields.originTimeZone,
+      destinationTimeZone: fields.destinationTimeZone,
       durationMinutes: fields.durationMinutes,
       writeStartTime: fields.writeStart,
       writeEndTime: fields.writeEnd,
@@ -7223,6 +7246,30 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
     _clearEnd();
   }
 
+  Widget _boatZoneField({
+    required String label,
+    required String zone,
+    required DateTime? instant,
+    required ValueChanged<String> onZone,
+    required String id,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: InputDecorator(
+        decoration: InputDecoration(labelText: label),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: _zoneMenu(
+            id: id,
+            instant: instant,
+            zone: zone,
+            onZone: onZone,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _zoneMenu({
     required String id,
     required DateTime? instant,
@@ -7846,6 +7893,24 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
           _inputWidget(_ActivityInput.shuttleDestination),
         if (_inputApplies(_ActivityInput.location))
           _inputWidget(_ActivityInput.location),
+        if (_usesBoatEndpoints) ...[
+          _inputWidget(_ActivityInput.shuttleOrigin),
+          _boatZoneField(
+            label: 'Origin time zone',
+            zone: _startZone,
+            instant: _start,
+            onZone: _pickActivityStartZone,
+            id: 'boat-origin-zone',
+          ),
+          _inputWidget(_ActivityInput.shuttleDestination),
+          _boatZoneField(
+            label: 'Destination time zone',
+            zone: _endZone,
+            instant: _spanEnd,
+            onZone: _pickActivityEndZone,
+            id: 'boat-destination-zone',
+          ),
+        ],
         if (_showPlaceSuggest) _placeSuggestButton(),
         if (_inputApplies(_ActivityInput.placeId))
           _inputWidget(_ActivityInput.placeId),

@@ -96,6 +96,8 @@ Map<String, dynamic> _activityWriteBody({
   String? origin,
   String? originCountry,
   String? destination,
+  String? originTimeZone,
+  String? destinationTimeZone,
   String? confirmation,
   String? planId,
   int? durationMinutes,
@@ -158,13 +160,24 @@ Map<String, dynamic> _activityWriteBody({
   if (type == 'lodging' && confirmation != null) {
     body['confirmation'] = confirmation.trim();
   }
-  if (type == 'shuttle' || type == 'train_ferry' || type == 'cruise') {
+  if (type == 'shuttle' ||
+      type == 'train_ferry' ||
+      type == 'cruise' ||
+      type == 'boating') {
     if (origin != null) body['origin'] = origin.trim();
     if (type == 'shuttle' && originCountry != null) {
       body['originCountry'] = originCountry.trim();
     }
     if (destination != null) body['destination'] = destination.trim();
-    if (confirmation != null) body['confirmation'] = confirmation.trim();
+    if (type != 'boating' && confirmation != null) {
+      body['confirmation'] = confirmation.trim();
+    }
+  }
+  if (type == 'boating') {
+    if (originTimeZone != null) body['originTimeZone'] = originTimeZone.trim();
+    if (destinationTimeZone != null) {
+      body['destinationTimeZone'] = destinationTimeZone.trim();
+    }
   }
   if (insertAfter != null && insertAfter.isNotEmpty) {
     body['insertAfter'] = insertAfter;
@@ -2566,6 +2579,8 @@ class PlanProvider extends ChangeNotifier {
     String? origin,
     String? originCountry,
     String? destination,
+    String? originTimeZone,
+    String? destinationTimeZone,
     String? confirmation,
     int? durationMinutes,
     String? insertAfter,
@@ -2607,6 +2622,8 @@ class PlanProvider extends ChangeNotifier {
             origin: origin,
             originCountry: originCountry,
             destination: destination,
+            originTimeZone: originTimeZone,
+            destinationTimeZone: destinationTimeZone,
             confirmation: confirmation,
             planId: planId,
             durationMinutes: durationMinutes,
@@ -2678,6 +2695,8 @@ class PlanProvider extends ChangeNotifier {
     String? origin,
     String? originCountry,
     String? destination,
+    String? originTimeZone,
+    String? destinationTimeZone,
     String? confirmation,
     int? durationMinutes,
     bool? writeStartTime,
@@ -2720,6 +2739,8 @@ class PlanProvider extends ChangeNotifier {
             origin: origin,
             originCountry: originCountry,
             destination: destination,
+            originTimeZone: originTimeZone,
+            destinationTimeZone: destinationTimeZone,
             confirmation: confirmation,
             durationMinutes: durationMinutes,
             writeStartTime: writeStartTime,
