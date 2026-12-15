@@ -21,6 +21,17 @@ Airline? _namedAirline(List<Airline> airlines, bool Function(Airline airline) te
   return active ?? any;
 }
 
+/// Letters before the flight digits. `DL1234` is `DL`. `UAL456` is `UAL`.
+String flightDesignator(String flightNumber) {
+  final number = normalizeFlightNumber(flightNumber);
+  if (number.isEmpty) return '';
+  final icao = RegExp(r'^([A-Z]{3})\d').firstMatch(number);
+  if (icao != null) return icao.group(1)!;
+  final iata = RegExp(r'^([A-Z0-9]{2})\d').firstMatch(number);
+  if (iata != null) return iata.group(1)!;
+  return '';
+}
+
 /// DL1234 uses the IATA designator. UAL456 uses the ICAO designator.
 String airlineNameForFlight(List<Airline> airlines, String flightNumber) {
   final number = normalizeFlightNumber(flightNumber);

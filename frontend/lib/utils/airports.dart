@@ -33,6 +33,38 @@ String airportSuggestionLabel(Airport airport) {
   return '${airport.code} – ${airport.name}';
 }
 
+/// Map search for a code that is present in the cached airport list.
+Uri? airportPlacesUri(List<Airport> airports, String code) {
+  final airport = airportForCompletedCode(airports, code);
+  if (airport == null) return null;
+  final name = airport.name.trim();
+  final query = name.isEmpty ? airport.code : '$name ${airport.code}';
+  return Uri.https('www.google.com', '/maps/search/', {
+    'api': '1',
+    'query': query,
+  });
+}
+
+/// The next departure still matches this arrival, so it can keep following it.
+bool chainedDepartureMatches({
+  required String departureName,
+  required String departureCode,
+  required String arrivalName,
+  required String arrivalCode,
+}) {
+  final originName = departureName.trim();
+  final arrival = arrivalName.trim();
+  final originCode = departureCode.trim().toUpperCase();
+  final destinationCode = arrivalCode.trim().toUpperCase();
+  if (originName.isEmpty && originCode.isEmpty) return false;
+  if (originCode.isEmpty && destinationCode.isEmpty) {
+    return originName.isNotEmpty && originName == arrival;
+  }
+  if (originCode.isEmpty || originCode != destinationCode) return false;
+  if (originName.isEmpty || arrival.isEmpty) return true;
+  return originName == arrival;
+}
+
 String codedPlaceLabel(String code, String name) {
   final stored = code.trim().toUpperCase();
   final place = name.trim();

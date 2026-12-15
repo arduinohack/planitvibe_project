@@ -1,0 +1,314 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:planitvibe_frontend/models/activity.dart';
+import 'package:planitvibe_frontend/models/activity_type.dart';
+import 'package:planitvibe_frontend/models/airline.dart';
+import 'package:planitvibe_frontend/models/airport.dart';
+import 'package:planitvibe_frontend/providers/plan_provider.dart';
+import 'package:planitvibe_frontend/providers/user_provider.dart';
+import 'package:planitvibe_frontend/screens/plan_detail_screen.dart';
+import 'package:planitvibe_frontend/utils/airline_catalog.dart';
+import 'package:planitvibe_frontend/utils/airport_catalog.dart';
+import 'package:provider/provider.dart';
+
+void main() {
+  late List<Airport> savedAirports;
+  late DateTime? savedAirportsAt;
+  late List<Airline> savedAirlines;
+  late DateTime? savedAirlinesAt;
+
+  setUp(() {
+    savedAirports = airportCatalog.airports;
+    savedAirportsAt = airportCatalog.fetchedAt;
+    savedAirlines = airlineCatalog.airlines;
+    savedAirlinesAt = airlineCatalog.fetchedAt;
+    airportCatalog.airports = const [
+      Airport(code: 'JFK', name: 'John F Kennedy', city: 'New York'),
+      Airport(code: 'ORD', name: "Chicago O'Hare", city: 'Chicago'),
+      Airport(code: 'LHR', name: 'Heathrow', city: 'London'),
+    ];
+    airportCatalog.fetchedAt = DateTime.now();
+    airlineCatalog.airlines = const [
+      Airline(iata: 'DL', icao: 'DAL', name: 'Delta Air Lines', active: true),
+      Airline(iata: 'UA', icao: 'UAL', name: 'United Airlines', active: true),
+    ];
+    airlineCatalog.fetchedAt = DateTime.now();
+  });
+
+  tearDown(() {
+    airportCatalog.airports = savedAirports;
+    airportCatalog.fetchedAt = savedAirportsAt;
+    airlineCatalog.airlines = savedAirlines;
+    airlineCatalog.fetchedAt = savedAirlinesAt;
+  });
+
+  testWidgets('a leg shows its label, duration, places, gate, and baggage', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pumpFlight(
+      tester,
+      flight(<FlightLeg>[
+        const FlightLeg(
+          origin: 'New York',
+          originCode: 'JFK',
+          destination: 'Nowhere',
+          destinationCode: 'ZZZ',
+          flightNumber: 'DL100',
+          durationMinutes: 150,
+        ),
+      ]),
+    );
+
+    expect(find.text('Leg 1'), findsOneWidget);
+    expect(find.text('Leg 2'), findsNothing);
+    expect(find.text('Flight number'), findsOneWidget);
+    expect(find.text('Airline'), findsOneWidget);
+    expect(find.text('Duration'), findsWidgets);
+    expect(find.text('Departing'), findsOneWidget);
+    expect(find.text('Arrival'), findsWidgets);
+    expect(find.text('Departing code'), findsOneWidget);
+    expect(find.text('Arrival code'), findsOneWidget);
+    expect(find.text('Airport'), findsNWidgets(2));
+    expect(fieldText(tester, 'leg-1-duration-hours'), '2');
+    expect(fieldText(tester, 'leg-1-duration-minutes'), '30');
+    expect(fieldText(tester, 'leg-1-airline'), 'Delta Air Lines');
+    expect(fieldEnabled(tester, 'leg-1-airline'), isTrue);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-arrival-places')), findsNothing);
+    expect(find.byKey(const ValueKey('leg-1-depart-gate')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-baggage')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-arrival-gate')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-arrival-baggage')), findsOneWidget);
+
+    airportCatalog.airports = const [];
+    await pumpFlight(
+      tester,
+      flight(<FlightLeg>[
+        const FlightLeg(
+          origin: 'New York',
+          originCode: 'JFK',
+          destination: 'Nowhere',
+          destinationCode: 'ZZZ',
+          flightNumber: 'DL100',
+          durationMinutes: 150,
+        ),
+      ]),
+    );
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
+    expect(find.byKey(const ValueKey('leg-1-arrival-places')), findsNothing);
+  });
+
+  testWidgets('the same designator locks the next airline until override', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pumpFlight(
+      tester,
+      flight(const [
+        FlightLeg(
+          origin: 'New York',
+          originCode: 'JFK',
+          destination: 'Chicago',
+          destinationCode: 'ORD',
+          flightNumber: 'DL100',
+        ),
+        FlightLeg(
+          origin: 'Chicago',
+          originCode: 'ORD',
+          destination: 'London',
+          destinationCode: 'LHR',
+          flightNumber: 'DL200',
+        ),
+      ]),
+    );
+
+    expect(find.text('Leg 1'), findsOneWidget);
+    expect(find.text('Leg 2'), findsOneWidget);
+    expect(fieldText(tester, 'leg-1-airline'), 'Delta Air Lines');
+    expect(fieldEnabled(tester, 'leg-1-airline'), isTrue);
+    expect(fieldText(tester, 'leg-2-airline'), 'Delta Air Lines');
+    expect(fieldEnabled(tester, 'leg-2-airline'), isFalse);
+    expect(find.byKey(const ValueKey('leg-2-airline-override')), findsOneWidget);
+
+    await enterField(tester, 'leg-2-flight-number', 'UA100');
+    expect(fieldText(tester, 'leg-2-airline'), 'United Airlines');
+    expect(fieldEnabled(tester, 'leg-2-airline'), isTrue);
+    expect(find.byKey(const ValueKey('leg-2-airline-override')), findsNothing);
+
+    await enterField(tester, 'leg-2-flight-number', 'DL300');
+    expect(fieldText(tester, 'leg-2-airline'), 'Delta Air Lines');
+    expect(fieldEnabled(tester, 'leg-2-airline'), isFalse);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('leg-2-airline-override')),
+    );
+    await tester.tap(find.byKey(const ValueKey('leg-2-airline-override')));
+    await tester.pump();
+    expect(fieldEnabled(tester, 'leg-2-airline'), isTrue);
+    expect(find.byKey(const ValueKey('leg-2-airline-override')), findsNothing);
+
+    await enterField(tester, 'leg-2-airline', 'My Airline');
+    await enterField(tester, 'leg-1-airline', 'Delta Custom');
+    expect(fieldText(tester, 'leg-2-airline'), 'My Airline');
+
+    await tester.ensureVisible(find.text('Add leg'));
+    await tester.tap(find.text('Add leg'));
+    await tester.pump();
+    await enterField(tester, 'leg-3-flight-number', 'DL400');
+    expect(fieldText(tester, 'leg-3-airline'), 'My Airline');
+    expect(fieldEnabled(tester, 'leg-3-airline'), isFalse);
+  });
+
+  testWidgets('the next departure follows the previous arrival until edited', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pumpFlight(
+      tester,
+      flight(const [
+        FlightLeg(
+          origin: 'New York',
+          originCode: 'JFK',
+          destination: 'Chicago',
+          destinationCode: 'ORD',
+          flightNumber: 'DL100',
+        ),
+      ]),
+    );
+
+    await tester.ensureVisible(find.text('Add leg'));
+    await tester.tap(find.text('Add leg'));
+    await tester.pump();
+
+    expect(find.text('Leg 2'), findsOneWidget);
+    expect(fieldText(tester, 'leg-2-depart-name'), 'Chicago');
+    expect(labeledText(tester, 'Departing code', 1), 'ORD');
+
+    await enterLabeled(tester, 'Arrival code', 0, 'LHR');
+    expect(fieldText(tester, 'leg-1-arrival-name'), 'Heathrow');
+    expect(fieldText(tester, 'leg-2-depart-name'), 'Heathrow');
+    expect(labeledText(tester, 'Departing code', 1), 'LHR');
+
+    await enterField(tester, 'leg-2-depart-name', 'Boston');
+    await enterField(tester, 'leg-1-arrival-name', 'Paris');
+    expect(fieldText(tester, 'leg-2-depart-name'), 'Boston');
+    expect(labeledText(tester, 'Departing code', 1), 'LHR');
+  });
+
+  testWidgets('leg duration stays editable while activity times are locked', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pumpFlight(
+      tester,
+      flight([
+        FlightLeg(
+          origin: 'New York',
+          destination: 'Chicago',
+          originTimeZone: 'UTC',
+          destinationTimeZone: 'UTC',
+          departure: DateTime.utc(2026, 6, 1, 15),
+          arrival: DateTime.utc(2026, 6, 1, 16),
+        ),
+        FlightLeg(
+          origin: 'Chicago',
+          destination: 'London',
+          originTimeZone: 'UTC',
+          destinationTimeZone: 'UTC',
+          departure: DateTime.utc(2026, 6, 1, 12),
+          arrival: DateTime.utc(2026, 6, 1, 20),
+        ),
+      ]),
+    );
+
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock'))).data,
+      '06/01  12:00',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('activity-end-zone-clock'))).data,
+      '06/01  20:00',
+    );
+    expect(find.text('8 h'), findsOneWidget);
+    expect(find.byKey(const ValueKey('override-activity-times')), findsOneWidget);
+    expect(tester.widget(find.byKey(const ValueKey('duration-hours'))), isA<Text>());
+    expect(fieldEnabled(tester, 'leg-1-duration-hours'), isTrue);
+    expect(fieldEnabled(tester, 'leg-2-duration-hours'), isTrue);
+    expect(fieldText(tester, 'leg-2-duration-hours'), '8');
+    expect(fieldText(tester, 'leg-2-duration-minutes'), '0');
+  });
+}
+
+Activity flight(List<FlightLeg> legs) {
+  return Activity(
+    planId: 'plan-1',
+    name: 'AA 100',
+    type: ActivityType.flight,
+    typeLabel: 'flight',
+    legs: legs,
+  );
+}
+
+Future<void> pumpFlight(WidgetTester tester, Activity activity) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(400, 2400);
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider(create: (_) => PlanProvider()),
+      ],
+      child: MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Edit Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          activity: activity,
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump();
+}
+
+String fieldText(WidgetTester tester, String key) {
+  return tester
+      .widget<TextField>(find.byKey(ValueKey(key)))
+      .controller!
+      .text;
+}
+
+bool fieldEnabled(WidgetTester tester, String key) {
+  return tester.widget<TextField>(find.byKey(ValueKey(key))).enabled ?? false;
+}
+
+Finder labeledFields(String label) {
+  return find.byWidgetPredicate(
+    (widget) => widget is TextField && widget.decoration?.labelText == label,
+  );
+}
+
+String labeledText(WidgetTester tester, String label, int index) {
+  return tester.widget<TextField>(labeledFields(label).at(index)).controller!.text;
+}
+
+Future<void> enterField(WidgetTester tester, String key, String value) async {
+  final finder = find.byKey(ValueKey(key));
+  await tester.ensureVisible(finder);
+  await tester.enterText(finder, value);
+  await tester.pump();
+}
+
+Future<void> enterLabeled(
+  WidgetTester tester,
+  String label,
+  int index,
+  String value,
+) async {
+  final finder = labeledFields(label).at(index);
+  await tester.ensureVisible(finder);
+  await tester.enterText(finder, value);
+  await tester.pump();
+}

@@ -76,7 +76,7 @@ void main() {
     expect(find.text('Destination'), findsOneWidget);
     expect(find.text('Destination time zone'), findsOneWidget);
     expect(find.text('Flight number'), findsNothing);
-    expect(find.text('Origin code'), findsNothing);
+    expect(find.text('Departing code'), findsNothing);
     expect(find.text('Add leg'), findsNothing);
 
     final origin = tester.getTopLeft(find.text('Origin')).dy;
@@ -194,7 +194,7 @@ void main() {
     expect(find.text('Origin time zone'), findsOneWidget);
     expect(find.text('Destination time zone'), findsOneWidget);
     expect(find.text('Flight number'), findsNothing);
-    expect(find.text('Origin code'), findsNothing);
+    expect(find.text('Departing code'), findsNothing);
     expect(find.text('Add leg'), findsNothing);
     expect(find.byTooltip('America/New_York'), findsWidgets);
     expect(find.byTooltip('Europe/London'), findsWidgets);
@@ -211,7 +211,7 @@ void main() {
     expect(find.text('London'), findsOneWidget);
     expect(find.text('Chicago'), findsNothing);
     expect(find.text('Flight number'), findsOneWidget);
-    expect(find.text('Origin code'), findsOneWidget);
+    expect(find.text('Departing code'), findsOneWidget);
     expect(find.text('Add leg'), findsOneWidget);
     expect(find.text('DL100'), findsOneWidget);
     expect(find.text('Origin time zone'), findsNothing);

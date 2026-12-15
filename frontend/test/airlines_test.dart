@@ -15,5 +15,10 @@ void main() {
     expect(airlineNameForFlight(airlines, 'ZZ999'), '');
     expect(normalizeFlightNumber('DL1234'), 'DL1234');
     expect(normalizeFlightNumber('nope'), '');
+    expect(flightDesignator('dl 1234'), 'DL');
+    expect(flightDesignator('UAL456'), 'UAL');
+    expect(flightDesignator('nope'), '');
+    expect(flightDesignator('DL100'), flightDesignator('DL200'));
+    expect(flightDesignator('AA100') == flightDesignator('AAL100'), isFalse);
   });
 }

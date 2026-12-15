@@ -8,6 +8,7 @@ class AirportCodeField extends StatefulWidget {
   final List<Airport> airports;
   final String label;
   final ValueChanged<Airport> onAirport;
+  final ValueChanged<String>? onText;
   final bool enabled;
 
   const AirportCodeField({
@@ -16,6 +17,7 @@ class AirportCodeField extends StatefulWidget {
     required this.airports,
     required this.label,
     required this.onAirport,
+    this.onText,
     this.enabled = true,
   });
 
@@ -63,9 +65,20 @@ class _AirportCodeFieldState extends State<AirportCodeField> {
           controller: controller,
           focusNode: focusNode,
           enabled: widget.enabled,
+          style: const TextStyle(fontSize: 13),
           textCapitalization: TextCapitalization.characters,
-          decoration: InputDecoration(labelText: widget.label),
-          onChanged: widget.enabled ? _confirm : null,
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: widget.label,
+            labelStyle: const TextStyle(fontSize: 12),
+            floatingLabelStyle: const TextStyle(fontSize: 12),
+          ),
+          onChanged: widget.enabled
+              ? (value) {
+                  widget.onText?.call(value);
+                  _confirm(value);
+                }
+              : null,
           onSubmitted: widget.enabled ? (_) => onSubmitted() : null,
         );
       },

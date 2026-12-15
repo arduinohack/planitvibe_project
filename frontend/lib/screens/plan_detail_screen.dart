@@ -4043,17 +4043,163 @@ class _ActivityFields {
   });
 }
 
+class _LegDurationEditor extends StatefulWidget {
+  final TextEditingController minutes;
+  final ValueChanged<String> onMinutes;
+  final bool enabled;
+  final Key hoursKey;
+  final Key minutesKey;
+
+  const _LegDurationEditor({
+    required this.minutes,
+    required this.onMinutes,
+    required this.enabled,
+    required this.hoursKey,
+    required this.minutesKey,
+  });
+
+  @override
+  State<_LegDurationEditor> createState() => _LegDurationEditorState();
+}
+
+class _LegDurationEditorState extends State<_LegDurationEditor> {
+  late final TextEditingController _hours;
+  late final TextEditingController _mins;
+  var _pushing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hours = TextEditingController();
+    _mins = TextEditingController();
+    _show(widget.minutes.text);
+    widget.minutes.addListener(_onMinutes);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LegDurationEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.minutes == widget.minutes) return;
+    oldWidget.minutes.removeListener(_onMinutes);
+    widget.minutes.addListener(_onMinutes);
+    _show(widget.minutes.text);
+  }
+
+  @override
+  void dispose() {
+    widget.minutes.removeListener(_onMinutes);
+    _hours.dispose();
+    _mins.dispose();
+    super.dispose();
+  }
+
+  void _onMinutes() {
+    if (_pushing) return;
+    _show(widget.minutes.text);
+  }
+
+  void _show(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      if (_hours.text.isNotEmpty) _hours.text = '';
+      if (_mins.text.isNotEmpty) _mins.text = '';
+      return;
+    }
+    final total = int.tryParse(trimmed);
+    if (total == null || total < 0) return;
+    final hours = '${total ~/ 60}';
+    final mins = '${total % 60}';
+    if (_hours.text != hours) _hours.text = hours;
+    if (_mins.text != mins) _mins.text = mins;
+  }
+
+  void _push() {
+    final hoursText = _hours.text.trim();
+    final minsText = _mins.text.trim();
+    if (hoursText.isEmpty && minsText.isEmpty) {
+      _write('');
+      return;
+    }
+    final hours = hoursText.isEmpty ? 0 : int.tryParse(hoursText);
+    final mins = minsText.isEmpty ? 0 : int.tryParse(minsText);
+    if (hours == null || mins == null || hours < 0 || mins < 0) return;
+    _write('${hours * 60 + mins}');
+  }
+
+  void _write(String total) {
+    _pushing = true;
+    widget.minutes.text = total;
+    _pushing = false;
+    widget.onMinutes(total);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.enabled
+        ? Theme.of(context).colorScheme.onSurface
+        : Theme.of(context).disabledColor;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Duration',
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+        ),
+        Row(
+          children: [
+            _part(_hours, 'h', 36, widget.hoursKey),
+            const SizedBox(width: 4),
+            _part(_mins, 'min', 44, widget.minutesKey),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _part(
+    TextEditingController controller,
+    String suffix,
+    double width,
+    Key fieldKey,
+  ) {
+    return SizedBox(
+      width: width,
+      child: TextField(
+        key: fieldKey,
+        controller: controller,
+        enabled: widget.enabled,
+        style: const TextStyle(fontSize: 12),
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          isDense: true,
+          suffixText: suffix,
+          suffixStyle: const TextStyle(fontSize: 11),
+          contentPadding: const EdgeInsets.symmetric(vertical: 4),
+        ),
+        onChanged: widget.enabled ? (_) => _push() : null,
+      ),
+    );
+  }
+}
+
 class _ExtraLeg {
   final TextEditingController origin;
   final TextEditingController originCode;
   final TextEditingController destination;
   final TextEditingController destinationCode;
   final TextEditingController flightNumber;
+  final TextEditingController airline;
   final TextEditingController duration;
+  final TextEditingController departGate;
+  final TextEditingController departBaggage;
+  final TextEditingController arriveGate;
+  final TextEditingController arriveBaggage;
   DateTime? departure;
   DateTime? arrival;
   String originZone;
   String destinationZone;
+  bool originFollowsPrevious;
+  bool airlineOverridden = false;
 
   _ExtraLeg({
     String origin = '',
@@ -4066,12 +4212,18 @@ class _ExtraLeg {
     this.arrival,
     this.originZone = 'UTC',
     this.destinationZone = 'UTC',
+    this.originFollowsPrevious = false,
   }) : origin = TextEditingController(text: origin),
        originCode = TextEditingController(text: originCode),
        destination = TextEditingController(text: destination),
        destinationCode = TextEditingController(text: destinationCode),
        flightNumber = TextEditingController(text: flightNumber),
-       duration = TextEditingController(text: duration);
+       airline = TextEditingController(),
+       duration = TextEditingController(text: duration),
+       departGate = TextEditingController(),
+       departBaggage = TextEditingController(),
+       arriveGate = TextEditingController(),
+       arriveBaggage = TextEditingController();
 
   void dispose() {
     origin.dispose();
@@ -4079,7 +4231,12 @@ class _ExtraLeg {
     destination.dispose();
     destinationCode.dispose();
     flightNumber.dispose();
+    airline.dispose();
     duration.dispose();
+    departGate.dispose();
+    departBaggage.dispose();
+    arriveGate.dispose();
+    arriveBaggage.dispose();
   }
 }
 
@@ -5598,6 +5755,12 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   late final TextEditingController _destinationController;
   late final TextEditingController _destinationCodeController;
   late final TextEditingController _flightNumberController;
+  late final TextEditingController _airlineController;
+  bool _airlineOverridden = false;
+  late final TextEditingController _departGateController;
+  late final TextEditingController _departBaggageController;
+  late final TextEditingController _arriveGateController;
+  late final TextEditingController _arriveBaggageController;
   late final TextEditingController _shuttleOriginController;
   late final TextEditingController _shuttleOriginCountryController;
   late final TextEditingController _shuttleDestinationController;
@@ -5696,6 +5859,11 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _destinationController = TextEditingController();
     _destinationCodeController = TextEditingController();
     _flightNumberController = TextEditingController();
+    _airlineController = TextEditingController();
+    _departGateController = TextEditingController();
+    _departBaggageController = TextEditingController();
+    _arriveGateController = TextEditingController();
+    _arriveBaggageController = TextEditingController();
     _shuttleOriginController = TextEditingController(text: activity?.origin ?? '');
     _shuttleOriginCountryController = TextEditingController(
       text: activity?.originCountry ?? '',
@@ -6001,6 +6169,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       departure: _start,
       assign: (arrival) => _end = arrival,
     );
+    var previousName = first.destination;
+    var previousCode = first.destinationCode;
     for (final leg in activity.legs.skip(1)) {
       final originZone = leg.originTimeZone.trim();
       final destinationZone = leg.destinationTimeZone.trim();
@@ -6027,10 +6197,19 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           arrival: arrival,
           originZone: originZone.isNotEmpty ? originZone : _startZone,
           destinationZone: destinationZone.isNotEmpty ? destinationZone : _endZone,
+          originFollowsPrevious: chainedDepartureMatches(
+            departureName: leg.origin,
+            departureCode: leg.originCode,
+            arrivalName: previousName,
+            arrivalCode: previousCode,
+          ),
         ),
       );
+      previousName = leg.destination;
+      previousCode = leg.destinationCode;
     }
     _syncShownDuration();
+    _syncLegAirlines();
   }
 
   String _durationTextFor({
@@ -6101,6 +6280,11 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _destinationController.dispose();
     _destinationCodeController.dispose();
     _flightNumberController.dispose();
+    _airlineController.dispose();
+    _departGateController.dispose();
+    _departBaggageController.dispose();
+    _arriveGateController.dispose();
+    _arriveBaggageController.dispose();
     _shuttleOriginController.dispose();
     _shuttleOriginCountryController.dispose();
     _shuttleDestinationController.dispose();
@@ -6434,12 +6618,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           originCode: previousCode,
           originZone: previousZone,
           destinationZone: previousZone,
+          originFollowsPrevious: true,
         ),
       );
       _startChanged = true;
       _endChanged = true;
       _syncFlightLocation();
       _syncShownDuration();
+      _syncLegAirlines();
       _error = null;
     });
   }
@@ -6454,6 +6640,12 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _destinationController.text = next.destination.text;
         _destinationCodeController.text = next.destinationCode.text;
         _flightNumberController.text = next.flightNumber.text;
+        _airlineController.text = next.airline.text;
+        _airlineOverridden = next.airlineOverridden;
+        _departGateController.text = next.departGate.text;
+        _departBaggageController.text = next.departBaggage.text;
+        _arriveGateController.text = next.arriveGate.text;
+        _arriveBaggageController.text = next.arriveBaggage.text;
         _start = next.departure;
         _end = next.arrival;
         _startZone = next.originZone;
@@ -6473,6 +6665,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _endChanged = true;
       _syncFlightLocation();
       _syncShownDuration();
+      _syncLegAirlines();
       _error = null;
     });
   }
@@ -7002,6 +7195,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
     if (!mounted) return;
     _applyAirlineToServiceProvider();
+    _syncLegAirlines();
     setState(() {});
   }
 
@@ -7022,30 +7216,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     }
   }
 
-  Widget _flightNumberField(TextEditingController controller) {
-    final name = airlineNameForFlight(airlineCatalog.airlines, controller.text);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _textField(
-          controller,
-          'Flight number',
-          tooltip: 'Flight number for this leg',
-          hint: 'Optional, such as DL1234. The airline name comes from the number.',
-          onChanged: (value) {
-            _applyAirlineToServiceProvider(value);
-            setState(() => _error = null);
-          },
-        ),
-        if (name.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(name),
-          ),
-      ],
-    );
-  }
-
   void _fillAirportNames() {
     void fill(TextEditingController code, TextEditingController name) {
       final match = airportForCompletedCode(airportCatalog.airports, code.text);
@@ -7063,45 +7233,15 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       fill(leg.destinationCode, leg.destination);
     }
     _syncFlightLocation();
+    for (var index = 0; index < _extraLegs.length; index++) {
+      _chainArrival(index);
+    }
   }
 
   void _useAirport(TextEditingController name, Airport airport) {
     name.text = airport.name;
     _syncFlightLocation();
     setState(() => _error = null);
-  }
-
-  Widget _airportCodeField({
-    required TextEditingController controller,
-    required String label,
-    required String tooltip,
-    required String hint,
-    required ValueChanged<Airport> onAirport,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _textTooltip(
-              tooltip,
-              AirportCodeField(
-                controller: controller,
-                airports: airportCatalog.airports,
-                label: label,
-                enabled: !widget.readOnly,
-                onAirport: onAirport,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, top: 8),
-            child: _FieldHint(hint),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _textField(
@@ -7161,15 +7301,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
-  Widget _legTitle(String label) {
-    return ActivityFormSpan(
-      child: Padding(
-        padding: const EdgeInsets.only(top: 16),
-        child: Text(label, style: Theme.of(context).textTheme.titleSmall),
-      ),
-    );
-  }
-
   Widget _removeLegButton(int index) {
     if (_extraLegs.isEmpty) return const SizedBox.shrink();
     return Align(
@@ -7207,159 +7338,383 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
-  List<Widget> _flightLegFields() {
+  int get _legCount => 1 + _extraLegs.length;
+
+  TextEditingController _flightNumberAt(int index) {
+    if (index == 0) return _flightNumberController;
+    return _extraLegs[index - 1].flightNumber;
+  }
+
+  TextEditingController _airlineAt(int index) {
+    if (index == 0) return _airlineController;
+    return _extraLegs[index - 1].airline;
+  }
+
+  bool _airlineIsOverridden(int index) {
+    if (index == 0) return _airlineOverridden;
+    return _extraLegs[index - 1].airlineOverridden;
+  }
+
+  void _markAirlineOverridden(int index) {
+    if (index == 0) {
+      _airlineOverridden = true;
+      return;
+    }
+    _extraLegs[index - 1].airlineOverridden = true;
+  }
+
+  bool _sameDesignator(int index) {
+    if (index <= 0) return false;
+    final current = flightDesignator(_flightNumberAt(index).text);
+    final prior = flightDesignator(_flightNumberAt(index - 1).text);
+    return current.isNotEmpty && current == prior;
+  }
+
+  bool _airlineLocked(int index) {
+    return index > 0 && !_airlineIsOverridden(index) && _sameDesignator(index);
+  }
+
+  void _syncLegAirlines() {
+    for (var index = 0; index < _legCount; index++) {
+      if (_airlineIsOverridden(index)) continue;
+      final next = _sameDesignator(index)
+          ? _airlineAt(index - 1).text
+          : airlineNameForFlight(
+              airlineCatalog.airlines,
+              _flightNumberAt(index).text,
+            );
+      final controller = _airlineAt(index);
+      if (controller.text != next) controller.text = next;
+    }
+  }
+
+  void _chainArrival(int index) {
+    if (index < 0 || index >= _extraLegs.length) return;
+    final next = _extraLegs[index];
+    if (!next.originFollowsPrevious) return;
+    if (index == 0) {
+      next.origin.text = _destinationController.text;
+      next.originCode.text = _destinationCodeController.text;
+      return;
+    }
+    final current = _extraLegs[index - 1];
+    next.origin.text = current.destination.text;
+    next.originCode.text = current.destinationCode.text;
+  }
+
+  void _onLegFlightNumber(int index, String value) {
+    _applyAirlineToServiceProvider(value);
+    _syncLegAirlines();
+    setState(() => _error = null);
+  }
+
+  void _onLegAirlineEdited(int index) {
+    _markAirlineOverridden(index);
+    _syncLegAirlines();
+    setState(() => _error = null);
+  }
+
+  Widget _legPlaceHeading(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  Widget _compactLegField({
+    required TextEditingController controller,
+    required String label,
+    required String tooltip,
+    required Key fieldKey,
+    bool readOnly = false,
+    ValueChanged<String>? onChanged,
+  }) {
+    final locked = readOnly || widget.readOnly;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: _textTooltip(
+        tooltip,
+        TextField(
+          key: fieldKey,
+          controller: controller,
+          enabled: !locked,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: label,
+            labelStyle: const TextStyle(fontSize: 12),
+            floatingLabelStyle: const TextStyle(fontSize: 12),
+          ),
+          onChanged: locked ? null : onChanged,
+        ),
+      ),
+    );
+  }
+
+  Widget _placesLink(String code, String keyId) {
+    final uri = airportPlacesUri(airportCatalog.airports, code);
+    if (uri == null) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        key: ValueKey(keyId),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        onPressed: () => _openActivityLink(uri.toString()),
+        child: const Text('Places', style: TextStyle(fontSize: 12)),
+      ),
+    );
+  }
+
+  List<Widget> _endpointRow({
+    required int index,
+    required bool departing,
+  }) {
+    final extra = index == 0 ? null : _extraLegs[index - 1];
+    final name = departing
+        ? (extra?.origin ?? _originController)
+        : (extra?.destination ?? _destinationController);
+    final code = departing
+        ? (extra?.originCode ?? _originCodeController)
+        : (extra?.destinationCode ?? _destinationCodeController);
+    final gate = departing
+        ? (extra?.departGate ?? _departGateController)
+        : (extra?.arriveGate ?? _arriveGateController);
+    final baggage = departing
+        ? (extra?.departBaggage ?? _departBaggageController)
+        : (extra?.arriveBaggage ?? _arriveBaggageController);
+    final side = departing ? 'depart' : 'arrival';
+    final codeLabel = departing ? 'Departing code' : 'Arrival code';
     return [
-      _legTitle('Leg 1'),
-      _flightNumberField(_flightNumberController),
-      _textField(
-        _originController,
-        'Origin',
-        tooltip: 'Origin of this flight leg',
-        hint: 'Where this leg starts.',
-        onChanged: (_) {
-          _syncFlightLocation();
-          setState(() => _error = null);
-        },
-      ),
-      _airportCodeField(
-        controller: _originCodeController,
-        label: 'Origin code',
-        tooltip: 'Airport code of the origin',
-        hint: 'Optional 3-letter code. Choosing one fills the origin.',
-        onAirport: (airport) => _useAirport(_originController, airport),
-      ),
-      _UtcDateTimePicker(
-        id: 'leg-1-departure',
-        label: 'Departure',
-        timeFormat: widget.timeFormat,
-        hint: 'When this leg leaves. The clock uses the time zone under it.',
-        tooltip: 'Departure time of this leg',
-        zoneTooltip: 'Time zone of the origin',
-        value: _start,
-        zone: _startZone,
-        useStartPanel: true,
-        planTimeZone: widget.planTimeZone,
-        aboveInstant: widget.aboveInstant,
-        fallbackStart: widget.fallbackStart,
-        onZoneChanged: _onStartZone,
-        onChanged: _setStart,
-        onClear: widget.isScreen ? _clearStart : null,
-        enabled: !widget.readOnly,
-      ),
-      _textField(
-        _destinationController,
-        'Destination',
-        tooltip: 'Destination of this flight leg',
-        hint: 'Where this leg ends.',
-        onChanged: (_) {
-          _syncFlightLocation();
-          setState(() => _error = null);
-        },
-      ),
-      _airportCodeField(
-        controller: _destinationCodeController,
-        label: 'Destination code',
-        tooltip: 'Airport code of the destination',
-        hint: 'Optional 3-letter code. Choosing one fills the destination.',
-        onAirport: (airport) => _useAirport(_destinationController, airport),
-      ),
-      _textField(
-        _legDurationController,
-        'Duration (minutes)',
-        tooltip: 'Length of this leg in minutes',
-        hint: 'How many minutes this leg takes. The arrival follows the departure.',
-        number: true,
-        onChanged: _onLeg1DurationChanged,
-      ),
-      _legArrivalPicker(
-        id: 'leg-1-arrival',
-        durationSet: _wholeMinutes(_legDurationController.text) != null,
-        value: _end,
-        zone: _endZone,
-        onZoneChanged: _onEndZone,
-        onChanged: _setEnd,
-        onClear: widget.isScreen ? _clearEnd : null,
-      ),
-      ActivityFormSpan(child: _removeLegButton(0)),
-      for (var index = 0; index < _extraLegs.length; index++) ...[
-        _legTitle('Leg ${index + 2}'),
-        _flightNumberField(_extraLegs[index].flightNumber),
-        _textField(
-          _extraLegs[index].origin,
-          'Origin',
-          tooltip: 'Origin of this flight leg',
-          hint: 'Where this leg starts.',
-          onChanged: (_) => setState(() => _error = null),
+      _legPlaceHeading(departing ? 'Departing' : 'Arrival'),
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 2,
+              child: AirportCodeField(
+                controller: code,
+                airports: airportCatalog.airports,
+                label: codeLabel,
+                enabled: !widget.readOnly,
+                onText: (_) {
+                  if (departing && extra != null) {
+                    extra.originFollowsPrevious = false;
+                  }
+                  if (!departing) _chainArrival(index);
+                  setState(() => _error = null);
+                },
+                onAirport: (airport) {
+                  if (departing && extra != null) {
+                    extra.originFollowsPrevious = false;
+                  }
+                  _useAirport(name, airport);
+                  if (!departing) _chainArrival(index);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 5,
+              child: _compactLegField(
+                controller: name,
+                label: 'Airport',
+                tooltip: departing
+                    ? 'Departing airport name'
+                    : 'Arrival airport name',
+                fieldKey: ValueKey('leg-${index + 1}-$side-name'),
+                onChanged: (_) {
+                  if (departing && extra != null) {
+                    extra.originFollowsPrevious = false;
+                  }
+                  if (departing && index == 0) _syncFlightLocation();
+                  if (!departing) {
+                    _chainArrival(index);
+                    _syncFlightLocation();
+                  }
+                  setState(() => _error = null);
+                },
+              ),
+            ),
+          ],
         ),
-        _airportCodeField(
-          controller: _extraLegs[index].originCode,
-          label: 'Origin code',
-          tooltip: 'Airport code of the origin',
-          hint: 'Optional 3-letter code. Choosing one fills the origin.',
-          onAirport: (airport) => _useAirport(_extraLegs[index].origin, airport),
+      ),
+      _placesLink(code.text, 'leg-${index + 1}-$side-places'),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _compactLegField(
+              controller: gate,
+              label: 'Gate',
+              tooltip: 'Optional gate. It is not saved yet.',
+              fieldKey: ValueKey('leg-${index + 1}-$side-gate'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _compactLegField(
+              controller: baggage,
+              label: 'Baggage claim',
+              tooltip: 'Optional baggage claim. It is not saved yet.',
+              fieldKey: ValueKey('leg-${index + 1}-$side-baggage'),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _legSection(int index) {
+    final number = index + 1;
+    final extra = index == 0 ? null : _extraLegs[index - 1];
+    final duration = extra?.duration ?? _legDurationController;
+    final locked = _airlineLocked(index);
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'Leg $number',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+            ),
+            _LegDurationEditor(
+              minutes: duration,
+              enabled: !widget.readOnly,
+              hoursKey: ValueKey('leg-$number-duration-hours'),
+              minutesKey: ValueKey('leg-$number-duration-minutes'),
+              onMinutes: index == 0
+                  ? _onLeg1DurationChanged
+                  : (text) => _onExtraDurationChanged(index - 1, text),
+            ),
+          ],
         ),
+      ),
+      _textField(
+        _flightNumberAt(index),
+        'Flight number',
+        fieldKey: ValueKey('leg-$number-flight-number'),
+        tooltip: 'Flight number for this leg',
+        hint: 'Optional, such as DL1234. The airline name comes from the number.',
+        onChanged: (value) => _onLegFlightNumber(index, value),
+      ),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _compactLegField(
+              controller: _airlineAt(index),
+              label: 'Airline',
+              tooltip: 'Airline for this leg',
+              fieldKey: ValueKey('leg-$number-airline'),
+              readOnly: locked,
+              onChanged: (_) => _onLegAirlineEdited(index),
+            ),
+          ),
+          if (locked)
+            TextButton(
+              key: ValueKey('leg-$number-airline-override'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              onPressed: () {
+                _markAirlineOverridden(index);
+                setState(() {});
+              },
+              child: const Text('Override'),
+            ),
+        ],
+      ),
+      ..._endpointRow(index: index, departing: true),
+      if (index == 0)
         _UtcDateTimePicker(
-          id: 'leg-${index + 2}-departure',
+          id: 'leg-1-departure',
           label: 'Departure',
           timeFormat: widget.timeFormat,
           hint: 'When this leg leaves. The clock uses the time zone under it.',
           tooltip: 'Departure time of this leg',
           zoneTooltip: 'Time zone of the origin',
-          value: _extraLegs[index].departure,
-          zone: _extraLegs[index].originZone,
+          value: _start,
+          zone: _startZone,
           useStartPanel: true,
           planTimeZone: widget.planTimeZone,
           aboveInstant: widget.aboveInstant,
           fallbackStart: widget.fallbackStart,
-          onZoneChanged: (zone) => _onExtraOriginZone(index, zone),
-          onChanged: (instant) => _setExtraDeparture(index, instant),
-          onClear: widget.isScreen ? () => _clearExtraDeparture(index) : null,
+          onZoneChanged: _onStartZone,
+          onChanged: _setStart,
+          onClear: widget.isScreen ? _clearStart : null,
+          enabled: !widget.readOnly,
+        )
+      else
+        _UtcDateTimePicker(
+          id: 'leg-$number-departure',
+          label: 'Departure',
+          timeFormat: widget.timeFormat,
+          hint: 'When this leg leaves. The clock uses the time zone under it.',
+          tooltip: 'Departure time of this leg',
+          zoneTooltip: 'Time zone of the origin',
+          value: extra!.departure,
+          zone: extra.originZone,
+          useStartPanel: true,
+          planTimeZone: widget.planTimeZone,
+          aboveInstant: widget.aboveInstant,
+          fallbackStart: widget.fallbackStart,
+          onZoneChanged: (zone) => _onExtraOriginZone(index - 1, zone),
+          onChanged: (instant) => _setExtraDeparture(index - 1, instant),
+          onClear: widget.isScreen ? () => _clearExtraDeparture(index - 1) : null,
           enabled: !widget.readOnly,
         ),
-        _textField(
-          _extraLegs[index].destination,
-          'Destination',
-          tooltip: 'Destination of this flight leg',
-          hint: 'Where this leg ends.',
-          onChanged: (_) {
-            _syncFlightLocation();
-            setState(() => _error = null);
-          },
-        ),
-        _airportCodeField(
-          controller: _extraLegs[index].destinationCode,
-          label: 'Destination code',
-          tooltip: 'Airport code of the destination',
-          hint: 'Optional 3-letter code. Choosing one fills the destination.',
-          onAirport: (airport) =>
-              _useAirport(_extraLegs[index].destination, airport),
-        ),
-        _textField(
-          _extraLegs[index].duration,
-          'Duration (minutes)',
-          tooltip: 'Length of this leg in minutes',
-          hint: 'How many minutes this leg takes. The arrival follows the departure.',
-          number: true,
-          onChanged: (text) => _onExtraDurationChanged(index, text),
-        ),
+      ..._endpointRow(index: index, departing: false),
+      if (index == 0)
         _legArrivalPicker(
-          id: 'leg-${index + 2}-arrival',
-          durationSet: _wholeMinutes(_extraLegs[index].duration.text) != null,
-          value: _extraLegs[index].arrival,
-          zone: _extraLegs[index].destinationZone,
-          onZoneChanged: (zone) => _onExtraDestinationZone(index, zone),
-          onChanged: (instant) => _setExtraArrival(index, instant),
-          onClear: widget.isScreen ? () => _clearExtraArrival(index) : null,
+          id: 'leg-1-arrival',
+          durationSet: _wholeMinutes(_legDurationController.text) != null,
+          value: _end,
+          zone: _endZone,
+          onZoneChanged: _onEndZone,
+          onChanged: _setEnd,
+          onClear: widget.isScreen ? _clearEnd : null,
+        )
+      else
+        _legArrivalPicker(
+          id: 'leg-$number-arrival',
+          durationSet: _wholeMinutes(extra!.duration.text) != null,
+          value: extra.arrival,
+          zone: extra.destinationZone,
+          onZoneChanged: (zone) => _onExtraDestinationZone(index - 1, zone),
+          onChanged: (instant) => _setExtraArrival(index - 1, instant),
+          onClear: widget.isScreen ? () => _clearExtraArrival(index - 1) : null,
         ),
-        ActivityFormSpan(child: _removeLegButton(index + 1)),
-      ],
-      ActivityFormSpan(
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton(
-            onPressed: widget.readOnly ? null : _addLeg,
-            child: const Text('Add leg'),
-          ),
+      _removeLegButton(index),
+    ];
+  }
+
+  List<Widget> _flightLegFields() {
+    return [
+      for (var index = 0; index < _legCount; index++) ..._legSection(index),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton(
+          onPressed: widget.readOnly ? null : _addLeg,
+          child: const Text('Add leg'),
         ),
       ),
     ];
@@ -7513,6 +7868,12 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _originCodeController.clear();
     _destinationCodeController.clear();
     _flightNumberController.clear();
+    _airlineController.clear();
+    _airlineOverridden = false;
+    _departGateController.clear();
+    _departBaggageController.clear();
+    _arriveGateController.clear();
+    _arriveBaggageController.clear();
     _legDurationController.clear();
     _clearExtraLegs();
   }

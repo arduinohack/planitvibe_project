@@ -32,5 +32,38 @@ void main() {
       'ATL – Hartsfield-Jackson Atlanta',
     );
     expect(codedPlaceLabel('', 'Atlanta'), 'Atlanta');
+    final places = airportPlacesUri(airports, 'atl');
+    expect(places?.host, 'www.google.com');
+    expect(places?.path, '/maps/search/');
+    expect(places?.queryParameters['query'], contains('ATL'));
+    expect(airportPlacesUri(airports, 'ZZZ'), isNull);
+    expect(airportPlacesUri(airports, 'AT'), isNull);
+    expect(
+      chainedDepartureMatches(
+        departureName: 'Chicago',
+        departureCode: 'ORD',
+        arrivalName: 'Chicago',
+        arrivalCode: 'ord',
+      ),
+      isTrue,
+    );
+    expect(
+      chainedDepartureMatches(
+        departureName: "O'Hare",
+        departureCode: 'ORD',
+        arrivalName: 'Chicago',
+        arrivalCode: 'ORD',
+      ),
+      isFalse,
+    );
+    expect(
+      chainedDepartureMatches(
+        departureName: '',
+        departureCode: '',
+        arrivalName: '',
+        arrivalCode: '',
+      ),
+      isFalse,
+    );
   });
 }
