@@ -5398,6 +5398,8 @@ class _SuggestPlacesSheetState extends State<_SuggestPlacesSheet> {
   }
 }
 
+enum _ActivityLeaveChoice { save, stay, discard }
+
 class _ActivityFormDialog extends StatefulWidget {
   final String title;
   final String actionLabel;
@@ -5734,26 +5736,39 @@ class _ActivityFormDialogState extends State<_ActivityFormDialog> {
       return;
     }
     _askingToLeave = true;
-    final leave = await showDialog<bool>(
+    final choice = await showDialog<_ActivityLeaveChoice>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Leave this activity?'),
-        content: const Text('The unsaved changes will be dropped.'),
+        content: const Text('This activity has unsaved changes.'),
         actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Stay'),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, _ActivityLeaveChoice.save),
+            child: const Text('Save updates'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Leave'),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, _ActivityLeaveChoice.stay),
+            child: const Text('Stay on form'),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, _ActivityLeaveChoice.discard),
+            child: const Text('Leave without saving'),
           ),
         ],
       ),
     );
-    _askingToLeave = false;
     if (!mounted) return;
-    if (leave == true) Navigator.pop(context);
+    if (choice == _ActivityLeaveChoice.discard) {
+      Navigator.pop(context);
+      return;
+    }
+    if (choice == _ActivityLeaveChoice.save) {
+      await _submit();
+    }
+    if (mounted) _askingToLeave = false;
   }
 
   void _loadStoredLegs(Activity? activity) {
