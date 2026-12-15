@@ -21,7 +21,8 @@ const SHARED_FIELDS = [
 ];
 
 // Known stored types. drive, public_transport, and walking_or_cycling are shared fields only.
-// boating also keeps one origin, one destination, and their time zones.
+// train_ferry and boating also keep one origin, one destination, and their time zones.
+// flight keeps those zones on the activity and the place names on its legs.
 const ACTIVITY_TYPES = [
   'flight',
   'train_ferry',
@@ -59,6 +60,9 @@ const FIELD_TYPES = {
 const CLEARED_VALUE = {
   customType: '',
 };
+
+// Flight, Train/Ferry, and Boating share one origin and destination pair.
+const TRAVEL_ENDPOINT_TYPES = new Set(['flight', 'train_ferry', 'boating']);
 
 function normalizeType(type) {
   return typeof type === 'string' ? type.trim().toLowerCase() : '';
@@ -128,7 +132,46 @@ function applyTypeChange(existingActivity, newType, body) {
     }
   }
 
+  keepTravelEndpoints(existing, incoming, nextType, typeChanged, owned, result);
   return result;
+}
+
+function textValue(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function legEndpointText(activity) {
+  const legs = Array.isArray(activity.legs) ? activity.legs : [];
+  if (legs.length === 0) {
+    return { origin: '', destination: '', originTimeZone: '', destinationTimeZone: '' };
+  }
+  const first = legs[0] && typeof legs[0] === 'object' ? legs[0] : {};
+  const last = legs[legs.length - 1] && typeof legs[legs.length - 1] === 'object'
+    ? legs[legs.length - 1]
+    : {};
+  return {
+    origin: textValue(first.origin),
+    destination: textValue(last.destination),
+    originTimeZone: textValue(first.originTimeZone),
+    destinationTimeZone: textValue(last.destinationTimeZone),
+  };
+}
+
+// A blank activity field is filled from the flight legs when the type stays
+// flight, train_ferry, or boating. An explicit incoming value wins.
+function keepTravelEndpoints(existing, incoming, nextType, typeChanged, owned, result) {
+  if (!typeChanged) return;
+  const previous = normalizeType(existing.type);
+  const next = normalizeType(nextType);
+  if (!TRAVEL_ENDPOINT_TYPES.has(previous) || !TRAVEL_ENDPOINT_TYPES.has(next)) return;
+  const fromLegs = legEndpointText(existing);
+  for (const field of ['origin', 'destination', 'originTimeZone', 'destinationTimeZone']) {
+    if (!owned.has(field)) continue;
+    if (hasOwn(incoming, field)) continue;
+    if (textValue(result[field])) continue;
+    if (!fromLegs[field]) continue;
+    result[field] = fromLegs[field];
+  }
 }
 
 function zonePresent(value) {
@@ -138,8 +181,8 @@ function zonePresent(value) {
 function assertTypeRequirements(type, fields) {
   const normalized = normalizeType(type);
   const source = fields || {};
-  // One boating zone without the other is rejected. Neither zone is allowed.
-  if (normalized === 'boating') {
+  // One Train/Ferry or Boating zone without the other is rejected. Neither is allowed.
+  if (normalized === 'boating' || normalized === 'train_ferry') {
     const origin = zonePresent(source.originTimeZone);
     const destination = zonePresent(source.destinationTimeZone);
     if (origin !== destination) {
@@ -147,7 +190,7 @@ function assertTypeRequirements(type, fields) {
     }
     return null;
   }
-  if (normalized !== 'flight' && normalized !== 'train_ferry') return null;
+  if (normalized !== 'flight') return null;
 
   const start = zonePresent(source.startTimeZone) || zonePresent(source.originTimeZone);
   const end = zonePresent(source.endTimeZone) || zonePresent(source.destinationTimeZone);

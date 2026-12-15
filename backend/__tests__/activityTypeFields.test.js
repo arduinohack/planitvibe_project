@@ -130,7 +130,13 @@ describe('activityTypeFields', () => {
     expect(specificFieldsFor('train_ferry')).not.toContain('roomNumber');
     expect(specificFieldsFor('train_ferry')).not.toContain('gate');
     expect(specificFieldsFor('train_ferry')).not.toContain('originCountry');
+    expect(assertTypeRequirements('train_ferry', {})).toBeNull();
     expect(assertTypeRequirements('train_ferry', { originTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('train_ferry', { destinationTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('train_ferry', {
+      originTimeZone: ' ',
+      destinationTimeZone: ' ',
+    })).toBeNull();
     expect(assertTypeRequirements('train_ferry', {
       originTimeZone: 'UTC',
       destinationTimeZone: 'Europe/Paris',
@@ -140,6 +146,7 @@ describe('activityTypeFields', () => {
       endTimeZone: 'Europe/Paris',
     })).toBeNull();
     expect(assertTypeRequirements('train', {})).toBeNull();
+    expect(assertTypeRequirements('flight', {})).toBeTruthy();
 
     const riding = applyTypeChange(flight, 'train_ferry', {});
     expect(riding.type).toBe('train_ferry');
@@ -152,6 +159,43 @@ describe('activityTypeFields', () => {
     expect(riding.destinationTimeZone).toBe('Europe/Paris');
     expect(riding.gate).toBeUndefined();
     expect(riding.baggageClaim).toBeUndefined();
+
+    const withLegs = {
+      ...flight,
+      originTimeZone: '',
+      destinationTimeZone: '',
+      legs: [
+        {
+          origin: 'New York',
+          destination: 'Chicago',
+          originTimeZone: 'America/New_York',
+          destinationTimeZone: 'America/Chicago',
+        },
+        {
+          origin: 'Chicago',
+          destination: 'London',
+          originTimeZone: 'America/Chicago',
+          destinationTimeZone: 'Europe/London',
+        },
+      ],
+    };
+    const fromLegs = applyTypeChange(withLegs, 'train_ferry', {});
+    expect(fromLegs.origin).toBe('New York');
+    expect(fromLegs.destination).toBe('London');
+    expect(fromLegs.originTimeZone).toBe('America/New_York');
+    expect(fromLegs.destinationTimeZone).toBe('Europe/London');
+    const explicitBlank = applyTypeChange(withLegs, 'boating', { origin: '' });
+    expect(explicitBlank.origin).toBe('');
+    expect(explicitBlank.destination).toBe('London');
+    const backToFlight = applyTypeChange(fromLegs, 'flight', {});
+    expect(backToFlight.originTimeZone).toBe('America/New_York');
+    expect(backToFlight.destinationTimeZone).toBe('Europe/London');
+    expect(backToFlight.origin).toBeUndefined();
+    const drivingFromLegs = applyTypeChange(withLegs, 'drive', {});
+    expect(drivingFromLegs.origin).toBeUndefined();
+    expect(drivingFromLegs.destination).toBeUndefined();
+    expect(drivingFromLegs.originTimeZone).toBeUndefined();
+    expect(drivingFromLegs.destinationTimeZone).toBeUndefined();
 
     const cleared = applyTypeChange({
       ...riding,
