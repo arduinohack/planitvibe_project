@@ -241,20 +241,59 @@ describe('activityTypeFields', () => {
     expect(specificFieldsFor('drive')).not.toContain('destinationTimeZone');
     expect(specificFieldsFor('drive')).not.toContain('roomNumber');
 
-    for (const type of ['public_transport', 'walking_or_cycling', 'boating']) {
+    for (const type of ['public_transport', 'walking_or_cycling']) {
       expect(specificFieldsFor(type)).toEqual([]);
       expect(assertTypeRequirements(type, {})).toBeNull();
     }
 
-    const boating = applyTypeChange(flight, 'boating', {});
+    expect(specificFieldsFor('boating')).toEqual(expect.arrayContaining([
+      'origin',
+      'destination',
+      'originTimeZone',
+      'destinationTimeZone',
+    ]));
+    expect(specificFieldsFor('boating')).not.toContain('confirmation');
+    expect(specificFieldsFor('boating')).not.toContain('roomNumber');
+    expect(specificFieldsFor('boating')).not.toContain('gate');
+    expect(assertTypeRequirements('boating', {})).toBeNull();
+    expect(assertTypeRequirements('boating', { originTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('boating', { destinationTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('boating', {
+      originTimeZone: 'America/New_York',
+      destinationTimeZone: 'Europe/Paris',
+    })).toBeNull();
+    expect(ACTIVITY_TYPES).toContain('boating');
+
+    const boating = applyTypeChange(flight, 'boating', {
+      origin: 'Miami',
+      destination: 'Nassau',
+    });
     expect(boating.type).toBe('boating');
     expect(boating.name).toBe('AA 100');
     expect(boating.location).toBe('JFK');
     expect(boating.startTime).toBe(flight.startTime);
-    expect(boating.originTimeZone).toBeUndefined();
-    expect(boating.destinationTimeZone).toBeUndefined();
+    expect(boating.origin).toBe('Miami');
+    expect(boating.destination).toBe('Nassau');
+    expect(boating.originTimeZone).toBe('America/New_York');
+    expect(boating.destinationTimeZone).toBe('Europe/Paris');
     expect(boating.gate).toBeUndefined();
-    expect(ACTIVITY_TYPES).toContain('boating');
+    expect(boating.baggageClaim).toBeUndefined();
+
+    const riding = applyTypeChange(boating, 'train_ferry', {});
+    expect(riding.origin).toBe('Miami');
+    expect(riding.destination).toBe('Nassau');
+    expect(riding.originTimeZone).toBe('America/New_York');
+    expect(riding.destinationTimeZone).toBe('Europe/Paris');
+
+    const driving = applyTypeChange(boating, 'drive', {});
+    expect(driving.type).toBe('drive');
+    expect(driving.name).toBe('AA 100');
+    expect(driving.location).toBe('JFK');
+    expect(driving.startTime).toBe(flight.startTime);
+    expect(driving.origin).toBeUndefined();
+    expect(driving.destination).toBeUndefined();
+    expect(driving.originTimeZone).toBeUndefined();
+    expect(driving.destinationTimeZone).toBeUndefined();
 
     const transit = applyTypeChange(flight, 'public_transport', {});
     expect(transit.type).toBe('public_transport');

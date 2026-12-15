@@ -245,6 +245,10 @@ async function createActivity(callerId, body) {
     payload.startTimeZone = zones.startTimeZone;
     payload.endTimeZone = zones.endTimeZone;
     payload.timeZone = zones.timeZone;
+    const requirementError = assertTypeRequirements(payload.type, payload);
+    if (requirementError) {
+      return { status: 400, body: { message: requirementError.message } };
+    }
     const eventPlan = await planIsEvent(planId);
     if (eventPlan && roomName.present) payload.roomName = roomName.value;
     else delete payload.roomName;

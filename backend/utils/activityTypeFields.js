@@ -20,7 +20,8 @@ const SHARED_FIELDS = [
   'endTimeZone',
 ];
 
-// Known stored types. drive, boating, public_transport, and walking_or_cycling are shared fields only.
+// Known stored types. drive, public_transport, and walking_or_cycling are shared fields only.
+// boating also keeps one origin, one destination, and their time zones.
 const ACTIVITY_TYPES = [
   'flight',
   'train_ferry',
@@ -41,17 +42,17 @@ const ACTIVITY_TYPES = [
 ];
 
 // Field → activity types that keep it. Schema default is '' only for customType.
-// drive, boating, public_transport, and walking_or_cycling are omitted: shared fields only.
+// drive, public_transport, and walking_or_cycling are omitted: shared fields only.
 const FIELD_TYPES = {
-  originTimeZone: ['flight', 'train_ferry'],
-  destinationTimeZone: ['flight', 'train_ferry'],
+  originTimeZone: ['flight', 'train_ferry', 'boating'],
+  destinationTimeZone: ['flight', 'train_ferry', 'boating'],
   gate: ['flight'],
   baggageClaim: ['flight'],
   roomNumber: ['lodging', 'ceremony', 'reception'],
   customType: ['custom'],
-  origin: ['shuttle', 'train_ferry', 'cruise'],
+  origin: ['shuttle', 'train_ferry', 'cruise', 'boating'],
   originCountry: ['shuttle'],
-  destination: ['shuttle', 'train_ferry', 'cruise'],
+  destination: ['shuttle', 'train_ferry', 'cruise', 'boating'],
   confirmation: ['shuttle', 'flight', 'train_ferry', 'cruise', 'lodging'],
 };
 
@@ -136,9 +137,18 @@ function zonePresent(value) {
 
 function assertTypeRequirements(type, fields) {
   const normalized = normalizeType(type);
+  const source = fields || {};
+  // One boating zone without the other is rejected. Neither zone is allowed.
+  if (normalized === 'boating') {
+    const origin = zonePresent(source.originTimeZone);
+    const destination = zonePresent(source.destinationTimeZone);
+    if (origin !== destination) {
+      return new Error('originTimeZone and destinationTimeZone are required');
+    }
+    return null;
+  }
   if (normalized !== 'flight' && normalized !== 'train_ferry') return null;
 
-  const source = fields || {};
   const start = zonePresent(source.startTimeZone) || zonePresent(source.originTimeZone);
   const end = zonePresent(source.endTimeZone) || zonePresent(source.destinationTimeZone);
   if (!start || !end) {
