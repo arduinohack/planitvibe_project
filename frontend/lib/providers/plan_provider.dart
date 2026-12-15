@@ -173,7 +173,7 @@ Map<String, dynamic> _activityWriteBody({
       body['confirmation'] = confirmation.trim();
     }
   }
-  if (type == 'boating') {
+  if (type == 'train_ferry' || type == 'boating') {
     if (originTimeZone != null) body['originTimeZone'] = originTimeZone.trim();
     if (destinationTimeZone != null) {
       body['destinationTimeZone'] = destinationTimeZone.trim();

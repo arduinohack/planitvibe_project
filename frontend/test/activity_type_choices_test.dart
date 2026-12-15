@@ -54,13 +54,31 @@ void main() {
     expect(activityTypeFieldSet('drive'), isNot(contains('origin')));
     expect(activityTypeFieldSet('drive'), isNot(contains('originTimeZone')));
     expect(activityTypeFieldSet('public_transport'), isNot(contains('origin')));
+    expect(activityTypeFieldSet('public_transport'), isNot(contains('destination')));
     expect(activityTypeFieldSet('walking_or_cycling'), isNot(contains('destinationTimeZone')));
-    expect(activityTypeFieldSet('train_ferry'), contains('route'));
-    expect(activityTypeFieldSet('train_ferry'), isNot(contains('originTimeZone')));
+    expect(activityTypeFieldSet('walking_or_cycling'), isNot(contains('origin')));
+    expect(activityTypeFieldSet('dining'), isNot(contains('origin')));
+    expect(activityTypeFieldSet('lodging'), isNot(contains('originTimeZone')));
+    expect(activityTypeFieldSet('train_ferry'), containsAll([
+      'origin',
+      'destination',
+      'originTimeZone',
+      'destinationTimeZone',
+      'serviceProvider',
+    ]));
+    expect(activityTypeFieldSet('train_ferry'), isNot(contains('route')));
+    expect(activityTypeFieldSet('train_ferry'), isNot(contains('legs')));
+    expect(activityTypeFieldSet('train_ferry'), isNot(contains('originCountry')));
+    expect(activityTypeFieldSet('train_ferry'), isNot(contains('location')));
+    expect(activityTypeFieldSet('shuttle'), contains('route'));
+    expect(activityTypeFieldSet('shuttle'), isNot(contains('originTimeZone')));
+    expect(activityTypeFieldSet('cruise'), contains('route'));
+    expect(activityTypeFieldSet('cruise'), isNot(contains('originTimeZone')));
     expect(activityTypeFieldSet('boating'), isNot(contains('roomNumber')));
     expect(activityTypeFieldSet('boating'), isNot(contains('route')));
     expect(activityTypeFieldSet('boating'), isNot(contains('legs')));
     expect(activityTypeFieldSet('flight'), contains('legs'));
+    expect(activityTypeFieldSet('flight'), isNot(contains('origin')));
     expect(activityTypeLabel('train_ferry'), 'Train/Ferry');
     expect(choices, contains('train_ferry'));
     expect(choices, isNot(contains('train')));

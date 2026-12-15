@@ -174,7 +174,9 @@ const _placeIdTypes = {
   'walk',
 };
 
-const _routePlaceTypes = {'shuttle', 'train_ferry', 'cruise'};
+const _routePlaceTypes = {'shuttle', 'cruise'};
+
+const _endpointPairTypes = {'train_ferry', 'boating'};
 
 const _roomTypes = {'lodging', 'ceremony', 'reception'};
 
@@ -204,7 +206,13 @@ bool _typeUsesPlaceId(String type) =>
 bool _typeUsesRoutePlaces(String type) =>
     _routePlaceTypes.contains(_storedTypeKey(type));
 
-bool _typeUsesBoatEndpoints(String type) => _storedTypeKey(type) == 'boating';
+bool _typeUsesEndpointPair(String type) =>
+    _endpointPairTypes.contains(_storedTypeKey(type));
+
+bool _typeKeepsTravelEndpoints(String type) {
+  final key = _storedTypeKey(type);
+  return key == 'flight' || _endpointPairTypes.contains(key);
+}
 
 bool _typeUsesRoom(String type) => _roomTypes.contains(_storedTypeKey(type));
 
@@ -217,7 +225,7 @@ bool _typeUsesServiceProvider(String type) =>
 
 bool _typeUsesCustomType(String type) => _storedTypeKey(type) == 'custom';
 
-/// Fields the form keeps for [type]. Boating adds one origin and destination.
+/// Fields the form keeps for [type]. Train/Ferry and Boating add one origin pair.
 Set<String> activityTypeFieldSet(String type) {
   return {
     'name',
@@ -232,7 +240,7 @@ Set<String> activityTypeFieldSet(String type) {
     if (_typeUsesPlaceId(type)) 'googlePlaceId',
     if (_typeUsesRoom(type)) 'roomNumber',
     if (_typeUsesRoutePlaces(type)) 'route',
-    if (_typeUsesBoatEndpoints(type)) ...{
+    if (_typeUsesEndpointPair(type)) ...{
       'origin',
       'destination',
       'originTimeZone',
@@ -808,7 +816,7 @@ _ActivityCardContent _activityCardContent(
     _addCardLine(below, 'Gate', activity.gate);
     _addCardLine(below, 'Baggage claim', activity.baggageClaim);
   }
-  if (_typeUsesRoutePlaces(storedType) || _typeUsesBoatEndpoints(storedType)) {
+  if (_typeUsesRoutePlaces(storedType) || _typeUsesEndpointPair(storedType)) {
     _addCardLine(below, 'Origin', activity.origin);
     if (_typeUsesShuttleFields(storedType)) {
       _addCardLine(below, 'Origin country', activity.originCountry);
@@ -6173,10 +6181,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
 
   bool get _usesShuttleFields => _type == 'shuttle';
 
-  bool get _usesRoutePlaces =>
-      _type == 'shuttle' || _type == 'train_ferry' || _type == 'cruise';
+  bool get _usesRoutePlaces => _typeUsesRoutePlaces(_type);
 
-  bool get _usesBoatEndpoints => _typeUsesBoatEndpoints(_type);
+  bool get _usesEndpointPair => _typeUsesEndpointPair(_type);
 
   bool get _usesRoom =>
       _type == 'lodging' || _type == 'ceremony' || _type == 'reception';
@@ -6446,17 +6453,17 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       gate: _usesFlightFields ? _gateController.text.trim() : null,
       baggageClaim: _usesFlightFields ? _baggageController.text.trim() : null,
       roomNumber: _usesRoom ? _roomController.text.trim() : null,
-      origin: _usesRoutePlaces || _usesBoatEndpoints
+      origin: _usesRoutePlaces || _usesEndpointPair
           ? _shuttleOriginController.text.trim()
           : null,
       originCountry: _usesShuttleFields
           ? _shuttleOriginCountryController.text.trim()
           : null,
-      destination: _usesRoutePlaces || _usesBoatEndpoints
+      destination: _usesRoutePlaces || _usesEndpointPair
           ? _shuttleDestinationController.text.trim()
           : null,
-      originTimeZone: _usesBoatEndpoints ? _startZone : null,
-      destinationTimeZone: _usesBoatEndpoints ? _endZone : null,
+      originTimeZone: _usesEndpointPair ? _startZone : null,
+      destinationTimeZone: _usesEndpointPair ? _endZone : null,
       durationMinutes: minutes,
       writeStart: writeStart,
       writeEnd: writeEnd,
@@ -7246,7 +7253,59 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _clearEnd();
   }
 
-  Widget _boatZoneField({
+  void _clearExtraLegs() {
+    if (_extraLegs.isEmpty) return;
+    _retiredLegs.addAll(_extraLegs);
+    _extraLegs.clear();
+  }
+
+  /// Flight stores the pair on legs. Train/Ferry and Boating store one pair.
+  void _collapseFlightEndpoints() {
+    final destination = _lastDestinationText();
+    final destinationCode = _lastDestinationCode();
+    final destinationZone = _lastDestinationZone();
+    final end = _spanEnd;
+    _destinationController.text = destination;
+    _destinationCodeController.text = destinationCode;
+    _shuttleOriginController.text = _originController.text;
+    _shuttleDestinationController.text = destination;
+    _endZone = destinationZone;
+    _endZoneCustom = _endZone != _startZone;
+    if (end != null && !_sameUtcMinute(_end, end)) {
+      _end = end;
+      _endChanged = true;
+    }
+    _clearExtraLegs();
+  }
+
+  void _clearEndpointPair() {
+    _shuttleOriginController.clear();
+    _shuttleDestinationController.clear();
+    _originController.clear();
+    _destinationController.clear();
+    _originCodeController.clear();
+    _destinationCodeController.clear();
+    _flightNumberController.clear();
+    _legDurationController.clear();
+    _clearExtraLegs();
+  }
+
+  void _moveEndpointPair(String from, String to) {
+    final fromKeeps = _typeKeepsTravelEndpoints(from);
+    final toKeeps = _typeKeepsTravelEndpoints(to);
+    if (fromKeeps && toKeeps) {
+      if (from == 'flight') {
+        _collapseFlightEndpoints();
+        return;
+      }
+      _originController.text = _shuttleOriginController.text;
+      _destinationController.text = _shuttleDestinationController.text;
+      return;
+    }
+    if (fromKeeps && !toKeeps) _clearEndpointPair();
+  }
+
+  Widget _endpointZoneField({
     required String label,
     required String zone,
     required DateTime? instant,
@@ -7497,7 +7556,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                     onChanged: widget.readOnly
                         ? null
                         : (value) {
-                            if (value == null) return;
+                            if (value == null || value == _type) return;
+                            _moveEndpointPair(_type, value);
                             setState(() => _type = value);
                             if (value == 'flight') {
                               _ensureAirports();
@@ -7893,22 +7953,22 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           _inputWidget(_ActivityInput.shuttleDestination),
         if (_inputApplies(_ActivityInput.location))
           _inputWidget(_ActivityInput.location),
-        if (_usesBoatEndpoints) ...[
+        if (_usesEndpointPair) ...[
           _inputWidget(_ActivityInput.shuttleOrigin),
-          _boatZoneField(
+          _endpointZoneField(
             label: 'Origin time zone',
             zone: _startZone,
             instant: _start,
             onZone: _pickActivityStartZone,
-            id: 'boat-origin-zone',
+            id: 'endpoint-origin-zone',
           ),
           _inputWidget(_ActivityInput.shuttleDestination),
-          _boatZoneField(
+          _endpointZoneField(
             label: 'Destination time zone',
             zone: _endZone,
             instant: _spanEnd,
             onZone: _pickActivityEndZone,
-            id: 'boat-destination-zone',
+            id: 'endpoint-destination-zone',
           ),
         ],
         if (_showPlaceSuggest) _placeSuggestButton(),

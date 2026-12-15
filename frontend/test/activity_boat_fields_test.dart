@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:planitvibe_frontend/models/activity.dart';
 import 'package:planitvibe_frontend/models/activity_type.dart';
+import 'package:planitvibe_frontend/providers/plan_provider.dart';
+import 'package:planitvibe_frontend/providers/user_provider.dart';
 import 'package:planitvibe_frontend/screens/plan_detail_screen.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   Activity sample(String type) {
@@ -61,18 +64,181 @@ void main() {
     expect(destination, lessThan(destinationZone));
   });
 
-  testWidgets('drive and train do not show boating time zones', (tester) async {
+  testWidgets('train ferry shows the same origin pair without flight pieces', (
+    tester,
+  ) async {
     addTearDown(tester.view.reset);
-    await pumpForm(tester, 'drive');
-    expect(find.text('Origin'), findsNothing);
-    expect(find.text('Destination'), findsNothing);
-    expect(find.text('Origin time zone'), findsNothing);
-    expect(find.text('Destination time zone'), findsNothing);
-
     await pumpForm(tester, 'train_ferry');
+
+    expect(find.text('Location'), findsNothing);
+    expect(find.text('Origin'), findsOneWidget);
+    expect(find.text('Origin time zone'), findsOneWidget);
+    expect(find.text('Destination'), findsOneWidget);
+    expect(find.text('Destination time zone'), findsOneWidget);
+    expect(find.text('Flight number'), findsNothing);
+    expect(find.text('Origin code'), findsNothing);
+    expect(find.text('Add leg'), findsNothing);
+
+    final origin = tester.getTopLeft(find.text('Origin')).dy;
+    final originZone = tester.getTopLeft(find.text('Origin time zone')).dy;
+    final destination = tester.getTopLeft(find.text('Destination')).dy;
+    final destinationZone =
+        tester.getTopLeft(find.text('Destination time zone')).dy;
+    expect(origin, lessThan(originZone));
+    expect(originZone, lessThan(destination));
+    expect(destination, lessThan(destinationZone));
+    expect(find.text('Miami'), findsOneWidget);
+    expect(find.text('Nassau'), findsOneWidget);
+  });
+
+  testWidgets('other types do not gain the origin pair', (tester) async {
+    addTearDown(tester.view.reset);
+    for (final type in ['drive', 'public_transport', 'walking_or_cycling']) {
+      await pumpForm(tester, type);
+      expect(find.text('Origin'), findsNothing);
+      expect(find.text('Destination'), findsNothing);
+      expect(find.text('Origin time zone'), findsNothing);
+      expect(find.text('Destination time zone'), findsNothing);
+    }
+
+    await pumpForm(tester, 'shuttle');
     expect(find.text('Origin'), findsOneWidget);
     expect(find.text('Destination'), findsOneWidget);
     expect(find.text('Origin time zone'), findsNothing);
     expect(find.text('Destination time zone'), findsNothing);
+    expect(find.text('Origin country'), findsOneWidget);
   });
+
+  testWidgets('shared groups stay in the same order', (tester) async {
+    addTearDown(tester.view.reset);
+    for (final type in ['drive', 'train_ferry', 'boating']) {
+      await pumpForm(tester, type);
+      var lastDy = -1.0;
+      for (final label in [
+        'Identity',
+        'Timing',
+        'Place',
+        'Logistics',
+        'Links',
+        'Notes',
+      ]) {
+        final dy = tester.getTopLeft(find.text(label)).dy;
+        expect(dy, greaterThan(lastDy));
+        lastDy = dy;
+      }
+      expect(find.text('Other'), findsNothing);
+    }
+  });
+
+  testWidgets('flight train and boating keep the pair and drive clears it', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => UserProvider()),
+          ChangeNotifierProvider(create: (_) => PlanProvider()),
+        ],
+        child: MaterialApp(
+          home: ActivityFormDialog(
+            title: 'Edit activity',
+            actionLabel: 'Save',
+            planTimeZone: 'UTC',
+            activity: Activity(
+              planId: 'plan-1',
+              name: 'AA 100',
+              type: ActivityType.flight,
+              typeLabel: 'flight',
+              legs: const [
+                FlightLeg(
+                  origin: 'New York',
+                  originCode: 'JFK',
+                  originTimeZone: 'America/New_York',
+                  destination: 'Chicago',
+                  destinationCode: 'ORD',
+                  destinationTimeZone: 'America/Chicago',
+                  flightNumber: 'DL100',
+                ),
+                FlightLeg(
+                  origin: 'Chicago',
+                  originCode: 'ORD',
+                  originTimeZone: 'America/Chicago',
+                  destination: 'London',
+                  destinationCode: 'LHR',
+                  destinationTimeZone: 'Europe/London',
+                  flightNumber: 'DL200',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Flight number'), findsWidgets);
+    expect(find.text('Add leg'), findsOneWidget);
+    expect(find.text('New York'), findsOneWidget);
+    expect(find.text('London'), findsOneWidget);
+
+    await chooseActivityType(tester, 'Train/Ferry');
+    expect(find.text('New York'), findsOneWidget);
+    expect(find.text('London'), findsOneWidget);
+    expect(find.text('Chicago'), findsNothing);
+    expect(find.text('Origin time zone'), findsOneWidget);
+    expect(find.text('Destination time zone'), findsOneWidget);
+    expect(find.text('Flight number'), findsNothing);
+    expect(find.text('Origin code'), findsNothing);
+    expect(find.text('Add leg'), findsNothing);
+    expect(find.byTooltip('America/New_York'), findsWidgets);
+    expect(find.byTooltip('Europe/London'), findsWidgets);
+
+    await chooseActivityType(tester, 'Boating');
+    expect(find.text('New York'), findsOneWidget);
+    expect(find.text('London'), findsOneWidget);
+    expect(find.text('Origin time zone'), findsOneWidget);
+    expect(find.text('Flight number'), findsNothing);
+    expect(find.text('Add leg'), findsNothing);
+
+    await chooseActivityType(tester, 'Flight');
+    expect(find.text('New York'), findsOneWidget);
+    expect(find.text('London'), findsOneWidget);
+    expect(find.text('Chicago'), findsNothing);
+    expect(find.text('Flight number'), findsOneWidget);
+    expect(find.text('Origin code'), findsOneWidget);
+    expect(find.text('Add leg'), findsOneWidget);
+    expect(find.text('DL100'), findsOneWidget);
+    expect(find.text('Origin time zone'), findsNothing);
+
+    await chooseActivityType(tester, 'Drive');
+    expect(find.text('Origin'), findsNothing);
+    expect(find.text('Destination'), findsNothing);
+    expect(find.text('Origin time zone'), findsNothing);
+    expect(find.text('New York'), findsNothing);
+    expect(find.text('London'), findsNothing);
+    expect(find.text('Flight number'), findsNothing);
+
+    await chooseActivityType(tester, 'Train/Ferry');
+    expect(find.text('Origin'), findsOneWidget);
+    expect(find.text('Destination'), findsOneWidget);
+    expect(find.text('Origin time zone'), findsOneWidget);
+    expect(find.text('New York'), findsNothing);
+    expect(find.text('London'), findsNothing);
+  });
+}
+
+Future<void> chooseActivityType(WidgetTester tester, String label) async {
+  final typeField = find.byWidgetPredicate(
+    (widget) =>
+        widget is DropdownButtonFormField<String> &&
+        widget.decoration.labelText == 'Activity Type',
+  );
+  await tester.tap(typeField);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
 }
