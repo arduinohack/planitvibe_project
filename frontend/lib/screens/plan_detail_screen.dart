@@ -7601,41 +7601,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
-  double _oneLineWidth(String text, TextStyle style) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    final width = painter.width;
-    painter.dispose();
-    return width;
-  }
-
-  /// Name slot width. A name that fits keeps its own width so the gate can
-  /// sit on the right. A longer name gives up the width of the characters
-  /// that do not fit, up to 20 of them when that is enough, and more only
-  /// when that is what keeps the gate on screen. The controller text stays
-  /// whole.
-  double _airportNameWidth(String text, {required bool italic, required double available}) {
-    if (available <= 0) return 0;
-    final style = TextStyle(
-      fontSize: 13,
-      fontStyle: italic ? FontStyle.italic : FontStyle.normal,
-    );
-    const pad = 16.0;
-    if (text.isEmpty) {
-      return math.min(_oneLineWidth('Name', style) + pad, available);
-    }
-    final full = _oneLineWidth(text, style) + pad;
-    if (full <= available) return full;
-    // Clip the end. That hides however many characters do not fit, which is
-    // at most 20 on a normal row and more only when the gate would otherwise
-    // leave the screen.
-    return available;
-  }
-
   List<Widget> _endpointRow({
     required int index,
     required bool departing,
@@ -7663,16 +7628,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             const codeWidth = 94.0;
             const buttonWidth = 56.0;
             const timeWidth = 168.0;
-            const gateWidth = 34.0;
             const gap = 2.0;
-            final reserved = codeWidth + buttonWidth + timeWidth + gateWidth + gap * 4;
-            final available = math.max(0.0, constraints.maxWidth - reserved);
-            final nameWidth = _airportNameWidth(
-              name.text,
-              italic: linked,
-              available: available,
+            // Half of the room between the place button and the time, after
+            // the clock column is reserved. Both rows use this same width.
+            final between = math.max(
+              0.0,
+              constraints.maxWidth - codeWidth - buttonWidth - timeWidth - gap * 4,
             );
-            final slack = math.max(0.0, available - nameWidth);
+            final nameWidth = between / 2;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -7698,6 +7661,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                       if (!departing) _chainArrival(index);
                     },
                   ),
+                ),
+                const SizedBox(width: gap),
+                _airportPlaceActions(
+                  airport: known,
+                  keyPrefix: 'leg-${index + 1}-$side',
+                  name: name,
+                  index: index,
+                  departing: departing,
                 ),
                 const SizedBox(width: gap),
                 SizedBox(
@@ -7726,20 +7697,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                   ),
                 ),
                 const SizedBox(width: gap),
-                _airportPlaceActions(
-                  airport: known,
-                  keyPrefix: 'leg-${index + 1}-$side',
-                  name: name,
-                  index: index,
-                  departing: departing,
-                ),
-                const SizedBox(width: gap),
-                if (slack > 0) SizedBox(width: slack),
                 // 110 clock + 16 clear + 2 gap + 40 zone. Fits "2/7 10:00 am".
                 SizedBox(width: timeWidth, child: time),
                 const SizedBox(width: gap),
-                SizedBox(
-                  width: gateWidth,
+                Expanded(
                   child: _compactLegField(
                     controller: gate,
                     label: 'Gate',

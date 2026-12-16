@@ -78,7 +78,6 @@ void main() {
     expect(find.text('Airport'), findsNothing);
     expect(find.text('Gate'), findsNWidgets(2));
     expectFullLabel(tester, 'Airport Code');
-    expectFullLabel(tester, 'Gate');
     expect(fieldText(tester, 'leg-1-duration-hours'), '2');
     expect(fieldText(tester, 'leg-1-duration-minutes'), '30');
     expect(fieldEnabled(tester, 'leg-1-duration-hours'), isFalse);
@@ -135,17 +134,24 @@ void main() {
       (tester.getTopLeft(departClock).dx - tester.getTopLeft(arriveClock).dx).abs(),
       lessThan(1),
     );
+    final codeBox = tester.getRect(labeledFields('Airport Code').at(0));
     final nameBox = tester.getRect(find.byKey(const ValueKey('leg-1-depart-name')));
+    final arriveName = tester.getRect(find.byKey(const ValueKey('leg-1-arrival-name')));
     final placeBox = tester.getRect(
       find.byKey(const ValueKey('leg-1-depart-find-place')),
     );
     final clockBox = tester.getRect(departClock);
     final zoneBox = tester.getRect(find.byKey(const ValueKey('leg-1-departure|UTC')));
     final gateBox = tester.getRect(find.byKey(const ValueKey('leg-1-depart-gate')));
-    expect(placeBox.left, greaterThan(nameBox.right - 1));
-    expect(placeBox.left, lessThan(nameBox.right + 8));
-    expect(clockBox.left, greaterThan(placeBox.right - 1));
+    expect(placeBox.left, greaterThan(codeBox.right - 1));
+    expect(placeBox.left, lessThan(codeBox.right + 8));
+    expect(nameBox.left, greaterThan(placeBox.right - 1));
+    expect(nameBox.left, lessThan(placeBox.right + 8));
+    expect(clockBox.left, greaterThan(nameBox.right - 1));
+    expect(clockBox.left, lessThan(nameBox.right + 16));
     expect(gateBox.left, greaterThan(zoneBox.right - 1));
+    expect((nameBox.width - arriveName.width).abs(), lessThan(1));
+    expect((nameBox.left - arriveName.left).abs(), lessThan(1));
     expectRowBottoms(tester, [
       labeledFields('Airport Code').at(0),
       find.byKey(const ValueKey('leg-1-depart-name')),
@@ -203,6 +209,78 @@ void main() {
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
   });
 
+  testWidgets('a long airport name stays clipped and the gate stays at the right', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    const longName = 'Hartsfield-Jackson Atlanta International Airport';
+    await pumpFlight(
+      tester,
+      flight(const [
+        FlightLeg(
+          origin: 'Paris',
+          originCode: 'CDG',
+          destination: longName,
+          destinationCode: 'ATL',
+          flightNumber: 'DL100',
+        ),
+      ]),
+      size: const Size(800, 2400),
+    );
+
+    expect(fieldText(tester, 'leg-1-depart-name'), 'Paris');
+    expect(fieldText(tester, 'leg-1-arrival-name'), longName);
+
+    final departGate = tester.getRect(find.byKey(const ValueKey('leg-1-depart-gate')));
+    final arriveGate = tester.getRect(find.byKey(const ValueKey('leg-1-arrival-gate')));
+    final departRow = tester.getRect(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('leg-1-depart-gate')),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Row && widget.crossAxisAlignment == CrossAxisAlignment.end,
+            ),
+          )
+          .first,
+    );
+    final arriveRow = tester.getRect(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('leg-1-arrival-gate')),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Row && widget.crossAxisAlignment == CrossAxisAlignment.end,
+            ),
+          )
+          .first,
+    );
+    expect((departRow.right - departGate.right).abs(), lessThan(2));
+    expect((arriveRow.right - arriveGate.right).abs(), lessThan(2));
+    expect(
+      (tester.getTopLeft(find.byKey(const ValueKey('leg-1-departure-clock'))).dx -
+              tester.getTopLeft(find.byKey(const ValueKey('leg-1-arrival-clock'))).dx)
+          .abs(),
+      lessThan(1),
+    );
+
+    final shortName = tester.getRect(find.byKey(const ValueKey('leg-1-depart-name')));
+    final longBox = tester.getRect(find.byKey(const ValueKey('leg-1-arrival-name')));
+    final departClock = tester.getRect(find.byKey(const ValueKey('leg-1-departure-clock')));
+    expect((shortName.width - longBox.width).abs(), lessThan(1));
+    expect((shortName.left - longBox.left).abs(), lessThan(1));
+    expect(departClock.left - shortName.right, lessThan(16));
+    expect(departClock.left, greaterThan(shortName.right - 1));
+    final painter = TextPainter(
+      text: const TextSpan(text: longName, style: TextStyle(fontSize: 13)),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    expect(longBox.width + 24, lessThan(painter.width));
+    painter.dispose();
+    expectFullLabel(tester, 'Gate');
+  });
+
   testWidgets('the departure clock shows the date, time, and zone', (
     tester,
   ) async {
@@ -230,7 +308,6 @@ void main() {
       ),
     );
     expectFullLabel(tester, 'Airport Code');
-    expectFullLabel(tester, 'Gate');
   });
 
   testWidgets('a stored Place ID makes the name italic and enables Places', (
@@ -514,9 +591,10 @@ Future<void> pumpFlight(
   PlanProvider? plans,
   bool readOnly = false,
   String timeFormat = '24',
+  Size size = const Size(400, 2400),
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(400, 2400);
+  tester.view.physicalSize = size;
   await tester.pumpWidget(
     MultiProvider(
       providers: [
