@@ -7627,15 +7627,25 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           builder: (context, constraints) {
             const codeWidth = 94.0;
             const buttonWidth = 56.0;
-            const timeWidth = 168.0;
+            const minTimeWidth = 168.0;
+            const preferredGateWidth = 56.0;
             const gap = 2.0;
-            // Half of the room between the place button and the time, after
-            // the clock column is reserved. Both rows use this same width.
+            // Same Airport Name width as the previous fixed-name row.
             final between = math.max(
               0.0,
-              constraints.maxWidth - codeWidth - buttonWidth - timeWidth - gap * 4,
+              constraints.maxWidth - codeWidth - buttonWidth - minTimeWidth - gap * 4,
             );
             final nameWidth = between / 2;
+            final afterName = math.max(
+              0.0,
+              constraints.maxWidth - codeWidth - nameWidth - buttonWidth - gap * 4,
+            );
+            // Gate fits its label and a short value, and never steals the
+            // clock's minimum width. The time field takes whatever remains.
+            final gateWidth = math.min(
+              preferredGateWidth,
+              math.max(0.0, afterName - minTimeWidth),
+            );
             return Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -7661,14 +7671,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                       if (!departing) _chainArrival(index);
                     },
                   ),
-                ),
-                const SizedBox(width: gap),
-                _airportPlaceActions(
-                  airport: known,
-                  keyPrefix: 'leg-${index + 1}-$side',
-                  name: name,
-                  index: index,
-                  departing: departing,
                 ),
                 const SizedBox(width: gap),
                 SizedBox(
@@ -7697,10 +7699,16 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                   ),
                 ),
                 const SizedBox(width: gap),
-                // 110 clock + 16 clear + 2 gap + 40 zone. Fits "2/7 10:00 am".
-                SizedBox(width: timeWidth, child: time),
+                _airportPlaceActions(
+                  airport: known,
+                  keyPrefix: 'leg-${index + 1}-$side',
+                  name: name,
+                  index: index,
+                  departing: departing,
+                ),
                 const SizedBox(width: gap),
-                Expanded(
+                SizedBox(
+                  width: gateWidth,
                   child: _compactLegField(
                     controller: gate,
                     label: 'Gate',
@@ -7709,6 +7717,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                     fieldKey: ValueKey('leg-${index + 1}-$side-gate'),
                   ),
                 ),
+                const SizedBox(width: gap),
+                Expanded(child: time),
               ],
             );
           },
@@ -7861,11 +7871,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   List<Widget> _flightLegFields() {
     return [
       for (var index = 0; index < _legCount; index++) ..._legSection(index),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: OutlinedButton(
-          onPressed: widget.readOnly ? null : _addLeg,
-          child: const Text('Add leg'),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: widget.readOnly ? null : _addLeg,
+            child: const Text('Add leg'),
+          ),
         ),
       ),
     ];
