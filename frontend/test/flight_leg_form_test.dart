@@ -78,7 +78,6 @@ void main() {
     expect(find.text('Airport'), findsNothing);
     expect(find.text('Gate'), findsNWidgets(2));
     expectFullLabel(tester, 'Airport Code');
-    expectFullLabel(tester, 'Airport Name');
     expectFullLabel(tester, 'Gate');
     expect(fieldText(tester, 'leg-1-duration-hours'), '2');
     expect(fieldText(tester, 'leg-1-duration-minutes'), '30');
@@ -122,6 +121,7 @@ void main() {
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-arrival-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsOneWidget);
+    expect(find.text('Find\nName'), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-arrival-find-place')), findsNothing);
     expect(fieldFont(tester, 'leg-1-depart-name'), isNot(FontStyle.italic));
     expect(find.byKey(const ValueKey('leg-1-depart-gate')), findsOneWidget);
@@ -135,9 +135,21 @@ void main() {
       (tester.getTopLeft(departClock).dx - tester.getTopLeft(arriveClock).dx).abs(),
       lessThan(1),
     );
+    final nameBox = tester.getRect(find.byKey(const ValueKey('leg-1-depart-name')));
+    final placeBox = tester.getRect(
+      find.byKey(const ValueKey('leg-1-depart-find-place')),
+    );
+    final clockBox = tester.getRect(departClock);
+    final zoneBox = tester.getRect(find.byKey(const ValueKey('leg-1-departure|UTC')));
+    final gateBox = tester.getRect(find.byKey(const ValueKey('leg-1-depart-gate')));
+    expect(placeBox.left, greaterThan(nameBox.right - 1));
+    expect(placeBox.left, lessThan(nameBox.right + 8));
+    expect(clockBox.left, greaterThan(placeBox.right - 1));
+    expect(gateBox.left, greaterThan(zoneBox.right - 1));
     expectRowBottoms(tester, [
       labeledFields('Airport Code').at(0),
       find.byKey(const ValueKey('leg-1-depart-name')),
+      find.byKey(const ValueKey('leg-1-depart-find-place')),
       departClock,
       find.byKey(const ValueKey('leg-1-departure|UTC')),
       find.byKey(const ValueKey('leg-1-depart-gate')),
@@ -149,10 +161,6 @@ void main() {
       find.byKey(const ValueKey('leg-1-arrival|UTC')),
       find.byKey(const ValueKey('leg-1-arrival-gate')),
     ]);
-    expect(
-      tester.getBottomLeft(find.byKey(const ValueKey('leg-1-depart-find-place'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const ValueKey('leg-1-depart-name'))).dy),
-    );
 
     await tester.tap(find.byKey(const ValueKey('activity-type-title')));
     await tester.pumpAndSettle();
@@ -195,6 +203,36 @@ void main() {
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
   });
 
+  testWidgets('the departure clock shows the date, time, and zone', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pumpFlight(
+      tester,
+      flight([
+        FlightLeg(
+          origin: 'John F Kennedy',
+          originCode: 'JFK',
+          originTimeZone: 'America/New_York',
+          departure: DateTime.utc(2026, 2, 7, 15),
+          flightNumber: 'DL100',
+        ),
+      ]),
+      timeFormat: '12',
+    );
+
+    expectShownText(tester, find.text('2/7 10:00 am'));
+    expectShownText(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('leg-1-departure|America/New_York')),
+        matching: find.text('EST'),
+      ),
+    );
+    expectFullLabel(tester, 'Airport Code');
+    expectFullLabel(tester, 'Gate');
+  });
+
   testWidgets('a stored Place ID makes the name italic and enables Places', (
     tester,
   ) async {
@@ -222,6 +260,7 @@ void main() {
     expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsOneWidget);
+    expect(find.text('Change\nName'), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
   });
 
@@ -306,6 +345,7 @@ void main() {
     expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsOneWidget);
+    expect(find.text('Change\nName'), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
     expect(find.text('Search Places'), findsNothing);
     expect(
@@ -473,6 +513,7 @@ Future<void> pumpFlight(
   Activity activity, {
   PlanProvider? plans,
   bool readOnly = false,
+  String timeFormat = '24',
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(400, 2400);
@@ -487,6 +528,7 @@ Future<void> pumpFlight(
           title: 'Edit Activity',
           actionLabel: 'Save',
           planTimeZone: 'UTC',
+          timeFormat: timeFormat,
           readOnly: readOnly,
           activity: activity,
         ),
@@ -547,6 +589,14 @@ class _AirportPlans extends PlanProvider {
       ),
     );
   }
+}
+
+void expectShownText(WidgetTester tester, Finder finder) {
+  expect(finder, findsOneWidget);
+  final paragraph = tester.renderObject<RenderParagraph>(finder);
+  final needed = paragraph.getMaxIntrinsicWidth(double.infinity);
+  expect(paragraph.didExceedMaxLines, isFalse);
+  expect(paragraph.size.width + 0.5, greaterThanOrEqualTo(needed));
 }
 
 void expectFullLabel(WidgetTester tester, String label) {

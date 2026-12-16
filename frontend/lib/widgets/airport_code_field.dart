@@ -71,8 +71,8 @@ class _AirportCodeFieldState extends State<AirportCodeField> {
             isDense: true,
             labelText: widget.label,
             floatingLabelBehavior: FloatingLabelBehavior.always,
-            labelStyle: const TextStyle(fontSize: 12),
-            floatingLabelStyle: const TextStyle(fontSize: 12),
+            labelStyle: const TextStyle(fontSize: 10, letterSpacing: 0),
+            floatingLabelStyle: const TextStyle(fontSize: 10, letterSpacing: 0),
           ),
           onChanged: widget.enabled
               ? (value) {

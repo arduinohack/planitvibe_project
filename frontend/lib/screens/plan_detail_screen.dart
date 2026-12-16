@@ -1313,7 +1313,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                     clock,
                     key: ValueKey('$id-clock'),
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: color),
+                    style: TextStyle(fontSize: 9, letterSpacing: 0, color: color),
                   ),
                 ),
               ),
@@ -1322,8 +1322,8 @@ class _UtcDateTimePicker extends StatelessWidget {
               Tooltip(
                 message: 'Clear',
                 child: SizedBox(
-                  width: 18,
-                  height: 18,
+                  width: 16,
+                  height: 16,
                   child: InkWell(
                     onTap: onClear,
                     child: const Icon(Icons.close, size: 12),
@@ -1331,9 +1331,9 @@ class _UtcDateTimePicker extends StatelessWidget {
                 ),
               ),
             if (selectedZone != null && changeZone != null) ...[
-              const SizedBox(width: 4),
+              const SizedBox(width: 2),
               SizedBox(
-                width: 52,
+                width: 40,
                 child: _fieldTooltip(
                   zoneTooltip,
                   DropdownButton<String>(
@@ -1343,9 +1343,12 @@ class _UtcDateTimePicker extends StatelessWidget {
                         : zoneChoices.first,
                     isDense: true,
                     isExpanded: true,
+                    iconSize: 12,
+                    padding: EdgeInsets.zero,
                     underline: const SizedBox.shrink(),
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 9,
+                      letterSpacing: 0,
                       color: Theme.of(context).colorScheme.onSurface,
                     ),
                     items: [
@@ -1362,7 +1365,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                           child: Text(
                             _zoneAbbrev(zoneAnchor, choice),
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11),
+                            style: const TextStyle(fontSize: 9, letterSpacing: 0),
                           ),
                         ),
                     ],
@@ -7475,6 +7478,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     required Key fieldKey,
     bool readOnly = false,
     bool italic = false,
+    double labelFontSize = 12,
     ValueChanged<String>? onChanged,
   }) {
     final locked = readOnly || widget.readOnly;
@@ -7494,8 +7498,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             isDense: true,
             labelText: label,
             floatingLabelBehavior: FloatingLabelBehavior.always,
-            labelStyle: const TextStyle(fontSize: 12),
-            floatingLabelStyle: const TextStyle(fontSize: 12),
+            labelStyle: TextStyle(fontSize: labelFontSize, letterSpacing: 0),
+            floatingLabelStyle: TextStyle(fontSize: labelFontSize, letterSpacing: 0),
           ),
           onChanged: locked ? null : onChanged,
         ),
@@ -7561,27 +7565,37 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     required int index,
     required bool departing,
   }) {
-    if (airport == null || widget.readOnly) return const SizedBox.shrink();
-    final linked = airport.googlePlaceId.trim().isNotEmpty;
-    return TextButton(
-      key: ValueKey(linked ? '$keyPrefix-change-place' : '$keyPrefix-find-place'),
-      style: TextButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: Size.zero,
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      ),
-      onPressed: _placeSelectBusy
-          ? null
-          : () => _confirmAirportPlace(
-              airport: airport,
-              name: name,
-              index: index,
-              departing: departing,
-            ),
-      child: Text(
-        linked ? 'Change place' : 'Find place',
-        style: const TextStyle(fontSize: 11),
+    // The slot stays when the button is hidden so both clocks share an x.
+    final known = airport;
+    if (known == null || widget.readOnly) {
+      return const SizedBox(width: 56);
+    }
+    final linked = known.googlePlaceId.trim().isNotEmpty;
+    return SizedBox(
+      width: 56,
+      child: TextButton(
+        key: ValueKey(
+          linked ? '$keyPrefix-change-place' : '$keyPrefix-find-place',
+        ),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: Size.zero,
+          padding: EdgeInsets.zero,
+          textStyle: const TextStyle(fontSize: 9, height: 1.05, letterSpacing: 0),
+        ),
+        onPressed: _placeSelectBusy
+            ? null
+            : () => _confirmAirportPlace(
+                airport: known,
+                name: name,
+                index: index,
+                departing: departing,
+              ),
+        child: Text(
+          linked ? 'Change\nName' : 'Find\nName',
+          textAlign: TextAlign.center,
+        ),
       ),
     );
   }
@@ -7612,7 +7626,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             SizedBox(
-              width: 118,
+              width: 94,
               child: AirportCodeField(
                 controller: code,
                 airports: airportCatalog.airports,
@@ -7634,50 +7648,47 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                 },
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _airportPlaceActions(
-                    airport: known,
-                    keyPrefix: 'leg-${index + 1}-$side',
-                    name: name,
-                    index: index,
-                    departing: departing,
-                  ),
-                  _compactLegField(
-                    controller: name,
-                    label: 'Airport Name',
-                    tooltip: departing
-                        ? 'Departing airport name'
-                        : 'Arrival airport name',
-                    fieldKey: ValueKey('leg-${index + 1}-$side-name'),
-                    italic: linked,
-                    onChanged: (_) {
-                      if (departing && extra != null) {
-                        extra.originFollowsPrevious = false;
-                      }
-                      if (departing && index == 0) _syncFlightLocation();
-                      if (!departing) {
-                        _chainArrival(index);
-                        _syncFlightLocation();
-                      }
-                      setState(() => _error = null);
-                    },
-                  ),
-                ],
+              child: _compactLegField(
+                controller: name,
+                label: 'Airport Name',
+                tooltip: departing
+                    ? 'Departing airport name'
+                    : 'Arrival airport name',
+                fieldKey: ValueKey('leg-${index + 1}-$side-name'),
+                italic: linked,
+                onChanged: (_) {
+                  if (departing && extra != null) {
+                    extra.originFollowsPrevious = false;
+                  }
+                  if (departing && index == 0) _syncFlightLocation();
+                  if (!departing) {
+                    _chainArrival(index);
+                    _syncFlightLocation();
+                  }
+                  setState(() => _error = null);
+                },
               ),
             ),
-            const SizedBox(width: 4),
-            SizedBox(width: 78, child: time),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
+            _airportPlaceActions(
+              airport: known,
+              keyPrefix: 'leg-${index + 1}-$side',
+              name: name,
+              index: index,
+              departing: departing,
+            ),
+            const SizedBox(width: 2),
+            // 110 clock + 16 clear + 2 gap + 40 zone. Fits "2/7 10:00 am".
+            SizedBox(width: 168, child: time),
+            const SizedBox(width: 2),
             SizedBox(
-              width: 52,
+              width: 34,
               child: _compactLegField(
                 controller: gate,
                 label: 'Gate',
+                labelFontSize: 10,
                 tooltip: 'Optional gate. It is not saved yet.',
                 fieldKey: ValueKey('leg-${index + 1}-$side-gate'),
               ),
