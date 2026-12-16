@@ -46,6 +46,32 @@ class AirportCatalog {
     version = result.version;
     fetchedAt = DateTime.now();
   }
+
+  /// Replaces the Place ID on one cached airport. The master name stays.
+  void rememberPlaceId(String code, String googlePlaceId) {
+    final stored = code.trim().toUpperCase();
+    final placeId = googlePlaceId.trim();
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(stored) || placeId.isEmpty) return;
+    var found = false;
+    final next = <Airport>[];
+    for (final airport in airports) {
+      if (airport.code != stored) {
+        next.add(airport);
+        continue;
+      }
+      found = true;
+      next.add(
+        Airport(
+          code: airport.code,
+          name: airport.name,
+          city: airport.city,
+          googlePlaceId: placeId,
+        ),
+      );
+    }
+    if (!found) return;
+    airports = next;
+  }
 }
 
 final airportCatalog = AirportCatalog.instance;

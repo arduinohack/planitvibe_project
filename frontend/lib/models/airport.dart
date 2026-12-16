@@ -14,11 +14,13 @@ class Airport {
   final String code;
   final String name;
   final String city;
+  final String googlePlaceId;
 
   const Airport({
     required this.code,
     this.name = '',
     this.city = '',
+    this.googlePlaceId = '',
   });
 
   factory Airport.fromJson(Map<String, dynamic> json) {
@@ -26,6 +28,17 @@ class Airport {
       code: json['code'] == null ? '' : json['code'].toString().trim(),
       name: json['name'] == null ? '' : json['name'].toString().trim(),
       city: json['city'] == null ? '' : json['city'].toString().trim(),
+      googlePlaceId: json['googlePlaceId'] == null
+          ? ''
+          : json['googlePlaceId'].toString().trim(),
     );
   }
+}
+
+class AirportPlaceWrite {
+  final int? status;
+  final String? error;
+  final Airport? airport;
+
+  const AirportPlaceWrite({this.status, this.error, this.airport});
 }

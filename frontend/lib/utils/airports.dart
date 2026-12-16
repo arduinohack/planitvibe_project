@@ -45,6 +45,19 @@ Uri? airportPlacesUri(List<Airport> airports, String code) {
   });
 }
 
+/// Places link for an airport that already has a Google Place ID.
+Uri? airportPlaceLinkUri(Airport airport) {
+  final id = airport.googlePlaceId.trim();
+  if (id.isEmpty) return null;
+  final name = airport.name.trim();
+  final query = name.isEmpty ? airport.code : '$name ${airport.code}';
+  return Uri.https('www.google.com', '/maps/search/', {
+    'api': '1',
+    'query': query,
+    'query_place_id': id,
+  });
+}
+
 /// The next departure still matches this arrival, so it can keep following it.
 bool chainedDepartureMatches({
   required String departureName,

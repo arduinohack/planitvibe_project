@@ -9,6 +9,7 @@ import 'package:planitvibe_frontend/providers/user_provider.dart';
 import 'package:planitvibe_frontend/screens/plan_detail_screen.dart';
 import 'package:planitvibe_frontend/utils/airline_catalog.dart';
 import 'package:planitvibe_frontend/utils/airport_catalog.dart';
+import 'package:planitvibe_frontend/utils/airports.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -74,8 +75,11 @@ void main() {
     expect(fieldText(tester, 'leg-1-duration-minutes'), '30');
     expect(fieldText(tester, 'leg-1-airline'), 'Delta Air Lines');
     expect(fieldEnabled(tester, 'leg-1-airline'), isTrue);
-    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-arrival-places')), findsNothing);
+    expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-arrival-find-place')), findsNothing);
+    expect(fieldFont(tester, 'leg-1-depart-name'), isNot(FontStyle.italic));
     expect(find.byKey(const ValueKey('leg-1-depart-gate')), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-depart-baggage')), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-arrival-gate')), findsOneWidget);
@@ -97,6 +101,139 @@ void main() {
     );
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-arrival-places')), findsNothing);
+    expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
+  });
+
+  testWidgets('a known code shows the airport name', (tester) async {
+    addTearDown(tester.view.reset);
+    await pumpFlight(
+      tester,
+      flight(const [FlightLeg(flightNumber: 'DL100')]),
+    );
+
+    await enterLabeled(tester, 'Departing code', 0, 'JFK');
+    expect(fieldText(tester, 'leg-1-depart-name'), 'John F Kennedy');
+    expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
+  });
+
+  testWidgets('a stored Place ID makes the name italic and enables Places', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    airportCatalog.airports = const [
+      Airport(
+        code: 'JFK',
+        name: 'John F Kennedy',
+        city: 'New York',
+        googlePlaceId: 'place-jfk',
+      ),
+    ];
+    await pumpFlight(
+      tester,
+      flight(const [
+        FlightLeg(
+          origin: 'John F Kennedy',
+          originCode: 'JFK',
+          flightNumber: 'DL100',
+        ),
+      ]),
+    );
+
+    expect(fieldText(tester, 'leg-1-depart-name'), 'John F Kennedy');
+    expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
+  });
+
+  testWidgets('a guest can open Places and cannot change the Place ID', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    airportCatalog.airports = const [
+      Airport(
+        code: 'JFK',
+        name: 'John F Kennedy',
+        city: 'New York',
+        googlePlaceId: 'place-jfk',
+      ),
+    ];
+    await pumpFlight(
+      tester,
+      flight(const [
+        FlightLeg(
+          origin: 'John F Kennedy',
+          originCode: 'JFK',
+          flightNumber: 'DL100',
+        ),
+      ]),
+      readOnly: true,
+    );
+
+    expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsNothing);
+    expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
+  });
+
+  testWidgets('Find place stores the Place ID and the name becomes italic', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    final plans = _AirportPlans();
+    await pumpFlight(
+      tester,
+      flight(const [
+        FlightLeg(
+          origin: 'John F Kennedy',
+          originCode: 'JFK',
+          flightNumber: 'DL100',
+        ),
+      ]),
+      plans: plans,
+    );
+
+    expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('leg-1-depart-find-place')));
+    await tester.tap(find.byKey(const ValueKey('leg-1-depart-find-place')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.text('Search Places'), findsWidgets);
+    expect(
+      tester.widget<TextField>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField &&
+              widget.decoration?.labelText == 'Search places',
+        ),
+      ).controller?.text,
+      'John F Kennedy',
+    );
+    await tester.tap(find.text('JFK Airport'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(plans.code, 'JFK');
+    expect(plans.placeId, 'place-jfk');
+    expect(
+      airportForCompletedCode(airportCatalog.airports, 'JFK')?.googlePlaceId,
+      'place-jfk',
+    );
+    expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
+    expect(find.text('Search Places'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.labelText == 'Search places',
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('the same designator locks the next airline until override', (
@@ -250,20 +387,26 @@ Activity flight(List<FlightLeg> legs) {
   );
 }
 
-Future<void> pumpFlight(WidgetTester tester, Activity activity) async {
+Future<void> pumpFlight(
+  WidgetTester tester,
+  Activity activity, {
+  PlanProvider? plans,
+  bool readOnly = false,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(400, 2400);
   await tester.pumpWidget(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => UserProvider()),
-        ChangeNotifierProvider(create: (_) => PlanProvider()),
+        ChangeNotifierProvider(create: (_) => plans ?? PlanProvider()),
       ],
       child: MaterialApp(
         home: ActivityFormDialog(
           title: 'Edit Activity',
           actionLabel: 'Save',
           planTimeZone: 'UTC',
+          readOnly: readOnly,
           activity: activity,
         ),
       ),
@@ -282,6 +425,47 @@ String fieldText(WidgetTester tester, String key) {
 
 bool fieldEnabled(WidgetTester tester, String key) {
   return tester.widget<TextField>(find.byKey(ValueKey(key))).enabled ?? false;
+}
+
+FontStyle? fieldFont(WidgetTester tester, String key) {
+  return tester.widget<TextField>(find.byKey(ValueKey(key))).style?.fontStyle;
+}
+
+class _AirportPlans extends PlanProvider {
+  String? code;
+  String? placeId;
+
+  @override
+  Future<PlaceSearchResult> searchPlaces({
+    required String query,
+    required String? token,
+  }) async {
+    return const PlaceSearchResult(
+      status: 200,
+      places: [
+        PlaceSuggestion(placeId: 'place-jfk', name: 'JFK Airport'),
+      ],
+    );
+  }
+
+  @override
+  Future<AirportPlaceWrite> saveAirportPlaceId({
+    required String code,
+    required String googlePlaceId,
+    required String? token,
+  }) async {
+    this.code = code;
+    placeId = googlePlaceId;
+    return AirportPlaceWrite(
+      status: 200,
+      airport: Airport(
+        code: code,
+        name: 'John F Kennedy',
+        city: 'New York',
+        googlePlaceId: googlePlaceId,
+      ),
+    );
+  }
 }
 
 Finder labeledFields(String label) {

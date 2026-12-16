@@ -7430,6 +7430,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     required String tooltip,
     required Key fieldKey,
     bool readOnly = false,
+    bool italic = false,
     ValueChanged<String>? onChanged,
   }) {
     final locked = readOnly || widget.readOnly;
@@ -7441,7 +7442,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           key: fieldKey,
           controller: controller,
           enabled: !locked,
-          style: const TextStyle(fontSize: 13),
+          style: TextStyle(
+            fontSize: 13,
+            fontStyle: italic ? FontStyle.italic : null,
+          ),
           decoration: InputDecoration(
             isDense: true,
             labelText: label,
@@ -7454,20 +7458,113 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
-  Widget _placesLink(String code, String keyId) {
-    final uri = airportPlacesUri(airportCatalog.airports, code);
+  Widget _placesLink(Airport airport, String keyId) {
+    final uri = airportPlaceLinkUri(airport);
     if (uri == null) return const SizedBox.shrink();
+    return TextButton(
+      key: ValueKey(keyId),
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
+      onPressed: () => _openActivityLink(uri.toString()),
+      child: const Text('Places', style: TextStyle(fontSize: 12)),
+    );
+  }
+
+  Future<void> _confirmAirportPlace({
+    required Airport airport,
+    required TextEditingController name,
+    required int index,
+    required bool departing,
+  }) async {
+    if (widget.readOnly || _placeSelectBusy) return;
+    final picked = await showDialog<PlaceSearchPick>(
+      context: context,
+      builder: (dialogContext) => PlaceSearchDialog(
+        openingQuery: airport.name.trim(),
+        onSearch: (query) => _searchPlacesFromDialog(dialogContext, query),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    final placeId = picked.place.placeId.trim();
+    if (placeId.isEmpty) return;
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _placeSelectBusy = true);
+    final saved = await planProvider.saveAirportPlaceId(
+      code: airport.code,
+      googlePlaceId: placeId,
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    if (saved.status == 401) {
+      await _endSession();
+      return;
+    }
+    final stored = saved.airport;
+    if (saved.status != 200 || stored == null || stored.googlePlaceId.trim().isEmpty) {
+      setState(() => _placeSelectBusy = false);
+      messenger.showSnackBar(
+        SnackBar(content: Text(saved.error ?? 'Could not save this place')),
+      );
+      return;
+    }
+    airportCatalog.rememberPlaceId(stored.code, stored.googlePlaceId);
+    if (name.text.trim().isEmpty && airport.name.trim().isNotEmpty) {
+      name.text = airport.name;
+      if (!departing) _chainArrival(index);
+      _syncFlightLocation();
+    }
+    setState(() {
+      _placeSelectBusy = false;
+      _error = null;
+    });
+  }
+
+  Widget _airportPlaceActions({
+    required Airport? airport,
+    required String keyPrefix,
+    required TextEditingController name,
+    required int index,
+    required bool departing,
+  }) {
+    if (airport == null) return const SizedBox.shrink();
+    final linked = airport.googlePlaceId.trim().isNotEmpty;
+    final canEdit = !widget.readOnly;
+    if (!linked && !canEdit) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
-      child: TextButton(
-        key: ValueKey(keyId),
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-        ),
-        onPressed: () => _openActivityLink(uri.toString()),
-        child: const Text('Places', style: TextStyle(fontSize: 12)),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (linked) _placesLink(airport, '$keyPrefix-places'),
+          if (canEdit)
+            TextButton(
+              key: ValueKey(
+                linked ? '$keyPrefix-change-place' : '$keyPrefix-find-place',
+              ),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: _placeSelectBusy
+                  ? null
+                  : () => _confirmAirportPlace(
+                      airport: airport,
+                      name: name,
+                      index: index,
+                      departing: departing,
+                    ),
+              child: Text(
+                linked ? 'Change place' : 'Find place',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -7491,6 +7588,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         : (extra?.arriveBaggage ?? _arriveBaggageController);
     final side = departing ? 'depart' : 'arrival';
     final codeLabel = departing ? 'Departing code' : 'Arrival code';
+    final known = airportForCompletedCode(airportCatalog.airports, code.text);
+    final linked = (known?.googlePlaceId.trim() ?? '').isNotEmpty;
     return [
       _legPlaceHeading(departing ? 'Departing' : 'Arrival'),
       Padding(
@@ -7531,6 +7630,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                     ? 'Departing airport name'
                     : 'Arrival airport name',
                 fieldKey: ValueKey('leg-${index + 1}-$side-name'),
+                italic: linked,
                 onChanged: (_) {
                   if (departing && extra != null) {
                     extra.originFollowsPrevious = false;
@@ -7547,7 +7647,13 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           ],
         ),
       ),
-      _placesLink(code.text, 'leg-${index + 1}-$side-places'),
+      _airportPlaceActions(
+        airport: known,
+        keyPrefix: 'leg-${index + 1}-$side',
+        name: name,
+        index: index,
+        departing: departing,
+      ),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

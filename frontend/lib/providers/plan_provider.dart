@@ -2454,6 +2454,49 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  /// PUT /api/airports/:code. Writes the Place ID onto the shared airport.
+  Future<AirportPlaceWrite> saveAirportPlaceId({
+    required String code,
+    required String googlePlaceId,
+    required String? token,
+  }) async {
+    try {
+      final stored = code.trim().toUpperCase();
+      final placeId = googlePlaceId.trim();
+      if (token == null || token.isEmpty) {
+        return const AirportPlaceWrite(status: 401);
+      }
+      if (stored.isEmpty || placeId.isEmpty) {
+        return const AirportPlaceWrite(status: 400, error: 'Enter a Place ID');
+      }
+      final response = await http.put(
+        Uri.parse(
+          '$backendBaseUrl$apiAirports/${Uri.encodeComponent(stored)}',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({'googlePlaceId': placeId}),
+      );
+      if (response.statusCode != 200) {
+        return AirportPlaceWrite(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body),
+        );
+      }
+      final data = json.decode(response.body);
+      if (data is! Map) return const AirportPlaceWrite(status: 200);
+      return AirportPlaceWrite(
+        status: 200,
+        airport: Airport.fromJson(Map<String, dynamic>.from(data)),
+      );
+    } catch (e) {
+      logger.e('Error saving an airport place: $e');
+      return const AirportPlaceWrite(error: 'Could not save this place');
+    }
+  }
+
   /// GET /api/airlines. The full list, or 304 when [version] still matches.
   Future<AirlineListRead> fetchAirlines(
     String? token, {

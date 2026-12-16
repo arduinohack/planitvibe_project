@@ -38,6 +38,19 @@ void main() {
     expect(places?.queryParameters['query'], contains('ATL'));
     expect(airportPlacesUri(airports, 'ZZZ'), isNull);
     expect(airportPlacesUri(airports, 'AT'), isNull);
+    expect(airportPlaceLinkUri(airports.first), isNull);
+    final linked = airportPlaceLinkUri(
+      const Airport(
+        code: 'ATL',
+        name: 'Hartsfield-Jackson Atlanta',
+        city: 'Atlanta',
+        googlePlaceId: 'place-atl',
+      ),
+    );
+    expect(linked?.host, 'www.google.com');
+    expect(linked?.path, '/maps/search/');
+    expect(linked?.queryParameters['query_place_id'], 'place-atl');
+    expect(linked?.queryParameters['query'], contains('ATL'));
     expect(
       chainedDepartureMatches(
         departureName: 'Chicago',
