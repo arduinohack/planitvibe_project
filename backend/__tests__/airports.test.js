@@ -95,6 +95,7 @@ describe('airport import', () => {
     const again = await upsertAirports(Airport, rows);
     expect(again).toEqual({ inserted: 0, updated: 0, skipped: 0 });
 
+    await Airport.updateOne({ code: 'ATL' }, { $set: { googlePlaceId: 'place-atl' } });
     const renamed = await upsertAirports(Airport, [
       { code: 'atl', name: 'Hartsfield-Jackson Atlanta', city: 'Atlanta' },
       { iata_code: 'ZZ', name: 'Too short', city: 'Nowhere' },
@@ -103,6 +104,7 @@ describe('airport import', () => {
     const stored = await Airport.findOne({ code: 'ATL' }).lean();
     expect(stored.name).toBe('Hartsfield-Jackson Atlanta');
     expect(stored.city).toBe('Atlanta');
+    expect(stored.googlePlaceId).toBe('place-atl');
   });
 
   test('a known code fills the airport name', () => {
@@ -154,6 +156,123 @@ describe('GET /api/airports', () => {
       .set('Authorization', `Bearer ${ada.token}`)
       .set('If-None-Match', listed.body.version);
     expect(cached.status).toBe(304);
+  });
+});
+
+describe('PUT /api/airports/:code', () => {
+  test('an editor stores a Place ID and the next reader sees it', async () => {
+    const ada = await registerAndLogin('ada-place@example.com');
+    const planId = await createPlan(ada.token);
+    await Airport.create({
+      code: 'JFK',
+      name: 'John F Kennedy',
+      city: 'New York',
+    });
+
+    const missing = await request(app)
+      .put('/api/airports/JFK')
+      .send({ googlePlaceId: 'place-jfk' });
+    expect(missing.status).toBe(401);
+
+    const guest = await registerAndLogin('gus-place@example.com');
+    await PlanUser.create({
+      planId,
+      userId: String(guest.userId),
+      role: 'Guest',
+    });
+    const denied = await request(app)
+      .put('/api/airports/JFK')
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ googlePlaceId: 'place-jfk' });
+    expect(denied.status).toBe(403);
+
+    const stranger = await registerAndLogin('no-plan-place@example.com');
+    const noPlan = await request(app)
+      .put('/api/airports/JFK')
+      .set('Authorization', `Bearer ${stranger.token}`)
+      .send({ googlePlaceId: 'place-jfk' });
+    expect(noPlan.status).toBe(403);
+
+    const badCode = await request(app)
+      .put('/api/airports/AT')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ googlePlaceId: 'place-jfk' });
+    expect(badCode.status).toBe(400);
+    expect(badCode.body.message).toBe('Airport code must be 3 letters');
+
+    const empty = await request(app)
+      .put('/api/airports/JFK')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ googlePlaceId: '  ' });
+    expect(empty.status).toBe(400);
+
+    const unknown = await request(app)
+      .put('/api/airports/ZZZ')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ googlePlaceId: 'place-zzz' });
+    expect(unknown.status).toBe(404);
+
+    const before = await request(app)
+      .get('/api/airports')
+      .set('Authorization', `Bearer ${ada.token}`);
+    expect(before.status).toBe(200);
+    expect(before.body.airports).toEqual([
+      { code: 'JFK', name: 'John F Kennedy', city: 'New York' },
+    ]);
+
+    const saved = await request(app)
+      .put('/api/airports/jfk')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({ googlePlaceId: 'place-jfk', name: 'Renamed' });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({
+      code: 'JFK',
+      name: 'John F Kennedy',
+      city: 'New York',
+      googlePlaceId: 'place-jfk',
+    });
+
+    const bob = await registerAndLogin('bob-place@example.com');
+    const seen = await request(app)
+      .get('/api/airports')
+      .set('Authorization', `Bearer ${bob.token}`);
+    expect(seen.status).toBe(200);
+    expect(seen.body.airports[0].googlePlaceId).toBe('place-jfk');
+    expect(seen.headers.etag).not.toBe(before.body.version);
+    const stale = await request(app)
+      .get('/api/airports')
+      .set('Authorization', `Bearer ${bob.token}`)
+      .set('If-None-Match', before.body.version);
+    expect(stale.status).toBe(200);
+
+    const bobDenied = await request(app)
+      .put('/api/airports/JFK')
+      .set('Authorization', `Bearer ${bob.token}`)
+      .send({ googlePlaceId: 'place-jfk-2' });
+    expect(bobDenied.status).toBe(403);
+
+    await PlanUser.create({
+      planId,
+      userId: String(bob.userId),
+      role: 'Collaborator',
+    });
+    const replaced = await request(app)
+      .put('/api/airports/JFK')
+      .set('Authorization', `Bearer ${bob.token}`)
+      .send({ googlePlaceId: 'place-jfk-2' });
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.googlePlaceId).toBe('place-jfk-2');
+    expect(replaced.body.name).toBe('John F Kennedy');
+
+    const stored = await Airport.findOne({ code: 'JFK' }).lean();
+    expect(stored.googlePlaceId).toBe('place-jfk-2');
+    expect(stored.name).toBe('John F Kennedy');
+    expect(stored.city).toBe('New York');
+
+    const again = await request(app)
+      .get('/api/airports')
+      .set('Authorization', `Bearer ${ada.token}`);
+    expect(again.body.airports[0].googlePlaceId).toBe('place-jfk-2');
   });
 });
 
