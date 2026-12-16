@@ -1266,8 +1266,8 @@ class _UtcDateTimePicker extends StatelessWidget {
     return abbr;
   }
 
-  /// Clock, zone, and clear for a flight-leg row. The clock is 14px. The zone
-  /// box stays wide enough for a three-letter abbreviation beside the icon.
+  /// Clock, zone, and clear for a flight-leg row. The clock and the zone
+  /// abbreviation are 14px. The zone box fits that abbreviation beside the icon.
   Widget _buildCompact(BuildContext context) {
     final instant = value;
     final selectedZone = zone;
@@ -1335,7 +1335,7 @@ class _UtcDateTimePicker extends StatelessWidget {
             if (selectedZone != null && changeZone != null) ...[
               const SizedBox(width: 2),
               SizedBox(
-                width: 52,
+                width: 72,
                 child: _fieldTooltip(
                   zoneTooltip,
                   DropdownButton<String>(
@@ -1349,7 +1349,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                     padding: EdgeInsets.zero,
                     underline: const SizedBox.shrink(),
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 14,
                       letterSpacing: 0,
                       color: Theme.of(context).colorScheme.onSurface,
                     ),
@@ -1367,7 +1367,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                           child: Text(
                             _zoneAbbrev(zoneAnchor, choice),
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, letterSpacing: 0),
+                            style: const TextStyle(fontSize: 14, letterSpacing: 0),
                           ),
                         ),
                     ],
@@ -5885,6 +5885,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   late String _costType;
   List<UrlLink> _urlLinks = const [];
   String _selectedPlaceName = '';
+  String _locationFromPlace = '';
   late final TextEditingController _gateController;
   late final TextEditingController _baggageController;
   late final TextEditingController _roomController;
@@ -5947,6 +5948,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       text: activity?.googlePlaceId ?? '',
     );
     _selectedPlaceName = '';
+    _locationFromPlace = (activity?.googlePlaceId ?? '').trim().isEmpty
+        ? ''
+        : (activity?.location ?? '');
     _detailsController = TextEditingController(text: activity?.details ?? '');
     _bookingReferenceController = TextEditingController(
       text: (activity?.bookingReference ?? '').trim(),
@@ -7143,6 +7147,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _googlePlaceIdController.clear();
       _locationController.clear();
       _selectedPlaceName = '';
+      _locationFromPlace = '';
       _error = null;
     });
   }
@@ -7181,6 +7186,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       if (filled.googlePlaceId.isNotEmpty) {
         _googlePlaceIdController.text = filled.googlePlaceId;
         _selectedPlaceName = picked.name.trim();
+        if (filled.setLocation) _locationFromPlace = filled.location;
       }
       _detailsController.text = filled.details;
       _applyPlaceZone(picked.timeZone);
@@ -7219,6 +7225,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _placeSelectBusy = false;
       _googlePlaceIdController.text = selection.googlePlaceId;
       _locationController.text = selection.location;
+      _locationFromPlace = selection.location;
       _selectedPlaceName = selection.placeName;
       if (!idOnly) _applySearchPlaceZone(place.timeZone);
     });
@@ -7630,9 +7637,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             const buttonWidth = 56.0;
             const preferredGateWidth = 56.0;
             const gap = 2.0;
-            // 14 glyphs at font 12 ("12/31 12:00 pm"), the 16px clear control,
-            // a 2px gap, and the 52px zone box. "2/7 10:00 am" is shorter.
-            const minTimeWidth = 238.0;
+            // Font-14 "2/7 10:00 am" (12 glyphs), the 16px clear control,
+            // a 2px gap, and a 72px zone box for a font-14 abbreviation.
+            const minTimeWidth = 258.0;
             const gaps = gap * 4;
             final maxWidth = constraints.maxWidth;
             // Airport Name takes the pixels that used to sit in the time
@@ -7659,7 +7666,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
               );
               nameWidth = math.min(48.0, afterFixed);
               final afterName = math.max(0.0, afterFixed - nameWidth);
-              const clockChrome = 70.0;
+              const clockChrome = 90.0;
               gateWidth = math.min(
                 preferredGateWidth,
                 math.max(0.0, math.min(28.0, afterName - clockChrome)),
@@ -8110,6 +8117,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     required String zone,
     required ValueChanged<String> onZone,
     bool enabled = true,
+    double fontSize = 12,
   }) {
     final named = zone.trim().isEmpty ? 'UTC' : zone.trim();
     final choices = activityZoneOptions(named);
@@ -8122,7 +8130,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         isExpanded: true,
         underline: const SizedBox.shrink(),
         style: TextStyle(
-          fontSize: 12,
+          fontSize: fontSize,
           color: Theme.of(context).colorScheme.onSurface,
         ),
         items: [
@@ -8134,7 +8142,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             Text(
               _zoneAbbrev(instant, choice),
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
+              style: TextStyle(fontSize: fontSize),
             ),
         ],
         onChanged: !enabled || widget.readOnly
@@ -8205,13 +8213,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ),
             const SizedBox(width: 4),
             SizedBox(
-              width: 52,
+              width: 84,
               child: _zoneMenu(
                 id: zoneMenuId,
                 instant: instant,
                 zone: zone,
                 onZone: onZone,
                 enabled: !muted,
+                fontSize: 14,
               ),
             ),
             if (!muted && onClear != null) ...[
@@ -8369,6 +8378,90 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
+  bool get _locationMatchesPlace {
+    final placeId = _googlePlaceIdController.text.trim();
+    return placeId.isNotEmpty && _locationController.text == _locationFromPlace;
+  }
+
+  Widget _locationPlaceButton({required bool linked}) {
+    return SizedBox(
+      width: 56,
+      child: TextButton(
+        key: ValueKey(linked ? 'location-change-place' : 'location-find-place'),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: Size.zero,
+          padding: EdgeInsets.zero,
+          textStyle: const TextStyle(fontSize: 9, height: 1.05, letterSpacing: 0),
+        ),
+        onPressed: _placeSelectBusy ? null : _openPlaceSearch,
+        child: Text(
+          linked ? 'Change\nName' : 'Find\nName',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+
+  /// Location stays a fixed width. Find Name / Change Name sits against it,
+  /// the same stacked button the flight Airport Name uses.
+  Widget _locationField() {
+    final linked = _googlePlaceIdController.text.trim().isNotEmpty;
+    final showButton = !widget.readOnly;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const buttonWidth = 56.0;
+          const gap = 2.0;
+          const hintSlot = 28.0;
+          const preferredWidth = 320.0;
+          final reserve = showButton ? buttonWidth + gap : 0.0;
+          final fieldWidth = math.min(
+            preferredWidth,
+            math.max(0.0, constraints.maxWidth - reserve - hintSlot),
+          );
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              SizedBox(
+                width: fieldWidth,
+                child: _textTooltip(
+                  'Place name or address',
+                  TextField(
+                    key: const ValueKey('activity-location'),
+                    controller: _locationController,
+                    enabled: !widget.readOnly,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontStyle: _locationMatchesPlace ? FontStyle.italic : null,
+                    ),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      labelText: 'Location',
+                      labelStyle: TextStyle(fontSize: 12),
+                      floatingLabelStyle: TextStyle(fontSize: 12),
+                    ),
+                    onChanged: widget.readOnly ? null : (_) => setState(() {}),
+                  ),
+                ),
+              ),
+              if (showButton) ...[
+                const SizedBox(width: gap),
+                _locationPlaceButton(linked: linked),
+              ],
+              const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: _FieldHint('The place name or address.'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _inputWidget(_ActivityInput input) {
     switch (input) {
       case _ActivityInput.type:
@@ -8416,12 +8509,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           children: _flightLegFields(),
         );
       case _ActivityInput.location:
-        return _textField(
-          _locationController,
-          'Location',
-          tooltip: 'Place name or address',
-          hint: 'The place name or address.',
-        );
+        return _locationField();
       case _ActivityInput.placeId:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
