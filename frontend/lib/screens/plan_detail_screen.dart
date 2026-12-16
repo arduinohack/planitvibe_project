@@ -4188,15 +4188,9 @@ class _LegDurationEditor extends StatefulWidget {
 }
 
 class _LegDurationEditorState extends State<_LegDurationEditor> {
-  late final TextEditingController _hours;
-  late final TextEditingController _mins;
-
   @override
   void initState() {
     super.initState();
-    _hours = TextEditingController();
-    _mins = TextEditingController();
-    _show(widget.minutes.text);
     widget.minutes.addListener(_onMinutes);
   }
 
@@ -4206,75 +4200,49 @@ class _LegDurationEditorState extends State<_LegDurationEditor> {
     if (oldWidget.minutes == widget.minutes) return;
     oldWidget.minutes.removeListener(_onMinutes);
     widget.minutes.addListener(_onMinutes);
-    _show(widget.minutes.text);
   }
 
   @override
   void dispose() {
     widget.minutes.removeListener(_onMinutes);
-    _hours.dispose();
-    _mins.dispose();
     super.dispose();
   }
 
   void _onMinutes() {
-    _show(widget.minutes.text);
+    if (mounted) setState(() {});
   }
 
-  void _show(String text) {
+  /// Hours and minutes shown for a stored minute total. Invalid text stays blank.
+  ({String hours, String minutes}) _parts(String text) {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) {
-      if (_hours.text.isNotEmpty) _hours.text = '';
-      if (_mins.text.isNotEmpty) _mins.text = '';
-      return;
-    }
+    if (trimmed.isEmpty) return (hours: '', minutes: '');
     final total = int.tryParse(trimmed);
-    if (total == null || total < 0) return;
-    final hours = '${total ~/ 60}';
-    final mins = '${total % 60}';
-    if (_hours.text != hours) _hours.text = hours;
-    if (_mins.text != mins) _mins.text = mins;
+    if (total == null || total < 0) return (hours: '', minutes: '');
+    return (hours: '${total ~/ 60}', minutes: '${total % 60}');
   }
 
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).disabledColor;
+    // Same size as Flight number and Airline. Gray text has no field border.
+    final style = TextStyle(fontSize: 13, color: color);
+    final parts = _parts(widget.minutes.text);
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           'Duration',
           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
         ),
         const SizedBox(width: 6),
-        _part(_hours, 'h', 36, widget.hoursKey),
+        Text(parts.hours, key: widget.hoursKey, style: style),
+        const SizedBox(width: 2),
+        Text('h', style: style),
         const SizedBox(width: 4),
-        _part(_mins, 'min', 44, widget.minutesKey),
+        Text(parts.minutes, key: widget.minutesKey, style: style),
+        const SizedBox(width: 2),
+        Text('min', style: style),
       ],
-    );
-  }
-
-  Widget _part(
-    TextEditingController controller,
-    String suffix,
-    double width,
-    Key fieldKey,
-  ) {
-    final color = Theme.of(context).disabledColor;
-    return SizedBox(
-      width: width,
-      child: TextField(
-        key: fieldKey,
-        controller: controller,
-        enabled: false,
-        style: TextStyle(fontSize: 12, color: color),
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(
-          isDense: true,
-          suffixText: suffix,
-          suffixStyle: TextStyle(fontSize: 11, color: color),
-          contentPadding: const EdgeInsets.symmetric(vertical: 4),
-        ),
-      ),
     );
   }
 }
@@ -5906,7 +5874,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   bool _typeDialogOpen = false;
   String? _error;
   bool _placeSelectBusy = false;
-  late final String _openedForm;
+  late String _openedForm;
   final List<_ExtraLeg> _extraLegs = [];
   final List<_ExtraLeg> _retiredLegs = [];
 
@@ -6071,6 +6039,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
 
   void _selectActivityType(String value) {
     final previous = _type;
+    // Create opens with no type. That required pick is the loaded form,
+    // so backing out before any other edit does not count as a change.
+    final openingType =
+        widget.activity == null && previous.isEmpty && !_formChanged();
     if (value != previous && previous.isNotEmpty) {
       _moveEndpointPair(previous, value);
     }
@@ -6079,6 +6051,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       if (value != previous) _timesOverridden = false;
       _error = null;
     });
+    if (openingType) _acceptOpenedForm();
     if (value == 'flight') {
       _ensureAirports();
       _ensureAirlines();
@@ -6136,6 +6109,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     return _formToken(value.toUtc().microsecondsSinceEpoch.toString());
   }
 
+  /// Values that would be saved. Zone abbreviations and the location italic
+  /// flag are display-only and are left out.
   String _formSignature() {
     final parts = <String>[
       _formToken(_nameController.text),
@@ -6189,6 +6164,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   }
 
   bool _formChanged() => _formSignature() != _openedForm;
+
+  void _acceptOpenedForm() {
+    _openedForm = _formSignature();
+  }
 
   Future<void> _onLeaveAttempt() async {
     if (!mounted || _askingToLeave) return;
@@ -7251,8 +7230,11 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       fetch: (version) => plans.fetchAirlines(token, version: version),
     );
     if (!mounted) return;
+    // Filling an empty Service Provider from the catalog is part of opening.
+    final stillClean = !_formChanged();
     _applyAirlineToServiceProvider();
     _syncLegAirlines();
+    if (stillClean) _acceptOpenedForm();
     setState(() {});
   }
 
@@ -8240,29 +8222,34 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     required bool frozen,
     required String lockedText,
   }) {
-    if (frozen) {
-      return Text(
-        '$lockedText $suffix',
-        key: fieldKey,
-        style: TextStyle(fontSize: 12, color: Theme.of(context).disabledColor),
-      );
+    final gray = frozen || widget.readOnly;
+    final style = TextStyle(
+      fontSize: 14,
+      color: gray
+          ? Theme.of(context).disabledColor
+          : Theme.of(context).colorScheme.onSurface,
+    );
+    if (gray) {
+      final value = frozen ? lockedText : controller.text.trim();
+      final shown = value.isEmpty ? suffix : '$value $suffix';
+      return Text(shown, key: fieldKey, style: style);
     }
-    final enabled = !widget.readOnly;
+    // Two font-14 digits plus the suffix. Start and End stay on this row.
     return SizedBox(
-      width: suffix == 'h' ? 36 : 44,
+      width: suffix == 'h' ? 48 : 72,
       child: TextField(
         key: fieldKey,
         controller: controller,
-        enabled: enabled,
-        style: const TextStyle(fontSize: 12),
+        enabled: true,
+        style: style,
         keyboardType: TextInputType.number,
         decoration: InputDecoration(
           isDense: true,
           suffixText: suffix,
-          suffixStyle: const TextStyle(fontSize: 11),
+          suffixStyle: style,
           contentPadding: const EdgeInsets.symmetric(vertical: 4),
         ),
-        onChanged: enabled ? (_) => _onDurationPartsChanged() : null,
+        onChanged: (_) => _onDurationPartsChanged(),
       ),
     );
   }
