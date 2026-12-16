@@ -309,7 +309,7 @@ void main() {
     );
 
     final clock = tester.widget<Text>(find.text('2/7 10:00 am'));
-    expect(clock.style?.fontSize, 12);
+    expect(clock.style?.fontSize, 14);
     expectShownText(tester, find.text('2/7 10:00 am'));
     final zone = find.descendant(
       of: find.byKey(const ValueKey('leg-1-departure|America/New_York')),
@@ -570,6 +570,13 @@ void main() {
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock'))).data,
       '06/01  12:00',
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock')))
+          .style
+          ?.fontSize,
+      14,
     );
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('activity-end-zone-clock'))).data,

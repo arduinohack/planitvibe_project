@@ -1266,9 +1266,8 @@ class _UtcDateTimePicker extends StatelessWidget {
     return abbr;
   }
 
-  /// Clock, zone, and clear for a flight-leg row. The clock and the zone
-  /// abbreviation are larger than the old 9px type, and the zone box is wide
-  /// enough for a three-letter abbreviation beside the icon.
+  /// Clock, zone, and clear for a flight-leg row. The clock is 14px. The zone
+  /// box stays wide enough for a three-letter abbreviation beside the icon.
   Widget _buildCompact(BuildContext context) {
     final instant = value;
     final selectedZone = zone;
@@ -1316,7 +1315,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                     clock,
                     key: ValueKey('$id-clock'),
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, letterSpacing: 0, color: color),
+                    style: TextStyle(fontSize: 14, letterSpacing: 0, color: color),
                   ),
                 ),
               ),
@@ -8199,7 +8198,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                     _sheetClockLabel(instant, zone),
                     key: ValueKey('$zoneMenuId-clock'),
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: color),
+                    style: TextStyle(fontSize: 14, color: color),
                   ),
                 ),
               ),
