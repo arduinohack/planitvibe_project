@@ -276,6 +276,8 @@ void main() {
     final longBox = tester.getRect(find.byKey(const ValueKey('leg-1-arrival-name')));
     expect((shortName.width - longBox.width).abs(), lessThan(1));
     expect((shortName.left - longBox.left).abs(), lessThan(1));
+    // Wider than the old half-of-slack name (~225px on this 800px surface).
+    expect(shortName.width, greaterThan(300));
     expect(departGate.left, greaterThan(shortName.right));
     final painter = TextPainter(
       text: const TextSpan(text: longName, style: TextStyle(fontSize: 13)),
@@ -303,16 +305,18 @@ void main() {
         ),
       ]),
       timeFormat: '12',
+      size: const Size(800, 2400),
     );
 
+    final clock = tester.widget<Text>(find.text('2/7 10:00 am'));
+    expect(clock.style?.fontSize, 12);
     expectShownText(tester, find.text('2/7 10:00 am'));
-    expectShownText(
-      tester,
-      find.descendant(
-        of: find.byKey(const ValueKey('leg-1-departure|America/New_York')),
-        matching: find.text('EST'),
-      ),
+    final zone = find.descendant(
+      of: find.byKey(const ValueKey('leg-1-departure|America/New_York')),
+      matching: find.text('EST'),
     );
+    expect(tester.widget<Text>(zone).style?.fontSize, 12);
+    expectShownText(tester, zone);
     expectFullLabel(tester, 'Airport Code');
   });
 

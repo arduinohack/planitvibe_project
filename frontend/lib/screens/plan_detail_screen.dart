@@ -1266,7 +1266,9 @@ class _UtcDateTimePicker extends StatelessWidget {
     return abbr;
   }
 
-  /// Clock, zone, and clear sized to sit on a flight-leg row.
+  /// Clock, zone, and clear for a flight-leg row. The clock and the zone
+  /// abbreviation are larger than the old 9px type, and the zone box is wide
+  /// enough for a three-letter abbreviation beside the icon.
   Widget _buildCompact(BuildContext context) {
     final instant = value;
     final selectedZone = zone;
@@ -1314,7 +1316,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                     clock,
                     key: ValueKey('$id-clock'),
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 9, letterSpacing: 0, color: color),
+                    style: TextStyle(fontSize: 12, letterSpacing: 0, color: color),
                   ),
                 ),
               ),
@@ -1334,7 +1336,7 @@ class _UtcDateTimePicker extends StatelessWidget {
             if (selectedZone != null && changeZone != null) ...[
               const SizedBox(width: 2),
               SizedBox(
-                width: 40,
+                width: 52,
                 child: _fieldTooltip(
                   zoneTooltip,
                   DropdownButton<String>(
@@ -1348,7 +1350,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                     padding: EdgeInsets.zero,
                     underline: const SizedBox.shrink(),
                     style: TextStyle(
-                      fontSize: 9,
+                      fontSize: 12,
                       letterSpacing: 0,
                       color: Theme.of(context).colorScheme.onSurface,
                     ),
@@ -1366,7 +1368,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                           child: Text(
                             _zoneAbbrev(zoneAnchor, choice),
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 9, letterSpacing: 0),
+                            style: const TextStyle(fontSize: 12, letterSpacing: 0),
                           ),
                         ),
                     ],
@@ -7627,25 +7629,43 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           builder: (context, constraints) {
             const codeWidth = 94.0;
             const buttonWidth = 56.0;
-            const minTimeWidth = 168.0;
             const preferredGateWidth = 56.0;
             const gap = 2.0;
-            // Same Airport Name width as the previous fixed-name row.
-            final between = math.max(
+            // 14 glyphs at font 12 ("12/31 12:00 pm"), the 16px clear control,
+            // a 2px gap, and the 52px zone box. "2/7 10:00 am" is shorter.
+            const minTimeWidth = 238.0;
+            const gaps = gap * 4;
+            final maxWidth = constraints.maxWidth;
+            // Airport Name takes the pixels that used to sit in the time
+            // column after the code, the place button, the short gate, and
+            // this larger clock. Both rows share that width. The time field
+            // then fills whatever remains on the right.
+            var nameWidth = math.max(
               0.0,
-              constraints.maxWidth - codeWidth - buttonWidth - minTimeWidth - gap * 4,
+              maxWidth -
+                  codeWidth -
+                  buttonWidth -
+                  preferredGateWidth -
+                  minTimeWidth -
+                  gaps,
             );
-            final nameWidth = between / 2;
-            final afterName = math.max(
-              0.0,
-              constraints.maxWidth - codeWidth - nameWidth - buttonWidth - gap * 4,
-            );
-            // Gate fits its label and a short value, and never steals the
-            // clock's minimum width. The time field takes whatever remains.
-            final gateWidth = math.min(
-              preferredGateWidth,
-              math.max(0.0, afterName - minTimeWidth),
-            );
+            var gateWidth = preferredGateWidth;
+            if (nameWidth < 48) {
+              // A narrow row cannot hold that clock and a wide name. Keep the
+              // name editable and the gate short, and let the clock ellipsize
+              // instead of overflowing.
+              final afterFixed = math.max(
+                0.0,
+                maxWidth - codeWidth - buttonWidth - gaps,
+              );
+              nameWidth = math.min(48.0, afterFixed);
+              final afterName = math.max(0.0, afterFixed - nameWidth);
+              const clockChrome = 70.0;
+              gateWidth = math.min(
+                preferredGateWidth,
+                math.max(0.0, math.min(28.0, afterName - clockChrome)),
+              );
+            }
             return Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
