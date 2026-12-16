@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:planitvibe_frontend/models/activity.dart';
 import 'package:planitvibe_frontend/models/activity_type.dart';
@@ -110,8 +111,10 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Edit Activity'), findsOneWidget);
-    expect(find.byKey(const ValueKey('activity-type-search')), findsOneWidget);
+    expect(find.text('New'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-type-search')), findsNothing);
+    expect(find.text('Activity type'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Flight'), findsOneWidget);
     expect(find.text('Name'), findsNothing);
     expect(find.text('Save the activity to attach a file.'), findsNothing);
     expect(
@@ -120,47 +123,84 @@ void main() {
     );
     expect(find.byTooltip('Delete activity'), findsNothing);
 
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.byKey(const ValueKey('activity-type-cancel')));
     await tester.pumpAndSettle();
     expect(popped, isNull);
     expect(find.text('Open'), findsOneWidget);
+  });
+
+  test('type-ahead prefix resets after one second', () {
+    final start = DateTime.utc(2026, 6, 1, 12);
+    expect(
+      activityTypeAheadPrefix(
+        previous: '',
+        lastTyped: null,
+        now: start,
+        character: 'b',
+      ),
+      'b',
+    );
+    expect(
+      activityTypeAheadPrefix(
+        previous: 'b',
+        lastTyped: start,
+        now: start.add(const Duration(milliseconds: 1000)),
+        character: 'o',
+      ),
+      'bo',
+    );
+    expect(
+      activityTypeAheadPrefix(
+        previous: 'bo',
+        lastTyped: start,
+        now: start.add(const Duration(milliseconds: 1001)),
+        character: 'd',
+      ),
+      'd',
+    );
   });
 
   testWidgets('a chosen type shows a dense form without group labels', (
     tester,
   ) async {
     addTearDown(tester.view.reset);
+    var now = DateTime.utc(2026, 6, 1, 12);
+    activityTypeDialogClock = () => now;
+    addTearDown(() {
+      activityTypeDialogClock = DateTime.now;
+    });
     await openCreate(
       tester,
       initialStart: DateTime.utc(2026, 6, 1, 8),
       initialEnd: DateTime.utc(2026, 6, 1, 9),
     );
 
-    await tester.enterText(
-      find.byKey(const ValueKey('activity-type-search')),
-      'din',
-    );
-    await tester.pump();
-    expect(find.widgetWithText(ListTile, 'Dining'), findsOneWidget);
+    await typePrefix(tester, 'bo');
+    expect(find.widgetWithText(ListTile, 'Boating'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Flight'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'Dining'), findsNothing);
     expect(find.text('No matching types'), findsNothing);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('activity-type-search')),
-      'zzz',
-    );
-    await tester.pump();
+    now = now.add(const Duration(milliseconds: 1100));
+    await typePrefix(tester, 'zzz');
     expect(find.text('No matching types'), findsOneWidget);
-
-    await tester.enterText(
-      find.byKey(const ValueKey('activity-type-search')),
-      '',
+    expect(
+      tester.widget<TextButton>(find.byKey(const ValueKey('activity-type-ok'))).onPressed,
+      isNull,
     );
+
+    now = now.add(const Duration(milliseconds: 1100));
+    await typePrefix(tester, 'di');
+    expect(find.widgetWithText(ListTile, 'Dining'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Drive'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'Flight'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ListTile, 'Dining'));
     await tester.pump();
-    await tester.tap(find.widgetWithText(ListTile, 'Drive'));
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Edit Activity'), findsOneWidget);
+    expect(find.text('New (Dining)'), findsOneWidget);
     expect(find.text('Name'), findsWidgets);
     for (final label in [
       'Identity',
@@ -426,4 +466,14 @@ void main() {
       findsNothing,
     );
   });
+}
+
+Future<void> typePrefix(WidgetTester tester, String text) async {
+  for (final rune in text.toLowerCase().runes) {
+    await tester.sendKeyEvent(
+      LogicalKeyboardKey(rune),
+      character: String.fromCharCode(rune),
+    );
+    await tester.pump();
+  }
 }

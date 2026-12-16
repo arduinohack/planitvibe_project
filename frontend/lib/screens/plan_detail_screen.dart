@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
@@ -1302,6 +1302,7 @@ class _UtcDateTimePicker extends StatelessWidget {
           ),
         ),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(
               child: _fieldTooltip(
@@ -1318,13 +1319,16 @@ class _UtcDateTimePicker extends StatelessWidget {
               ),
             ),
             if (canPick && onClear != null && instant != null)
-              IconButton(
-                tooltip: 'Clear',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(width: 18, height: 18),
-                onPressed: onClear,
-                icon: const Icon(Icons.close, size: 12),
+              Tooltip(
+                message: 'Clear',
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: InkWell(
+                    onTap: onClear,
+                    child: const Icon(Icons.close, size: 12),
+                  ),
+                ),
               ),
             if (selectedZone != null && changeZone != null) ...[
               const SizedBox(width: 4),
@@ -4347,6 +4351,25 @@ List<String> activityTypeChoices(String selected) {
   return [selected, ...sorted];
 }
 
+/// Clock for the activity-type dialog. Tests replace it to check the one-second gap.
+@visibleForTesting
+DateTime Function() activityTypeDialogClock = DateTime.now;
+
+/// Characters typed within one second extend [previous]. A longer gap starts over.
+/// A gap of exactly one second still appends.
+String activityTypeAheadPrefix({
+  required String previous,
+  required DateTime? lastTyped,
+  required DateTime now,
+  required String character,
+}) {
+  if (lastTyped == null ||
+      now.difference(lastTyped) > const Duration(seconds: 1)) {
+    return character;
+  }
+  return '$previous$character';
+}
+
 const _suggestPlaceTypes = <String, String>{
   'dining': 'Dining',
   'lodging': 'Hotel/Lodging',
@@ -5856,8 +5879,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   late final TextEditingController _costController;
   late String _costType;
   List<UrlLink> _urlLinks = const [];
-  late final TextEditingController _typeSearchController;
-  late final FocusNode _typeSearchFocus;
   String _selectedPlaceName = '';
   late final TextEditingController _gateController;
   late final TextEditingController _baggageController;
@@ -5876,7 +5897,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   bool _endChanged = false;
   bool _askingToLeave = false;
   bool _timesOverridden = false;
-  bool _typeListOpen = false;
+  bool _typeDialogOpen = false;
   String? _error;
   bool _placeSelectBusy = false;
   late final String _openedForm;
@@ -5929,11 +5950,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       text: activity?.serviceProvider ?? '',
     );
     _type = activity == null ? '' : _storedActivityType(activity);
-    _typeSearchController = TextEditingController(
-      text: _type.isEmpty ? '' : activityTypeLabel(_type),
-    );
-    _typeSearchFocus = FocusNode()..addListener(_onTypeSearchFocus);
-    _typeListOpen = activity == null && !widget.readOnly;
     _urlLinks = [
       for (final link in activity?.urlLinks ?? const <UrlLink>[])
         UrlLink(
@@ -6008,34 +6024,41 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _ensureAirports();
         _ensureAirlines();
       });
-    } else if (_typeListOpen) {
+    } else if (widget.activity == null && !widget.readOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _typeSearchFocus.requestFocus();
+        _openTypeDialog();
       });
     }
-  }
-
-  void _onTypeSearchFocus() {
-    if (!mounted || widget.readOnly) return;
-    if (_typeSearchFocus.hasFocus) {
-      setState(() => _typeListOpen = true);
-      return;
-    }
-    if (!_typeChosen) return;
-    Future<void>.delayed(const Duration(milliseconds: 200), () {
-      if (!mounted || _typeSearchFocus.hasFocus || !_typeChosen) return;
-      final label = activityTypeLabel(_type);
-      setState(() {
-        _typeListOpen = false;
-        if (_typeSearchController.text != label) {
-          _typeSearchController.text = label;
-        }
-      });
-    });
   }
 
   bool get _typeChosen => _type.trim().isNotEmpty;
+
+  String get _formTitle {
+    if (widget.readOnly) return widget.title;
+    if (!_typeChosen) return widget.activity == null ? 'New' : 'Edit';
+    final name = activityTypeLabel(_type);
+    return widget.activity == null ? 'New ($name)' : 'Edit ($name)';
+  }
+
+  Future<void> _openTypeDialog() async {
+    if (!mounted || widget.readOnly || _typeDialogOpen) return;
+    _typeDialogOpen = true;
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _ActivityTypeDialog(
+        current: _typeChosen ? _type : null,
+        types: activityTypeChoices(_type.isEmpty ? 'activity' : _type),
+      ),
+    );
+    if (!mounted) return;
+    _typeDialogOpen = false;
+    if (picked == null) {
+      if (widget.activity == null) Navigator.of(context).pop();
+      return;
+    }
+    _selectActivityType(picked);
+  }
 
   void _selectActivityType(String value) {
     final previous = _type;
@@ -6045,28 +6068,12 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     setState(() {
       _type = value;
       if (value != previous) _timesOverridden = false;
-      _typeListOpen = false;
-      _typeSearchController.text = activityTypeLabel(value);
       _error = null;
     });
-    _typeSearchFocus.unfocus();
     if (value == 'flight') {
       _ensureAirports();
       _ensureAirlines();
     }
-  }
-
-  List<String> _matchingTypes() {
-    final choices = activityTypeChoices(_type.isEmpty ? 'activity' : _type);
-    final query = _typeSearchController.text.trim().toLowerCase();
-    final current = _type.isEmpty ? '' : activityTypeLabel(_type).toLowerCase();
-    if (query.isEmpty || query == current) return choices;
-    return [
-      for (final type in choices)
-        if (activityTypeLabel(type).toLowerCase().contains(query) ||
-            type.toLowerCase().contains(query))
-          type,
-    ];
   }
 
   bool _sameUtcMinute(DateTime? a, DateTime? b) {
@@ -6348,9 +6355,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _detailsController.dispose();
     _bookingReferenceController.dispose();
     _serviceProviderController.dispose();
-    _typeSearchFocus.removeListener(_onTypeSearchFocus);
-    _typeSearchFocus.dispose();
-    _typeSearchController.dispose();
     _originController.dispose();
     _originCodeController.dispose();
     _destinationController.dispose();
@@ -7489,6 +7493,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           decoration: InputDecoration(
             isDense: true,
             labelText: label,
+            floatingLabelBehavior: FloatingLabelBehavior.always,
             labelStyle: const TextStyle(fontSize: 12),
             floatingLabelStyle: const TextStyle(fontSize: 12),
           ),
@@ -7597,22 +7602,21 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         ? (extra?.departGate ?? _departGateController)
         : (extra?.arriveGate ?? _arriveGateController);
     final side = departing ? 'depart' : 'arrival';
-    final codeLabel = departing ? 'Departing code' : 'Arrival code';
     final known = airportForCompletedCode(airportCatalog.airports, code.text);
     final linked = (known?.googlePlaceId.trim() ?? '').isNotEmpty;
     return [
-      _legPlaceHeading(departing ? 'Departing' : 'Arrival'),
+      _legPlaceHeading(departing ? 'Departure' : 'Arrival'),
       Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             SizedBox(
-              width: 68,
+              width: 118,
               child: AirportCodeField(
                 controller: code,
                 airports: airportCatalog.airports,
-                label: codeLabel,
+                label: 'Airport Code',
                 enabled: !widget.readOnly,
                 onText: (_) {
                   if (departing && extra != null) {
@@ -7632,40 +7636,45 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ),
             const SizedBox(width: 4),
             Expanded(
-              flex: 3,
-              child: _compactLegField(
-                controller: name,
-                label: 'Airport',
-                tooltip: departing
-                    ? 'Departing airport name'
-                    : 'Arrival airport name',
-                fieldKey: ValueKey('leg-${index + 1}-$side-name'),
-                italic: linked,
-                onChanged: (_) {
-                  if (departing && extra != null) {
-                    extra.originFollowsPrevious = false;
-                  }
-                  if (departing && index == 0) _syncFlightLocation();
-                  if (!departing) {
-                    _chainArrival(index);
-                    _syncFlightLocation();
-                  }
-                  setState(() => _error = null);
-                },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _airportPlaceActions(
+                    airport: known,
+                    keyPrefix: 'leg-${index + 1}-$side',
+                    name: name,
+                    index: index,
+                    departing: departing,
+                  ),
+                  _compactLegField(
+                    controller: name,
+                    label: 'Airport Name',
+                    tooltip: departing
+                        ? 'Departing airport name'
+                        : 'Arrival airport name',
+                    fieldKey: ValueKey('leg-${index + 1}-$side-name'),
+                    italic: linked,
+                    onChanged: (_) {
+                      if (departing && extra != null) {
+                        extra.originFollowsPrevious = false;
+                      }
+                      if (departing && index == 0) _syncFlightLocation();
+                      if (!departing) {
+                        _chainArrival(index);
+                        _syncFlightLocation();
+                      }
+                      setState(() => _error = null);
+                    },
+                  ),
+                ],
               ),
             ),
-            _airportPlaceActions(
-              airport: known,
-              keyPrefix: 'leg-${index + 1}-$side',
-              name: name,
-              index: index,
-              departing: departing,
-            ),
             const SizedBox(width: 4),
-            Expanded(flex: 5, child: time),
+            SizedBox(width: 78, child: time),
             const SizedBox(width: 4),
             SizedBox(
-              width: 48,
+              width: 52,
               child: _compactLegField(
                 controller: gate,
                 label: 'Gate',
@@ -8714,37 +8723,21 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     return widget.activity?.planId ?? '';
   }
 
-  Widget _typeChoiceList() {
-    final matches = _matchingTypes();
-    if (matches.isEmpty) {
-      return const ListTile(
-        dense: true,
-        title: Text('No matching types', style: TextStyle(fontSize: 13)),
-      );
-    }
-    return ListView(
-      children: [
-        for (final type in matches)
-          ListTile(
-            dense: true,
-            visualDensity: VisualDensity.compact,
-            title: Text(
-              activityTypeLabel(type),
-              style: const TextStyle(fontSize: 13),
-            ),
-            onTap: () => _selectActivityType(type),
-          ),
-      ],
+  Widget _formTitleButton() {
+    final text = Text(_formTitle);
+    if (widget.readOnly) return text;
+    return InkWell(
+      key: const ValueKey('activity-type-title'),
+      onTap: _openTypeDialog,
+      child: text,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final showTypeList = !widget.readOnly && (_typeListOpen || !_typeChosen);
-    final title = widget.readOnly ? widget.title : 'Edit Activity';
     final form = Scaffold(
       appBar: AppBar(
-        title: Text(title),
+        title: _formTitleButton(),
         actions: [
           if (!widget.readOnly)
             IconButton(
@@ -8759,57 +8752,19 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
               onPressed: _delete,
             ),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(48),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: TextField(
-              key: const ValueKey('activity-type-search'),
-              controller: _typeSearchController,
-              focusNode: _typeSearchFocus,
-              enabled: !widget.readOnly,
-              style: const TextStyle(fontSize: 14),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: 'Activity type',
-                filled: true,
-                fillColor: Theme.of(context).colorScheme.surface,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-              ),
-              onTap: widget.readOnly
-                  ? null
-                  : () => setState(() => _typeListOpen = true),
-              onChanged: widget.readOnly
-                  ? null
-                  : (_) => setState(() => _typeListOpen = true),
-            ),
-          ),
-        ),
       ),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: activityFormMaxWidth),
-          child: Column(
-            children: [
-              if (showTypeList)
-                _typeChosen
-                    ? SizedBox(height: 180, child: _typeChoiceList())
-                    : Expanded(child: _typeChoiceList()),
-              if (_typeChosen)
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                    children: [
-                      _fieldsColumn(),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+          child: _typeChosen
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                  children: [
+                    _fieldsColumn(),
+                  ],
+                )
+              : const SizedBox.shrink(),
         ),
       ),
     );
@@ -8822,6 +8777,149 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _onLeaveAttempt();
       },
       child: form,
+    );
+  }
+}
+
+class _ActivityTypeDialog extends StatefulWidget {
+  final List<String> types;
+  final String? current;
+
+  const _ActivityTypeDialog({required this.types, this.current});
+
+  @override
+  State<_ActivityTypeDialog> createState() => _ActivityTypeDialogState();
+}
+
+class _ActivityTypeDialogState extends State<_ActivityTypeDialog> {
+  final FocusNode _focusNode = FocusNode();
+  final Map<String, GlobalKey> _rowKeys = {};
+  String _prefix = '';
+  DateTime? _lastTyped;
+  String? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.current;
+    for (final type in widget.types) {
+      _rowKeys[type] = GlobalKey();
+    }
+    HardwareKeyboard.instance.addHandler(_handleKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focusNode.requestFocus();
+      _reveal(_selected);
+    });
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  List<String> get _visible {
+    final prefix = _prefix.trim().toLowerCase();
+    if (prefix.isEmpty) return widget.types;
+    return [
+      for (final type in widget.types)
+        if (activityTypeLabel(type).toLowerCase().startsWith(prefix)) type,
+    ];
+  }
+
+  void _reveal(String? type) {
+    final target = type == null ? null : _rowKeys[type]?.currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(target, alignment: 0.3);
+  }
+
+  bool _handleKey(KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    final character = event.character;
+    if (character == null || character.length != 1) return false;
+    final lower = character.toLowerCase();
+    final code = lower.codeUnitAt(0);
+    final letter = code >= 0x61 && code <= 0x7a;
+    final digit = code >= 0x30 && code <= 0x39;
+    if (!letter && !digit) return false;
+    final now = activityTypeDialogClock();
+    setState(() {
+      _prefix = activityTypeAheadPrefix(
+        previous: _prefix,
+        lastTyped: _lastTyped,
+        now: now,
+        character: lower,
+      );
+      _lastTyped = now;
+      final visible = _visible;
+      if (visible.isEmpty) {
+        _selected = null;
+      } else if (_selected == null || !visible.contains(_selected)) {
+        _selected = visible.first;
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reveal(_selected);
+    });
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    final listHeight = (MediaQuery.sizeOf(context).height * 0.45).clamp(
+      200.0,
+      420.0,
+    );
+    return AlertDialog(
+      title: const Text('Activity type'),
+      content: SizedBox(
+        width: 320,
+        height: listHeight,
+        child: Focus(
+          focusNode: _focusNode,
+          autofocus: true,
+          child: visible.isEmpty
+              ? const Align(
+                  alignment: Alignment.topLeft,
+                  child: Text('No matching types'),
+                )
+              : SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final type in visible)
+                        ListTile(
+                          key: _rowKeys[type],
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          selected: type == _selected,
+                          title: Text(
+                            activityTypeLabel(type),
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          onTap: () => setState(() => _selected = type),
+                        ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('activity-type-cancel'),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          key: const ValueKey('activity-type-ok'),
+          onPressed: _selected == null
+              ? null
+              : () => Navigator.pop(context, _selected),
+          child: const Text('OK'),
+        ),
+      ],
     );
   }
 }

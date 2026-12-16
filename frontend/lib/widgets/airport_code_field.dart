@@ -70,6 +70,7 @@ class _AirportCodeFieldState extends State<AirportCodeField> {
           decoration: InputDecoration(
             isDense: true,
             labelText: widget.label,
+            floatingLabelBehavior: FloatingLabelBehavior.always,
             labelStyle: const TextStyle(fontSize: 12),
             floatingLabelStyle: const TextStyle(fontSize: 12),
           ),

@@ -77,6 +77,7 @@ void main() {
     expect(find.text('Destination time zone'), findsOneWidget);
     expect(find.text('Flight number'), findsNothing);
     expect(find.text('Departing code'), findsNothing);
+    expect(find.text('Airport Code'), findsNothing);
     expect(find.text('Add leg'), findsNothing);
 
     final origin = tester.getTopLeft(find.text('Origin')).dy;
@@ -195,6 +196,7 @@ void main() {
     expect(find.text('Destination time zone'), findsOneWidget);
     expect(find.text('Flight number'), findsNothing);
     expect(find.text('Departing code'), findsNothing);
+    expect(find.text('Airport Code'), findsNothing);
     expect(find.text('Add leg'), findsNothing);
     expect(find.byTooltip('America/New_York'), findsWidgets);
     expect(find.byTooltip('Europe/London'), findsWidgets);
@@ -211,7 +213,8 @@ void main() {
     expect(find.text('London'), findsOneWidget);
     expect(find.text('Chicago'), findsNothing);
     expect(find.text('Flight number'), findsOneWidget);
-    expect(find.text('Departing code'), findsOneWidget);
+    expect(find.text('Airport Code'), findsNWidgets(2));
+    expect(find.text('Departing'), findsNothing);
     expect(find.text('Service provider'), findsNothing);
     expect(find.text('Search Places'), findsNothing);
     expect(find.text('Selected place'), findsNothing);
@@ -237,11 +240,12 @@ void main() {
 }
 
 Future<void> chooseActivityType(WidgetTester tester, String label) async {
-  final field = find.byKey(const ValueKey('activity-type-search'));
-  await tester.tap(field);
+  await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+  await tester.pumpAndSettle();
+  final tile = find.widgetWithText(ListTile, label);
+  await tester.ensureVisible(tile);
+  await tester.tap(tile);
   await tester.pump();
-  await tester.enterText(field, label);
-  await tester.pump();
-  await tester.tap(find.widgetWithText(ListTile, label));
+  await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
   await tester.pumpAndSettle();
 }

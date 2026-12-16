@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:planitvibe_frontend/models/activity.dart';
 import 'package:planitvibe_frontend/models/activity_type.dart';
@@ -61,16 +62,24 @@ void main() {
       ]),
     );
 
+    expect(find.text('Edit (Flight)'), findsOneWidget);
     expect(find.text('Leg 1'), findsOneWidget);
     expect(find.text('Leg 2'), findsNothing);
     expect(find.text('Flight number'), findsOneWidget);
     expect(find.text('Airline'), findsOneWidget);
     expect(find.text('Duration'), findsWidgets);
-    expect(find.text('Departing'), findsOneWidget);
-    expect(find.text('Arrival'), findsWidgets);
-    expect(find.text('Departing code'), findsOneWidget);
-    expect(find.text('Arrival code'), findsOneWidget);
-    expect(find.text('Airport'), findsNWidgets(2));
+    expect(find.text('Departing'), findsNothing);
+    expect(find.text('Departure'), findsNWidgets(2));
+    expect(find.text('Arrival'), findsNWidgets(2));
+    expect(find.text('Departing code'), findsNothing);
+    expect(find.text('Arrival code'), findsNothing);
+    expect(find.text('Airport Code'), findsNWidgets(2));
+    expect(find.text('Airport Name'), findsNWidgets(2));
+    expect(find.text('Airport'), findsNothing);
+    expect(find.text('Gate'), findsNWidgets(2));
+    expectFullLabel(tester, 'Airport Code');
+    expectFullLabel(tester, 'Airport Name');
+    expectFullLabel(tester, 'Gate');
     expect(fieldText(tester, 'leg-1-duration-hours'), '2');
     expect(fieldText(tester, 'leg-1-duration-minutes'), '30');
     expect(fieldEnabled(tester, 'leg-1-duration-hours'), isFalse);
@@ -120,35 +129,38 @@ void main() {
     expect(find.byKey(const ValueKey('leg-1-arrival-gate')), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-arrival-baggage')), findsNothing);
     expect(find.text('Baggage claim'), findsNothing);
-    final departCode = tester.getTopLeft(find.text('Departing code')).dy;
+    final departClock = find.byKey(const ValueKey('leg-1-departure-clock'));
+    final arriveClock = find.byKey(const ValueKey('leg-1-arrival-clock'));
     expect(
-      (departCode - tester.getTopLeft(find.text('Departure')).dy).abs(),
-      lessThan(24),
+      (tester.getTopLeft(departClock).dx - tester.getTopLeft(arriveClock).dx).abs(),
+      lessThan(1),
     );
+    expectRowBottoms(tester, [
+      labeledFields('Airport Code').at(0),
+      find.byKey(const ValueKey('leg-1-depart-name')),
+      departClock,
+      find.byKey(const ValueKey('leg-1-departure|UTC')),
+      find.byKey(const ValueKey('leg-1-depart-gate')),
+    ]);
+    expectRowBottoms(tester, [
+      labeledFields('Airport Code').at(1),
+      find.byKey(const ValueKey('leg-1-arrival-name')),
+      arriveClock,
+      find.byKey(const ValueKey('leg-1-arrival|UTC')),
+      find.byKey(const ValueKey('leg-1-arrival-gate')),
+    ]);
     expect(
-      (departCode - tester.getTopLeft(find.byKey(const ValueKey('leg-1-depart-gate'))).dy).abs(),
-      lessThan(24),
+      tester.getBottomLeft(find.byKey(const ValueKey('leg-1-depart-find-place'))).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('leg-1-depart-name'))).dy),
     );
-    expect(
-      (departCode - tester.getTopLeft(find.byKey(const ValueKey('leg-1-depart-find-place'))).dy).abs(),
-      lessThan(48),
-    );
-    final arrivalCode = tester.getTopLeft(find.text('Arrival code')).dy;
-    final arrivalTime = find.byWidgetPredicate(
-      (widget) =>
-          widget is Text &&
-          widget.data == 'Arrival' &&
-          widget.style?.fontSize == 11,
-    );
-    expect(arrivalTime, findsOneWidget);
-    expect(
-      (arrivalCode - tester.getTopLeft(arrivalTime).dy).abs(),
-      lessThan(24),
-    );
-    expect(
-      (arrivalCode - tester.getTopLeft(find.byKey(const ValueKey('leg-1-arrival-gate'))).dy).abs(),
-      lessThan(24),
-    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Flight'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('activity-type-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit (Flight)'), findsOneWidget);
+    expect(find.text('Flight number'), findsOneWidget);
 
     airportCatalog.airports = const [];
     await pumpFlight(
@@ -176,7 +188,8 @@ void main() {
       flight(const [FlightLeg(flightNumber: 'DL100')]),
     );
 
-    await enterLabeled(tester, 'Departing code', 0, 'JFK');
+    expectFullLabel(tester, 'Airport Code');
+    await enterLabeled(tester, 'Airport Code', 0, 'JFK');
     expect(fieldText(tester, 'leg-1-depart-name'), 'John F Kennedy');
     expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
@@ -236,6 +249,8 @@ void main() {
       readOnly: true,
     );
 
+    expect(find.text('Edit Activity'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-type-title')), findsNothing);
     expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.text('Places'), findsNothing);
@@ -386,17 +401,17 @@ void main() {
 
     expect(find.text('Leg 2'), findsOneWidget);
     expect(fieldText(tester, 'leg-2-depart-name'), 'Chicago');
-    expect(labeledText(tester, 'Departing code', 1), 'ORD');
+    expect(labeledText(tester, 'Airport Code', 2), 'ORD');
 
-    await enterLabeled(tester, 'Arrival code', 0, 'LHR');
+    await enterLabeled(tester, 'Airport Code', 1, 'LHR');
     expect(fieldText(tester, 'leg-1-arrival-name'), 'Heathrow');
     expect(fieldText(tester, 'leg-2-depart-name'), 'Heathrow');
-    expect(labeledText(tester, 'Departing code', 1), 'LHR');
+    expect(labeledText(tester, 'Airport Code', 2), 'LHR');
 
     await enterField(tester, 'leg-2-depart-name', 'Boston');
     await enterField(tester, 'leg-1-arrival-name', 'Paris');
     expect(fieldText(tester, 'leg-2-depart-name'), 'Boston');
-    expect(labeledText(tester, 'Departing code', 1), 'LHR');
+    expect(labeledText(tester, 'Airport Code', 2), 'LHR');
   });
 
   testWidgets('leg duration stays read-only while activity times are locked', (
@@ -531,6 +546,24 @@ class _AirportPlans extends PlanProvider {
         googlePlaceId: googlePlaceId,
       ),
     );
+  }
+}
+
+void expectFullLabel(WidgetTester tester, String label) {
+  final matches = find.text(label);
+  expect(matches, findsWidgets);
+  for (final element in matches.evaluate()) {
+    final paragraph = element.renderObject! as RenderParagraph;
+    final needed = paragraph.getMaxIntrinsicWidth(double.infinity);
+    expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+    expect(paragraph.size.width + 0.5, greaterThanOrEqualTo(needed), reason: label);
+  }
+}
+
+void expectRowBottoms(WidgetTester tester, List<Finder> finders) {
+  final first = tester.getBottomLeft(finders.first).dy;
+  for (final finder in finders.skip(1)) {
+    expect((tester.getBottomLeft(finder).dy - first).abs(), lessThan(2));
   }
 }
 
