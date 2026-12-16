@@ -43,7 +43,7 @@ void main() {
     airlineCatalog.fetchedAt = savedAirlinesAt;
   });
 
-  testWidgets('a leg shows its label, duration, places, gate, and baggage', (
+  testWidgets('a leg shows its label, duration, places, and gate', (
     tester,
   ) async {
     addTearDown(tester.view.reset);
@@ -81,9 +81,39 @@ void main() {
     expect(find.byKey(const ValueKey('leg-1-arrival-find-place')), findsNothing);
     expect(fieldFont(tester, 'leg-1-depart-name'), isNot(FontStyle.italic));
     expect(find.byKey(const ValueKey('leg-1-depart-gate')), findsOneWidget);
-    expect(find.byKey(const ValueKey('leg-1-depart-baggage')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-baggage')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-arrival-gate')), findsOneWidget);
-    expect(find.byKey(const ValueKey('leg-1-arrival-baggage')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-arrival-baggage')), findsNothing);
+    expect(find.text('Baggage claim'), findsNothing);
+    final departCode = tester.getTopLeft(find.text('Departing code')).dy;
+    expect(
+      (departCode - tester.getTopLeft(find.text('Departure')).dy).abs(),
+      lessThan(24),
+    );
+    expect(
+      (departCode - tester.getTopLeft(find.byKey(const ValueKey('leg-1-depart-gate'))).dy).abs(),
+      lessThan(24),
+    );
+    expect(
+      (departCode - tester.getTopLeft(find.byKey(const ValueKey('leg-1-depart-find-place'))).dy).abs(),
+      lessThan(48),
+    );
+    final arrivalCode = tester.getTopLeft(find.text('Arrival code')).dy;
+    final arrivalTime = find.byWidgetPredicate(
+      (widget) =>
+          widget is Text &&
+          widget.data == 'Arrival' &&
+          widget.style?.fontSize == 11,
+    );
+    expect(arrivalTime, findsOneWidget);
+    expect(
+      (arrivalCode - tester.getTopLeft(arrivalTime).dy).abs(),
+      lessThan(24),
+    );
+    expect(
+      (arrivalCode - tester.getTopLeft(find.byKey(const ValueKey('leg-1-arrival-gate'))).dy).abs(),
+      lessThan(24),
+    );
 
     airportCatalog.airports = const [];
     await pumpFlight(

@@ -179,9 +179,12 @@ void main() {
     );
     expect(tester.getSize(nameField).width, greaterThan(250));
     final name = tester.getTopLeft(find.text('Name').first).dy;
+    final detailsTop = tester.getTopLeft(find.text('Details/Notes')).dy;
     final start = tester.getTopLeft(find.text('Start')).dy;
     final end = tester.getTopLeft(find.text('End')).dy;
     final duration = tester.getTopLeft(find.text('Duration')).dy;
+    expect(name, lessThan(detailsTop));
+    expect(detailsTop, lessThan(start));
     expect(name, lessThan(start));
     expect((start - end).abs(), lessThan(2));
     expect((start - duration).abs(), lessThan(2));
@@ -213,6 +216,19 @@ void main() {
     );
     expect(find.text('Save the activity to attach a file.'), findsOneWidget);
     expect(find.byKey(const ValueKey('override-activity-times')), findsNothing);
+    expect(find.text('Baggage claim'), findsNothing);
+    expect(find.text('URL Links'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('url-links-group')),
+        matching: find.text('Add link'),
+      ),
+      findsOneWidget,
+    );
+    final costTop = tester.getTopLeft(find.text('Cost')).dy;
+    final estimatedTop = tester.getTopLeft(find.text('Estimated')).dy;
+    expect((costTop - estimatedTop).abs(), lessThan(48));
+    expect(find.byType(SegmentedButton<String>), findsOneWidget);
   });
 
   testWidgets('train times lock start end and duration until override', (
@@ -337,6 +353,21 @@ void main() {
       ),
     );
 
+    expect(find.text('URL Links'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('url-links-group')),
+        matching: find.text('Old page'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('url-links-group')),
+        matching: find.text('Add link'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Old page'), findsOneWidget);
     expect(find.text('https://example.com/old'), findsNothing);
     expect(

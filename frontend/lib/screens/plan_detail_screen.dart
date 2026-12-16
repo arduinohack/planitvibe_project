@@ -1216,6 +1216,7 @@ class _UtcDateTimePicker extends StatelessWidget {
   final String tooltip;
   final String zoneTooltip;
   final String timeFormat;
+  final bool compact;
 
   const _UtcDateTimePicker({
     required this.id,
@@ -1236,10 +1237,146 @@ class _UtcDateTimePicker extends StatelessWidget {
     this.aboveInstant,
     this.fallbackStart,
     this.timeFormat = '24',
+    this.compact = false,
   });
+
+  Future<void> _openPicker(BuildContext context) async {
+    final next = useStartPanel
+        ? await _pickStartTime(
+            context,
+            label: label,
+            instant: value,
+            zone: zone,
+            planTimeZone: planTimeZone,
+            aboveInstant: aboveInstant,
+            fallbackStart: fallbackStart,
+          )
+        : await _pickDateAndTime(
+            context,
+            label: label,
+            instant: value,
+            zone: zone,
+          );
+    if (next == null || !context.mounted) return;
+    onChanged(next);
+  }
+
+  String _zoneAbbrev(DateTime instant, String named) {
+    final abbr = clockInZone(instant, named).abbreviation.trim();
+    if (abbr.isEmpty) return named;
+    return abbr;
+  }
+
+  /// Clock, zone, and clear sized to sit on a flight-leg row.
+  Widget _buildCompact(BuildContext context) {
+    final instant = value;
+    final selectedZone = zone;
+    final changeZone = onZoneChanged;
+    final zoneAnchor = instant ?? DateTime.now().toUtc();
+    final zoneChoices = selectedZone == null
+        ? const <String>[]
+        : activityZoneOptions(selectedZone);
+    final canPick = enabled && enableClock;
+    final color = canPick
+        ? Theme.of(context).colorScheme.primary
+        : Theme.of(context).disabledColor;
+    final clock = instant == null
+        ? 'Set time'
+        : _dateTimeButtonLabel(
+            instant,
+            selectedZone,
+            showDaylightLabel: showDaylightLabel,
+            timeFormat: timeFormat,
+          );
+    final help = hint.isNotEmpty ? hint : tooltip;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: canPick
+                      ? Theme.of(context).colorScheme.onSurface
+                      : Theme.of(context).disabledColor,
+                ),
+              ),
+            ),
+            if (canPick && onClear != null && instant != null)
+              IconButton(
+                tooltip: 'Clear',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 18, height: 18),
+                onPressed: onClear,
+                icon: const Icon(Icons.close, size: 12),
+              ),
+          ],
+        ),
+        _fieldTooltip(
+          help,
+          InkWell(
+            onTap: canPick ? () => _openPicker(context) : null,
+            child: Text(
+              clock,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: color),
+            ),
+          ),
+        ),
+        if (selectedZone != null && changeZone != null)
+          _fieldTooltip(
+            zoneTooltip,
+            DropdownButton<String>(
+              key: ValueKey('$id|$selectedZone'),
+              value: zoneChoices.contains(selectedZone)
+                  ? selectedZone
+                  : zoneChoices.first,
+              isDense: true,
+              isExpanded: true,
+              underline: const SizedBox.shrink(),
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+              items: [
+                for (final choice in zoneChoices)
+                  DropdownMenuItem(
+                    value: choice,
+                    child: Text(choice, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              selectedItemBuilder: (context) => [
+                for (final choice in zoneChoices)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      _zoneAbbrev(zoneAnchor, choice),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+              ],
+              onChanged: enabled
+                  ? (next) {
+                      if (next == null) return;
+                      changeZone(next);
+                    }
+                  : null,
+            ),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (compact) return _buildCompact(context);
     final instant = value;
     final selectedZone = zone;
     final changeZone = onZoneChanged;
@@ -1268,26 +1405,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                 tooltip,
                 OutlinedButton(
                   onPressed: enabled && enableClock
-                      ? () async {
-                          final next = useStartPanel
-                              ? await _pickStartTime(
-                                  context,
-                                  label: label,
-                                  instant: instant,
-                                  zone: selectedZone,
-                                  planTimeZone: planTimeZone,
-                                  aboveInstant: aboveInstant,
-                                  fallbackStart: fallbackStart,
-                                )
-                              : await _pickDateAndTime(
-                                  context,
-                                  label: label,
-                                  instant: instant,
-                                  zone: selectedZone,
-                                );
-                          if (next == null || !context.mounted) return;
-                          onChanged(next);
-                        }
+                      ? () => _openPicker(context)
                       : null,
                   child: Text(
                     _dateTimeButtonLabel(
@@ -7335,6 +7453,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       onClear: durationSet ? null : onClear,
       enableClock: !durationSet,
       enabled: !widget.readOnly,
+      compact: true,
     );
   }
 
@@ -7466,7 +7585,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       style: TextButton.styleFrom(
         visualDensity: VisualDensity.compact,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       ),
       onPressed: () => _openActivityLink(uri.toString()),
       child: const Text('Places', style: TextStyle(fontSize: 12)),
@@ -7535,43 +7655,44 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     final linked = airport.googlePlaceId.trim().isNotEmpty;
     final canEdit = !widget.readOnly;
     if (!linked && !canEdit) return const SizedBox.shrink();
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (linked) _placesLink(airport, '$keyPrefix-places'),
-          if (canEdit)
-            TextButton(
-              key: ValueKey(
-                linked ? '$keyPrefix-change-place' : '$keyPrefix-find-place',
-              ),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              onPressed: _placeSelectBusy
-                  ? null
-                  : () => _confirmAirportPlace(
-                      airport: airport,
-                      name: name,
-                      index: index,
-                      departing: departing,
-                    ),
-              child: Text(
-                linked ? 'Change place' : 'Find place',
-                style: const TextStyle(fontSize: 12),
-              ),
+    final buttonStyle = TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      minimumSize: Size.zero,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (linked) _placesLink(airport, '$keyPrefix-places'),
+        if (canEdit)
+          TextButton(
+            key: ValueKey(
+              linked ? '$keyPrefix-change-place' : '$keyPrefix-find-place',
             ),
-        ],
-      ),
+            style: buttonStyle,
+            onPressed: _placeSelectBusy
+                ? null
+                : () => _confirmAirportPlace(
+                    airport: airport,
+                    name: name,
+                    index: index,
+                    departing: departing,
+                  ),
+            child: Text(
+              linked ? 'Change place' : 'Find place',
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+      ],
     );
   }
 
   List<Widget> _endpointRow({
     required int index,
     required bool departing,
+    required Widget time,
   }) {
     final extra = index == 0 ? null : _extraLegs[index - 1];
     final name = departing
@@ -7583,9 +7704,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     final gate = departing
         ? (extra?.departGate ?? _departGateController)
         : (extra?.arriveGate ?? _arriveGateController);
-    final baggage = departing
-        ? (extra?.departBaggage ?? _departBaggageController)
-        : (extra?.arriveBaggage ?? _arriveBaggageController);
     final side = departing ? 'depart' : 'arrival';
     final codeLabel = departing ? 'Departing code' : 'Arrival code';
     final known = airportForCompletedCode(airportCatalog.airports, code.text);
@@ -7597,8 +7715,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              flex: 2,
+            SizedBox(
+              width: 76,
               child: AirportCodeField(
                 controller: code,
                 airports: airportCatalog.airports,
@@ -7620,7 +7738,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                 },
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
             Expanded(
               flex: 5,
               child: _compactLegField(
@@ -7644,37 +7762,27 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                 },
               ),
             ),
+            _airportPlaceActions(
+              airport: known,
+              keyPrefix: 'leg-${index + 1}-$side',
+              name: name,
+              index: index,
+              departing: departing,
+            ),
+            const SizedBox(width: 4),
+            Expanded(flex: 4, child: time),
+            const SizedBox(width: 4),
+            SizedBox(
+              width: 56,
+              child: _compactLegField(
+                controller: gate,
+                label: 'Gate',
+                tooltip: 'Optional gate. It is not saved yet.',
+                fieldKey: ValueKey('leg-${index + 1}-$side-gate'),
+              ),
+            ),
           ],
         ),
-      ),
-      _airportPlaceActions(
-        airport: known,
-        keyPrefix: 'leg-${index + 1}-$side',
-        name: name,
-        index: index,
-        departing: departing,
-      ),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _compactLegField(
-              controller: gate,
-              label: 'Gate',
-              tooltip: 'Optional gate. It is not saved yet.',
-              fieldKey: ValueKey('leg-${index + 1}-$side-gate'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _compactLegField(
-              controller: baggage,
-              label: 'Baggage claim',
-              tooltip: 'Optional baggage claim. It is not saved yet.',
-              fieldKey: ValueKey('leg-${index + 1}-$side-baggage'),
-            ),
-          ),
-        ],
       ),
     ];
   }
@@ -7749,66 +7857,76 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ),
         ],
       ),
-      ..._endpointRow(index: index, departing: true),
-      if (index == 0)
-        _UtcDateTimePicker(
-          id: 'leg-1-departure',
-          label: 'Departure',
-          timeFormat: widget.timeFormat,
-          hint: 'When this leg leaves. The clock uses the time zone under it.',
-          tooltip: 'Departure time of this leg',
-          zoneTooltip: 'Time zone of the origin',
-          value: _start,
-          zone: _startZone,
-          useStartPanel: true,
-          planTimeZone: widget.planTimeZone,
-          aboveInstant: widget.aboveInstant,
-          fallbackStart: widget.fallbackStart,
-          onZoneChanged: _onStartZone,
-          onChanged: _setStart,
-          onClear: widget.isScreen ? _clearStart : null,
-          enabled: !widget.readOnly,
-        )
-      else
-        _UtcDateTimePicker(
-          id: 'leg-$number-departure',
-          label: 'Departure',
-          timeFormat: widget.timeFormat,
-          hint: 'When this leg leaves. The clock uses the time zone under it.',
-          tooltip: 'Departure time of this leg',
-          zoneTooltip: 'Time zone of the origin',
-          value: extra!.departure,
-          zone: extra.originZone,
-          useStartPanel: true,
-          planTimeZone: widget.planTimeZone,
-          aboveInstant: widget.aboveInstant,
-          fallbackStart: widget.fallbackStart,
-          onZoneChanged: (zone) => _onExtraOriginZone(index - 1, zone),
-          onChanged: (instant) => _setExtraDeparture(index - 1, instant),
-          onClear: widget.isScreen ? () => _clearExtraDeparture(index - 1) : null,
-          enabled: !widget.readOnly,
-        ),
-      ..._endpointRow(index: index, departing: false),
-      if (index == 0)
-        _legArrivalPicker(
-          id: 'leg-1-arrival',
-          durationSet: _wholeMinutes(_legDurationController.text) != null,
-          value: _end,
-          zone: _endZone,
-          onZoneChanged: _onEndZone,
-          onChanged: _setEnd,
-          onClear: widget.isScreen ? _clearEnd : null,
-        )
-      else
-        _legArrivalPicker(
-          id: 'leg-$number-arrival',
-          durationSet: _wholeMinutes(extra!.duration.text) != null,
-          value: extra.arrival,
-          zone: extra.destinationZone,
-          onZoneChanged: (zone) => _onExtraDestinationZone(index - 1, zone),
-          onChanged: (instant) => _setExtraArrival(index - 1, instant),
-          onClear: widget.isScreen ? () => _clearExtraArrival(index - 1) : null,
-        ),
+      ..._endpointRow(
+        index: index,
+        departing: true,
+        time: index == 0
+            ? _UtcDateTimePicker(
+                id: 'leg-1-departure',
+                label: 'Departure',
+                timeFormat: widget.timeFormat,
+                hint: 'When this leg leaves. The clock uses the time zone under it.',
+                tooltip: 'Departure time of this leg',
+                zoneTooltip: 'Time zone of the origin',
+                value: _start,
+                zone: _startZone,
+                useStartPanel: true,
+                planTimeZone: widget.planTimeZone,
+                aboveInstant: widget.aboveInstant,
+                fallbackStart: widget.fallbackStart,
+                onZoneChanged: _onStartZone,
+                onChanged: _setStart,
+                onClear: widget.isScreen ? _clearStart : null,
+                enabled: !widget.readOnly,
+                compact: true,
+              )
+            : _UtcDateTimePicker(
+                id: 'leg-$number-departure',
+                label: 'Departure',
+                timeFormat: widget.timeFormat,
+                hint: 'When this leg leaves. The clock uses the time zone under it.',
+                tooltip: 'Departure time of this leg',
+                zoneTooltip: 'Time zone of the origin',
+                value: extra!.departure,
+                zone: extra.originZone,
+                useStartPanel: true,
+                planTimeZone: widget.planTimeZone,
+                aboveInstant: widget.aboveInstant,
+                fallbackStart: widget.fallbackStart,
+                onZoneChanged: (zone) => _onExtraOriginZone(index - 1, zone),
+                onChanged: (instant) => _setExtraDeparture(index - 1, instant),
+                onClear: widget.isScreen
+                    ? () => _clearExtraDeparture(index - 1)
+                    : null,
+                enabled: !widget.readOnly,
+                compact: true,
+              ),
+      ),
+      ..._endpointRow(
+        index: index,
+        departing: false,
+        time: index == 0
+            ? _legArrivalPicker(
+                id: 'leg-1-arrival',
+                durationSet: _wholeMinutes(_legDurationController.text) != null,
+                value: _end,
+                zone: _endZone,
+                onZoneChanged: _onEndZone,
+                onChanged: _setEnd,
+                onClear: widget.isScreen ? _clearEnd : null,
+              )
+            : _legArrivalPicker(
+                id: 'leg-$number-arrival',
+                durationSet: _wholeMinutes(extra!.duration.text) != null,
+                value: extra.arrival,
+                zone: extra.destinationZone,
+                onZoneChanged: (zone) => _onExtraDestinationZone(index - 1, zone),
+                onChanged: (instant) => _setExtraArrival(index - 1, instant),
+                onClear: widget.isScreen
+                    ? () => _clearExtraArrival(index - 1)
+                    : null,
+              ),
+      ),
       _removeLegButton(index),
     ];
   }
@@ -8439,10 +8557,26 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
+            flex: 3,
+            child: _textField(
+              _costController,
+              'Cost',
+              tooltip: 'Cost amount',
+              hint: 'What this activity costs.',
+              decimal: true,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 4,
             child: _fieldTooltip(
-              'Estimated or actual',
+              'Estimated is a planned amount. Actual is the amount paid.',
               SegmentedButton<String>(
                 showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 segments: const [
                   ButtonSegment(value: 'estimated', label: Text('Estimated')),
                   ButtonSegment(value: 'actual', label: Text('Actual')),
@@ -8454,12 +8588,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                         setState(() => _costType = next.first);
                       },
               ),
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.only(left: 4),
-            child: _FieldHint(
-              'Estimated is a planned amount. Actual is the amount paid.',
             ),
           ),
         ],
@@ -8559,19 +8687,37 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   }
 
   Widget _linksEditor() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var index = 0; index < _urlLinks.length; index++) _linkRow(index),
-        if (!widget.readOnly)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: _openAddLink,
-              child: const Text('Add link'),
-            ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: DecoratedBox(
+        key: const ValueKey('url-links-group'),
+        decoration: BoxDecoration(
+          border: Border.all(color: Theme.of(context).colorScheme.outline),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'URL Links',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (var index = 0; index < _urlLinks.length; index++)
+                _linkRow(index),
+              if (!widget.readOnly)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: _openAddLink,
+                    child: const Text('Add link'),
+                  ),
+                ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 
@@ -8603,6 +8749,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _inputWidget(_ActivityInput.name),
+        _inputWidget(_ActivityInput.details),
         if (widget.eventPlan)
           _textField(
             _breakoutRoomController,
@@ -8643,15 +8790,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           _inputWidget(_ActivityInput.placeId),
         _inputWidget(_ActivityInput.bookingReference),
         if (_typeUsesServiceProvider(_type)) _serviceProviderField(),
-        _inputWidget(_ActivityInput.cost),
         _costTypeField(),
-        if (_inputApplies(_ActivityInput.gate)) ...[
-          _inputWidget(_ActivityInput.gate),
-          _inputWidget(_ActivityInput.baggage),
-        ],
         if (_inputApplies(_ActivityInput.room)) _inputWidget(_ActivityInput.room),
         if (showLinks) _linksEditor(),
-        _inputWidget(_ActivityInput.details),
         if (_error != null) ...[
           const SizedBox(height: 8),
           Text(
