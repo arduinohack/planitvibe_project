@@ -190,6 +190,18 @@ void main() {
     expect((start - duration).abs(), lessThan(2));
     expect(tester.getTopLeft(find.text('End')).dx, greaterThan(tester.getTopLeft(find.text('Start')).dx));
     expect(
+      (tester.getTopLeft(find.byKey(const ValueKey('activity-start-zone-clock'))).dy -
+              tester.getTopLeft(find.byKey(const ValueKey('activity-start-zone|UTC'))).dy)
+          .abs(),
+      lessThan(20),
+    );
+    expect(
+      (tester.getTopLeft(find.byKey(const ValueKey('activity-end-zone-clock'))).dy -
+              tester.getTopLeft(find.byKey(const ValueKey('activity-end-zone|UTC'))).dy)
+          .abs(),
+      lessThan(20),
+    );
+    expect(
       tester.getTopLeft(find.text('Duration')).dx,
       greaterThan(tester.getTopLeft(find.text('End')).dx),
     );
@@ -217,6 +229,9 @@ void main() {
     expect(find.text('Save the activity to attach a file.'), findsOneWidget);
     expect(find.byKey(const ValueKey('override-activity-times')), findsNothing);
     expect(find.text('Baggage claim'), findsNothing);
+    expect(find.text('Search Places'), findsNothing);
+    expect(find.text('Selected place'), findsNothing);
+    expect(find.text('Service provider'), findsNothing);
     expect(find.text('URL Links'), findsOneWidget);
     expect(
       find.descendant(

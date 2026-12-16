@@ -73,6 +73,41 @@ void main() {
     expect(find.text('Airport'), findsNWidgets(2));
     expect(fieldText(tester, 'leg-1-duration-hours'), '2');
     expect(fieldText(tester, 'leg-1-duration-minutes'), '30');
+    expect(fieldEnabled(tester, 'leg-1-duration-hours'), isFalse);
+    expect(fieldEnabled(tester, 'leg-1-duration-minutes'), isFalse);
+    final durationHours = tester.getTopLeft(
+      find.byKey(const ValueKey('leg-1-duration-hours')),
+    );
+    final durationLabels = find.text('Duration');
+    var durationLabelOnLeft = false;
+    for (var i = 0; i < durationLabels.evaluate().length; i++) {
+      final label = tester.getTopLeft(durationLabels.at(i));
+      if (label.dx < durationHours.dx && (label.dy - durationHours.dy).abs() < 24) {
+        durationLabelOnLeft = true;
+      }
+    }
+    expect(durationLabelOnLeft, isTrue);
+    expect(
+      (tester.getTopLeft(find.text('Flight number')).dy -
+              tester.getTopLeft(find.text('Airline')).dy)
+          .abs(),
+      lessThan(24),
+    );
+    expect(find.text('Service provider'), findsNothing);
+    expect(find.text('Search Places'), findsNothing);
+    expect(find.text('Selected place'), findsNothing);
+    expect(
+      (tester.getTopLeft(find.byKey(const ValueKey('leg-1-departure-clock'))).dy -
+              tester.getTopLeft(find.byKey(const ValueKey('leg-1-departure|UTC'))).dy)
+          .abs(),
+      lessThan(20),
+    );
+    expect(
+      (tester.getTopLeft(find.byKey(const ValueKey('leg-1-arrival-clock'))).dy -
+              tester.getTopLeft(find.byKey(const ValueKey('leg-1-arrival|UTC'))).dy)
+          .abs(),
+      lessThan(20),
+    );
     expect(fieldText(tester, 'leg-1-airline'), 'Delta Air Lines');
     expect(fieldEnabled(tester, 'leg-1-airline'), isTrue);
     expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
@@ -172,7 +207,7 @@ void main() {
 
     expect(fieldText(tester, 'leg-1-depart-name'), 'John F Kennedy');
     expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
-    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
   });
@@ -202,7 +237,8 @@ void main() {
     );
 
     expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
-    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
+    expect(find.text('Places'), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
   });
@@ -231,7 +267,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
 
-    expect(find.text('Search Places'), findsWidgets);
+    expect(find.text('Search Places'), findsOneWidget);
     expect(
       tester.widget<TextField>(
         find.byWidgetPredicate(
@@ -253,10 +289,10 @@ void main() {
       'place-jfk',
     );
     expect(fieldFont(tester, 'leg-1-depart-name'), FontStyle.italic);
-    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leg-1-depart-places')), findsNothing);
     expect(find.byKey(const ValueKey('leg-1-depart-change-place')), findsOneWidget);
     expect(find.byKey(const ValueKey('leg-1-depart-find-place')), findsNothing);
-    expect(find.text('Search Places'), findsOneWidget);
+    expect(find.text('Search Places'), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -363,7 +399,7 @@ void main() {
     expect(labeledText(tester, 'Departing code', 1), 'LHR');
   });
 
-  testWidgets('leg duration stays editable while activity times are locked', (
+  testWidgets('leg duration stays read-only while activity times are locked', (
     tester,
   ) async {
     addTearDown(tester.view.reset);
@@ -400,8 +436,8 @@ void main() {
     expect(find.text('8 h'), findsOneWidget);
     expect(find.byKey(const ValueKey('override-activity-times')), findsOneWidget);
     expect(tester.widget(find.byKey(const ValueKey('duration-hours'))), isA<Text>());
-    expect(fieldEnabled(tester, 'leg-1-duration-hours'), isTrue);
-    expect(fieldEnabled(tester, 'leg-2-duration-hours'), isTrue);
+    expect(fieldEnabled(tester, 'leg-1-duration-hours'), isFalse);
+    expect(fieldEnabled(tester, 'leg-2-duration-hours'), isFalse);
     expect(fieldText(tester, 'leg-2-duration-hours'), '8');
     expect(fieldText(tester, 'leg-2-duration-minutes'), '0');
   });

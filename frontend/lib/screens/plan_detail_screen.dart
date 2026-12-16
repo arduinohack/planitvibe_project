@@ -1205,7 +1205,6 @@ class _UtcDateTimePicker extends StatelessWidget {
   final VoidCallback? onClear;
   final String? zone;
   final ValueChanged<String>? onZoneChanged;
-  final bool enableClock;
   final bool enabled;
   final bool showDaylightLabel;
   final bool useStartPanel;
@@ -1229,7 +1228,6 @@ class _UtcDateTimePicker extends StatelessWidget {
     this.onClear,
     this.zone,
     this.onZoneChanged,
-    this.enableClock = true,
     this.enabled = true,
     this.showDaylightLabel = false,
     this.useStartPanel = false,
@@ -1276,7 +1274,7 @@ class _UtcDateTimePicker extends StatelessWidget {
     final zoneChoices = selectedZone == null
         ? const <String>[]
         : activityZoneOptions(selectedZone);
-    final canPick = enabled && enableClock;
+    final canPick = enabled;
     final color = canPick
         ? Theme.of(context).colorScheme.primary
         : Theme.of(context).disabledColor;
@@ -1292,18 +1290,30 @@ class _UtcDateTimePicker extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(
+          label,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: canPick
+                ? Theme.of(context).colorScheme.onSurface
+                : Theme.of(context).disabledColor,
+          ),
+        ),
         Row(
           children: [
             Expanded(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: canPick
-                      ? Theme.of(context).colorScheme.onSurface
-                      : Theme.of(context).disabledColor,
+              child: _fieldTooltip(
+                help,
+                InkWell(
+                  onTap: canPick ? () => _openPicker(context) : null,
+                  child: Text(
+                    clock,
+                    key: ValueKey('$id-clock'),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: color),
+                  ),
                 ),
               ),
             ),
@@ -1316,60 +1326,54 @@ class _UtcDateTimePicker extends StatelessWidget {
                 onPressed: onClear,
                 icon: const Icon(Icons.close, size: 12),
               ),
+            if (selectedZone != null && changeZone != null) ...[
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 52,
+                child: _fieldTooltip(
+                  zoneTooltip,
+                  DropdownButton<String>(
+                    key: ValueKey('$id|$selectedZone'),
+                    value: zoneChoices.contains(selectedZone)
+                        ? selectedZone
+                        : zoneChoices.first,
+                    isDense: true,
+                    isExpanded: true,
+                    underline: const SizedBox.shrink(),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                    items: [
+                      for (final choice in zoneChoices)
+                        DropdownMenuItem(
+                          value: choice,
+                          child: Text(choice, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    selectedItemBuilder: (context) => [
+                      for (final choice in zoneChoices)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            _zoneAbbrev(zoneAnchor, choice),
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                    ],
+                    onChanged: enabled
+                        ? (next) {
+                            if (next == null) return;
+                            changeZone(next);
+                          }
+                        : null,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
-        _fieldTooltip(
-          help,
-          InkWell(
-            onTap: canPick ? () => _openPicker(context) : null,
-            child: Text(
-              clock,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: color),
-            ),
-          ),
-        ),
-        if (selectedZone != null && changeZone != null)
-          _fieldTooltip(
-            zoneTooltip,
-            DropdownButton<String>(
-              key: ValueKey('$id|$selectedZone'),
-              value: zoneChoices.contains(selectedZone)
-                  ? selectedZone
-                  : zoneChoices.first,
-              isDense: true,
-              isExpanded: true,
-              underline: const SizedBox.shrink(),
-              style: TextStyle(
-                fontSize: 11,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-              items: [
-                for (final choice in zoneChoices)
-                  DropdownMenuItem(
-                    value: choice,
-                    child: Text(choice, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              selectedItemBuilder: (context) => [
-                for (final choice in zoneChoices)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      _zoneAbbrev(zoneAnchor, choice),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ),
-              ],
-              onChanged: enabled
-                  ? (next) {
-                      if (next == null) return;
-                      changeZone(next);
-                    }
-                  : null,
-            ),
-          ),
       ],
     );
   }
@@ -1404,9 +1408,7 @@ class _UtcDateTimePicker extends StatelessWidget {
               _fieldTooltip(
                 tooltip,
                 OutlinedButton(
-                  onPressed: enabled && enableClock
-                      ? () => _openPicker(context)
-                      : null,
+                  onPressed: enabled ? () => _openPicker(context) : null,
                   child: Text(
                     _dateTimeButtonLabel(
                       instant,
@@ -1417,7 +1419,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                   ),
                 ),
               ),
-              if (enabled && enableClock && onClear != null && instant != null)
+              if (enabled && onClear != null && instant != null)
                 OutlinedButton(onPressed: onClear, child: const Text('Clear')),
             ],
           ),
@@ -4163,15 +4165,11 @@ class _ActivityFields {
 
 class _LegDurationEditor extends StatefulWidget {
   final TextEditingController minutes;
-  final ValueChanged<String> onMinutes;
-  final bool enabled;
   final Key hoursKey;
   final Key minutesKey;
 
   const _LegDurationEditor({
     required this.minutes,
-    required this.onMinutes,
-    required this.enabled,
     required this.hoursKey,
     required this.minutesKey,
   });
@@ -4183,7 +4181,6 @@ class _LegDurationEditor extends StatefulWidget {
 class _LegDurationEditorState extends State<_LegDurationEditor> {
   late final TextEditingController _hours;
   late final TextEditingController _mins;
-  var _pushing = false;
 
   @override
   void initState() {
@@ -4212,7 +4209,6 @@ class _LegDurationEditorState extends State<_LegDurationEditor> {
   }
 
   void _onMinutes() {
-    if (_pushing) return;
     _show(widget.minutes.text);
   }
 
@@ -4231,45 +4227,19 @@ class _LegDurationEditorState extends State<_LegDurationEditor> {
     if (_mins.text != mins) _mins.text = mins;
   }
 
-  void _push() {
-    final hoursText = _hours.text.trim();
-    final minsText = _mins.text.trim();
-    if (hoursText.isEmpty && minsText.isEmpty) {
-      _write('');
-      return;
-    }
-    final hours = hoursText.isEmpty ? 0 : int.tryParse(hoursText);
-    final mins = minsText.isEmpty ? 0 : int.tryParse(minsText);
-    if (hours == null || mins == null || hours < 0 || mins < 0) return;
-    _write('${hours * 60 + mins}');
-  }
-
-  void _write(String total) {
-    _pushing = true;
-    widget.minutes.text = total;
-    _pushing = false;
-    widget.onMinutes(total);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final color = widget.enabled
-        ? Theme.of(context).colorScheme.onSurface
-        : Theme.of(context).disabledColor;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final color = Theme.of(context).disabledColor;
+    return Row(
       children: [
         Text(
           'Duration',
           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
         ),
-        Row(
-          children: [
-            _part(_hours, 'h', 36, widget.hoursKey),
-            const SizedBox(width: 4),
-            _part(_mins, 'min', 44, widget.minutesKey),
-          ],
-        ),
+        const SizedBox(width: 6),
+        _part(_hours, 'h', 36, widget.hoursKey),
+        const SizedBox(width: 4),
+        _part(_mins, 'min', 44, widget.minutesKey),
       ],
     );
   }
@@ -4280,21 +4250,21 @@ class _LegDurationEditorState extends State<_LegDurationEditor> {
     double width,
     Key fieldKey,
   ) {
+    final color = Theme.of(context).disabledColor;
     return SizedBox(
       width: width,
       child: TextField(
         key: fieldKey,
         controller: controller,
-        enabled: widget.enabled,
-        style: const TextStyle(fontSize: 12),
+        enabled: false,
+        style: TextStyle(fontSize: 12, color: color),
         keyboardType: TextInputType.number,
         decoration: InputDecoration(
           isDense: true,
           suffixText: suffix,
-          suffixStyle: const TextStyle(fontSize: 11),
+          suffixStyle: TextStyle(fontSize: 11, color: color),
           contentPadding: const EdgeInsets.symmetric(vertical: 4),
         ),
-        onChanged: widget.enabled ? (_) => _push() : null,
       ),
     );
   }
@@ -6257,11 +6227,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         departure: _start,
         arrival: _end,
       );
-      _applyDurationToArrival(
-        minutesText: _legDurationController.text,
-        departure: _start,
-        assign: (arrival) => _end = arrival,
-      );
       return;
     }
     final first = activity.legs.first;
@@ -6282,11 +6247,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       departure: first.departure,
       arrival: first.arrival,
     );
-    _applyDurationToArrival(
-      minutesText: _legDurationController.text,
-      departure: _start,
-      assign: (arrival) => _end = arrival,
-    );
     var previousName = first.destination;
     var previousCode = first.destinationCode;
     for (final leg in activity.legs.skip(1)) {
@@ -6297,12 +6257,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         departure: leg.departure,
         arrival: leg.arrival,
       );
-      var arrival = leg.arrival;
-      final minutes = _wholeMinutes(durationText);
-      final departure = leg.departure;
-      if (minutes != null && departure != null) {
-        arrival = departure.add(Duration(minutes: minutes));
-      }
       _extraLegs.add(
         _ExtraLeg(
           origin: leg.origin,
@@ -6312,7 +6266,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           flightNumber: leg.flightNumber,
           duration: durationText,
           departure: leg.departure,
-          arrival: arrival,
+          arrival: leg.arrival,
           originZone: originZone.isNotEmpty ? originZone : _startZone,
           destinationZone: destinationZone.isNotEmpty ? destinationZone : _endZone,
           originFollowsPrevious: chainedDepartureMatches(
@@ -6335,21 +6289,25 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     required DateTime? departure,
     required DateTime? arrival,
   }) {
-    if (stored != null && stored >= 0) return stored.toString();
     if (departure != null && arrival != null && !arrival.isBefore(departure)) {
       return arrival.difference(departure).inMinutes.toString();
     }
+    if (stored != null && stored >= 0) return stored.toString();
     return '';
   }
 
-  void _applyDurationToArrival({
-    required String minutesText,
-    required DateTime? departure,
-    required void Function(DateTime arrival) assign,
-  }) {
-    final minutes = _wholeMinutes(minutesText);
-    if (minutes == null || departure == null) return;
-    assign(departure.add(Duration(minutes: minutes)));
+  /// Fills a read-only leg duration from its clocks. A missing clock keeps
+  /// the stored minutes instead of clearing them.
+  void _writeLegDuration(
+    TextEditingController controller,
+    DateTime? departure,
+    DateTime? arrival,
+  ) {
+    if (departure == null || arrival == null || arrival.isBefore(departure)) {
+      return;
+    }
+    final next = arrival.difference(departure).inMinutes.toString();
+    if (controller.text != next) controller.text = next;
   }
 
   String _planOrUtc() {
@@ -6499,15 +6457,11 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   void _setStart(DateTime instant) {
     final value = instant.toUtc();
     if (_usesFlightFields) {
-      final minutes = _wholeMinutes(_legDurationController.text);
       setState(() {
         _start = value;
         _startChanged = true;
         _error = null;
-        if (minutes != null) {
-          _end = value.add(Duration(minutes: minutes));
-          _endChanged = true;
-        }
+        _writeLegDuration(_legDurationController, value, _end);
         _syncShownDuration(overwrite: true);
       });
       return;
@@ -6536,6 +6490,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _end = value;
         _endChanged = true;
         _error = null;
+        _writeLegDuration(_legDurationController, _start, value);
         _syncShownDuration(overwrite: true);
       });
       return;
@@ -6770,11 +6725,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _endZone = next.destinationZone;
         _endZoneCustom = _endZone != _startZone;
         _legDurationController.text = next.duration.text;
-        _applyDurationToArrival(
-          minutesText: _legDurationController.text,
-          departure: _start,
-          assign: (arrival) => _end = arrival,
-        );
+        _writeLegDuration(_legDurationController, _start, _end);
         _retiredLegs.add(next);
       } else {
         _retiredLegs.add(_extraLegs.removeAt(index - 1));
@@ -6790,52 +6741,24 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
 
   void _setExtraDeparture(int index, DateTime instant) {
     final leg = _extraLegs[index];
-    final minutes = _wholeMinutes(leg.duration.text);
     final departure = instant.toUtc();
     setState(() {
       leg.departure = departure;
       _startChanged = true;
       _error = null;
-      if (minutes != null) {
-        leg.arrival = departure.add(Duration(minutes: minutes));
-        _endChanged = true;
-      }
-      _syncShownDuration();
-    });
-  }
-
-  void _onLeg1DurationChanged(String text) {
-    final minutes = _wholeMinutes(text);
-    final departure = _start;
-    setState(() {
-      _error = null;
-      if (minutes != null && departure != null) {
-        _end = departure.add(Duration(minutes: minutes));
-        _endChanged = true;
-      }
-      _syncShownDuration();
-    });
-  }
-
-  void _onExtraDurationChanged(int index, String text) {
-    final leg = _extraLegs[index];
-    final minutes = _wholeMinutes(text);
-    final departure = leg.departure;
-    setState(() {
-      _error = null;
-      if (minutes != null && departure != null) {
-        leg.arrival = departure.add(Duration(minutes: minutes));
-        _endChanged = true;
-      }
+      _writeLegDuration(leg.duration, departure, leg.arrival);
       _syncShownDuration();
     });
   }
 
   void _setExtraArrival(int index, DateTime instant) {
+    final leg = _extraLegs[index];
+    final arrival = instant.toUtc();
     setState(() {
-      _extraLegs[index].arrival = instant.toUtc();
+      leg.arrival = arrival;
       _endChanged = true;
       _error = null;
+      _writeLegDuration(leg.duration, leg.departure, arrival);
       _syncShownDuration(overwrite: true);
     });
   }
@@ -7432,7 +7355,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
 
   Widget _legArrivalPicker({
     required String id,
-    required bool durationSet,
     required DateTime? value,
     required String zone,
     required ValueChanged<String> onZoneChanged,
@@ -7443,15 +7365,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       id: id,
       label: 'Arrival',
       timeFormat: widget.timeFormat,
-      hint: 'When this leg arrives. The clock uses the time zone under it.',
+      hint: 'When this leg arrives. The clock uses the time zone beside it.',
       tooltip: 'Arrival time of this leg',
       zoneTooltip: 'Time zone of the destination',
       value: value,
       zone: zone,
       onZoneChanged: onZoneChanged,
       onChanged: onChanged,
-      onClear: durationSet ? null : onClear,
-      enableClock: !durationSet,
+      onClear: onClear,
       enabled: !widget.readOnly,
       compact: true,
     );
@@ -7577,22 +7498,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
-  Widget _placesLink(Airport airport, String keyId) {
-    final uri = airportPlaceLinkUri(airport);
-    if (uri == null) return const SizedBox.shrink();
-    return TextButton(
-      key: ValueKey(keyId),
-      style: TextButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: Size.zero,
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      ),
-      onPressed: () => _openActivityLink(uri.toString()),
-      child: const Text('Places', style: TextStyle(fontSize: 12)),
-    );
-  }
-
   Future<void> _confirmAirportPlace({
     required Airport airport,
     required TextEditingController name,
@@ -7651,41 +7556,28 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     required int index,
     required bool departing,
   }) {
-    if (airport == null) return const SizedBox.shrink();
+    if (airport == null || widget.readOnly) return const SizedBox.shrink();
     final linked = airport.googlePlaceId.trim().isNotEmpty;
-    final canEdit = !widget.readOnly;
-    if (!linked && !canEdit) return const SizedBox.shrink();
-    final buttonStyle = TextButton.styleFrom(
-      visualDensity: VisualDensity.compact,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      minimumSize: Size.zero,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (linked) _placesLink(airport, '$keyPrefix-places'),
-        if (canEdit)
-          TextButton(
-            key: ValueKey(
-              linked ? '$keyPrefix-change-place' : '$keyPrefix-find-place',
+    return TextButton(
+      key: ValueKey(linked ? '$keyPrefix-change-place' : '$keyPrefix-find-place'),
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      ),
+      onPressed: _placeSelectBusy
+          ? null
+          : () => _confirmAirportPlace(
+              airport: airport,
+              name: name,
+              index: index,
+              departing: departing,
             ),
-            style: buttonStyle,
-            onPressed: _placeSelectBusy
-                ? null
-                : () => _confirmAirportPlace(
-                    airport: airport,
-                    name: name,
-                    index: index,
-                    departing: departing,
-                  ),
-            child: Text(
-              linked ? 'Change place' : 'Find place',
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-      ],
+      child: Text(
+        linked ? 'Change place' : 'Find place',
+        style: const TextStyle(fontSize: 11),
+      ),
     );
   }
 
@@ -7716,7 +7608,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 76,
+              width: 68,
               child: AirportCodeField(
                 controller: code,
                 airports: airportCatalog.airports,
@@ -7740,7 +7632,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ),
             const SizedBox(width: 4),
             Expanded(
-              flex: 5,
+              flex: 3,
               child: _compactLegField(
                 controller: name,
                 label: 'Airport',
@@ -7770,10 +7662,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
               departing: departing,
             ),
             const SizedBox(width: 4),
-            Expanded(flex: 4, child: time),
+            Expanded(flex: 5, child: time),
             const SizedBox(width: 4),
             SizedBox(
-              width: 56,
+              width: 48,
               child: _compactLegField(
                 controller: gate,
                 label: 'Gate',
@@ -7809,27 +7701,26 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ),
             _LegDurationEditor(
               minutes: duration,
-              enabled: !widget.readOnly,
               hoursKey: ValueKey('leg-$number-duration-hours'),
               minutesKey: ValueKey('leg-$number-duration-minutes'),
-              onMinutes: index == 0
-                  ? _onLeg1DurationChanged
-                  : (text) => _onExtraDurationChanged(index - 1, text),
             ),
           ],
         ),
       ),
-      _textField(
-        _flightNumberAt(index),
-        'Flight number',
-        fieldKey: ValueKey('leg-$number-flight-number'),
-        tooltip: 'Flight number for this leg',
-        hint: 'Optional, such as DL1234. The airline name comes from the number.',
-        onChanged: (value) => _onLegFlightNumber(index, value),
-      ),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Expanded(
+            child: _textField(
+              _flightNumberAt(index),
+              'Flight number',
+              fieldKey: ValueKey('leg-$number-flight-number'),
+              tooltip: 'Flight number for this leg',
+              hint: 'Optional, such as DL1234. The airline name comes from the number.',
+              onChanged: (value) => _onLegFlightNumber(index, value),
+            ),
+          ),
+          const SizedBox(width: 4),
           Expanded(
             child: _compactLegField(
               controller: _airlineAt(index),
@@ -7865,7 +7756,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                 id: 'leg-1-departure',
                 label: 'Departure',
                 timeFormat: widget.timeFormat,
-                hint: 'When this leg leaves. The clock uses the time zone under it.',
+                hint: 'When this leg leaves. The clock uses the time zone beside it.',
                 tooltip: 'Departure time of this leg',
                 zoneTooltip: 'Time zone of the origin',
                 value: _start,
@@ -7884,7 +7775,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                 id: 'leg-$number-departure',
                 label: 'Departure',
                 timeFormat: widget.timeFormat,
-                hint: 'When this leg leaves. The clock uses the time zone under it.',
+                hint: 'When this leg leaves. The clock uses the time zone beside it.',
                 tooltip: 'Departure time of this leg',
                 zoneTooltip: 'Time zone of the origin',
                 value: extra!.departure,
@@ -7908,7 +7799,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         time: index == 0
             ? _legArrivalPicker(
                 id: 'leg-1-arrival',
-                durationSet: _wholeMinutes(_legDurationController.text) != null,
                 value: _end,
                 zone: _endZone,
                 onZoneChanged: _onEndZone,
@@ -7917,8 +7807,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
               )
             : _legArrivalPicker(
                 id: 'leg-$number-arrival',
-                durationSet: _wholeMinutes(extra!.duration.text) != null,
-                value: extra.arrival,
+                value: extra!.arrival,
                 zone: extra.destinationZone,
                 onZoneChanged: (zone) => _onExtraDestinationZone(index - 1, zone),
                 onChanged: (instant) => _setExtraArrival(index - 1, instant),
@@ -8160,6 +8049,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         key: ValueKey('$id|$named'),
         value: choices.contains(named) ? named : choices.first,
         isDense: true,
+        isExpanded: true,
         underline: const SizedBox.shrink(),
         style: TextStyle(
           fontSize: 12,
@@ -8173,6 +8063,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           for (final choice in choices)
             Text(
               _zoneAbbrev(instant, choice),
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12),
             ),
         ],
@@ -8226,20 +8117,25 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             color: color,
           ),
         ),
-        InkWell(
-          onTap: muted ? null : onOpen,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text(
-              _sheetClockLabel(instant, zone),
-              key: ValueKey('$zoneMenuId-clock'),
-              style: TextStyle(fontSize: 11, color: color),
-            ),
-          ),
-        ),
         Row(
           children: [
             Flexible(
+              child: InkWell(
+                onTap: muted ? null : onOpen,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    _sheetClockLabel(instant, zone),
+                    key: ValueKey('$zoneMenuId-clock'),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: color),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            SizedBox(
+              width: 52,
               child: _zoneMenu(
                 id: zoneMenuId,
                 instant: instant,
@@ -8454,7 +8350,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           _locationController,
           'Location',
           tooltip: 'Place name or address',
-          hint: 'The place name or address. Search Places starts with this text.',
+          hint: 'The place name or address.',
         );
       case _ActivityInput.placeId:
         return Column(
@@ -8539,15 +8435,6 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           hint: 'The room for this stay or event.',
         );
     }
-  }
-
-  Widget _serviceProviderField() {
-    return _textField(
-      _serviceProviderController,
-      'Service provider',
-      tooltip: 'Who provides this service',
-      hint: 'The airline, hotel, or other provider.',
-    );
   }
 
   Widget _costTypeField() {
@@ -8786,10 +8673,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           ),
         ],
         if (_showPlaceSuggest) _placeSuggestButton(),
-        if (_inputApplies(_ActivityInput.placeId))
-          _inputWidget(_ActivityInput.placeId),
         _inputWidget(_ActivityInput.bookingReference),
-        if (_typeUsesServiceProvider(_type)) _serviceProviderField(),
         _costTypeField(),
         if (_inputApplies(_ActivityInput.room)) _inputWidget(_ActivityInput.room),
         if (showLinks) _linksEditor(),

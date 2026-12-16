@@ -212,6 +212,9 @@ void main() {
     expect(find.text('Chicago'), findsNothing);
     expect(find.text('Flight number'), findsOneWidget);
     expect(find.text('Departing code'), findsOneWidget);
+    expect(find.text('Service provider'), findsNothing);
+    expect(find.text('Search Places'), findsNothing);
+    expect(find.text('Selected place'), findsNothing);
     expect(find.text('Add leg'), findsOneWidget);
     expect(find.text('DL100'), findsOneWidget);
     expect(find.text('Origin time zone'), findsNothing);
