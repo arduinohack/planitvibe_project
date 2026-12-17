@@ -94,6 +94,43 @@ void main() {
     );
   });
 
+  test('ferry uses the same place pair and omits a matching pair', () {
+    final stops = placePairPathStops(
+      _activity(
+        type: ActivityType.ferry,
+        typeLabel: 'ferry',
+        origin: 'Pier 52',
+        destination: 'Island',
+        originGooglePlaceId: 'place-pier',
+        destinationGooglePlaceId: 'place-island',
+      ),
+    );
+    expect(stops.map((stop) => stop.token), ['place:place-pier', 'place:place-island']);
+    expect(flightPathCaption(stops), 'Pier 52 – Island');
+    expect(
+      placePairPathStops(
+        _activity(
+          type: ActivityType.ferry,
+          typeLabel: 'ferry',
+          originGooglePlaceId: 'place-pier',
+          destinationGooglePlaceId: 'place-pier',
+        ),
+      ),
+      isEmpty,
+    );
+    expect(
+      placePairPathStops(
+        _activity(
+          type: ActivityType.train_ferry,
+          typeLabel: 'train_ferry',
+          originGooglePlaceId: 'place-pier',
+          destinationGooglePlaceId: 'place-island',
+        ),
+      ),
+      isEmpty,
+    );
+  });
+
   test('a one-leg flight is origin then destination', () {
     final stops = flightPathStops(
       _activity(

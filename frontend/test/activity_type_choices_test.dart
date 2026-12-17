@@ -18,6 +18,7 @@ void main() {
         'Custom',
         'Dining',
         'Drive',
+        'Ferry',
         'Flight',
         'Hotel/Lodging',
         'Public Transport',
@@ -41,6 +42,12 @@ void main() {
     expect(choices, isNot(contains('hotel')));
     expect(activityTypeLabel('boating'), 'Boating');
     expect(choices, contains('boating'));
+    expect(activityTypeLabel('ferry'), 'Ferry');
+    expect(choices, contains('ferry'));
+    expect(activityTypeFieldSet('ferry'), activityTypeFieldSet('boating'));
+    expect(activityTypeFieldSet('ferry'), isNot(contains('serviceProvider')));
+    expect(activityTypeFieldSet('ferry'), isNot(contains('roomNumber')));
+    expect(activityTypeFieldSet('ferry'), isNot(contains('legs')));
     expect(
       activityTypeFieldSet('boating'),
       {

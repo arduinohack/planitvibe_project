@@ -74,6 +74,41 @@ void main() {
     expect(uri.queryParameters['destination_place_id'], placeId);
   });
 
+  test('Ferry directions use transit and the two Place IDs', () {
+    final ferry = Activity(
+      planId: 'plan',
+      name: 'Crossing',
+      type: ActivityType.ferry,
+      typeLabel: 'ferry',
+      origin: 'Pier 52',
+      destination: 'Island',
+      originGooglePlaceId: 'place-pier',
+      destinationGooglePlaceId: 'place-island',
+      googlePlaceId: placeId,
+    );
+    final uri = activityMapIconUri(ferry, boatNavigation: boatNavigationNavionics);
+    expect(uri, isNotNull);
+    expect(uri!.host, 'www.google.com');
+    expect(uri.path, '/maps/dir/');
+    expect(uri.queryParameters['travelmode'], 'transit');
+    expect(uri.queryParameters['origin_place_id'], 'place-pier');
+    expect(uri.queryParameters['destination_place_id'], 'place-island');
+    expect(uri.queryParameters['origin'], 'Pier 52');
+    expect(uri.queryParameters['destination'], 'Island');
+
+    final same = activityMapIconUri(
+      Activity(
+        planId: 'plan',
+        name: 'Crossing',
+        type: ActivityType.ferry,
+        typeLabel: 'ferry',
+        originGooglePlaceId: 'place-pier',
+        destinationGooglePlaceId: 'place-pier',
+      ),
+    );
+    expect(same, isNull);
+  });
+
   test('Boating with no destination has no Directions target', () {
     expect(
       activityMapIconUri(boating(place: '  ', location: '  ')),

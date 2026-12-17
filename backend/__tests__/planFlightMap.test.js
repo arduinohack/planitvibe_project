@@ -287,6 +287,45 @@ describe('GET /api/plans/:planId/flight-map', () => {
     expect(fetchFlightPathPng).not.toHaveBeenCalled();
   });
 
+  test('a guest gets a geodesic PNG for a ferry place pair', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada-ferry-map@example.com',
+    });
+    const grace = await registerAndLogin({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace-ferry-map@example.com',
+    });
+    const planId = await createPlan(ada.token);
+    await PlanUser.create({ planId, userId: grace.userId, role: 'Guest' });
+    await mongoose.connection.db.collection('activities').insertOne({
+      planId,
+      type: 'ferry',
+      name: 'Crossing',
+      ownerId: ada.userId,
+      originGooglePlaceId: 'place-pier',
+      destinationGooglePlaceId: 'place-island',
+    });
+    fetchFlightPathPng.mockResolvedValue({
+      status: 200,
+      png: PNG,
+      contentType: 'image/png',
+    });
+
+    const res = await request(app)
+      .get(`/api/plans/${planId}/flight-map`)
+      .set('Authorization', `Bearer ${grace.token}`)
+      .query({ stop: ['place:place-pier', 'place:place-island'] });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/image\/png/);
+    expect(fetchFlightPathPng.mock.calls[0][0].map((stop) => stop.kind)).toEqual([
+      'place',
+      'place',
+    ]);
+  });
+
   test('a non-member is 404', async () => {
     const ada = await registerAndLogin({
       firstName: 'Ada',

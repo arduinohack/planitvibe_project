@@ -165,7 +165,8 @@ Map<String, dynamic> _activityWriteBody({
   if (type == 'shuttle' ||
       type == 'train_ferry' ||
       type == 'cruise' ||
-      type == 'boating') {
+      type == 'boating' ||
+      type == 'ferry') {
     if (origin != null) body['origin'] = origin.trim();
     if (type == 'shuttle' && originCountry != null) {
       body['originCountry'] = originCountry.trim();
@@ -173,11 +174,11 @@ Map<String, dynamic> _activityWriteBody({
     if (destination != null) body['destination'] = destination.trim();
     body['originGooglePlaceId'] = originGooglePlaceId.trim();
     body['destinationGooglePlaceId'] = destinationGooglePlaceId.trim();
-    if (type != 'boating' && confirmation != null) {
+    if (type != 'boating' && type != 'ferry' && confirmation != null) {
       body['confirmation'] = confirmation.trim();
     }
   }
-  if (type == 'train_ferry' || type == 'boating') {
+  if (type == 'train_ferry' || type == 'boating' || type == 'ferry') {
     if (originTimeZone != null) body['originTimeZone'] = originTimeZone.trim();
     if (destinationTimeZone != null) {
       body['destinationTimeZone'] = destinationTimeZone.trim();
@@ -490,6 +491,20 @@ class PlaceSelectResult {
   final String? error;
 
   const PlaceSelectResult({this.status, this.error});
+}
+
+class FerryDurationResult {
+  final int? status;
+  final String? error;
+  final int durationMinutes;
+  final bool noRoute;
+
+  const FerryDurationResult({
+    this.status,
+    this.error,
+    this.durationMinutes = 0,
+    this.noRoute = true,
+  });
 }
 
 class PlaceSearchResult {
@@ -3004,6 +3019,51 @@ class PlanProvider extends ChangeNotifier {
     } catch (e) {
       logger.e('Error selecting a place: $e');
       return const PlaceSelectResult(error: 'Could not select this place');
+    }
+  }
+
+  /// POST /api/places/ferry-duration. 200 with minutes > 0 is a usable ferry.
+  /// 200 with noRoute leaves the duration at 0 and does not spend credits.
+  Future<FerryDurationResult> ferryTransitDuration({
+    required String originGooglePlaceId,
+    required String destinationGooglePlaceId,
+    required DateTime departureTime,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const FerryDurationResult(status: 401);
+      }
+      final response = await http.post(
+        Uri.parse('$backendBaseUrl$apiPlaceFerryDuration'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({
+          'originGooglePlaceId': originGooglePlaceId.trim(),
+          'destinationGooglePlaceId': destinationGooglePlaceId.trim(),
+          'departureTime': departureTime.toUtc().toIso8601String(),
+        }),
+      );
+      if (response.statusCode != 200) {
+        return FerryDurationResult(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body),
+        );
+      }
+      final data = json.decode(response.body);
+      final raw = data is Map ? data['durationMinutes'] : null;
+      final minutes = raw is num ? raw.round() : 0;
+      final noRoute = data is Map && data['noRoute'] == true;
+      return FerryDurationResult(
+        status: 200,
+        durationMinutes: minutes > 0 ? minutes : 0,
+        noRoute: noRoute || minutes <= 0,
+      );
+    } catch (e) {
+      logger.e('Error looking up a ferry duration: $e');
+      return const FerryDurationResult(error: 'Could not look up a ferry duration');
     }
   }
 

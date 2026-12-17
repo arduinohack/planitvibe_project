@@ -17,6 +17,7 @@ const {
   applyActivityMove,
   sameInstant,
 } = require('../utils/activityChain');
+const { applyFerryCreateDuration, copyFerryOrigin } = require('../utils/ferryCreate');
 const { applyFlightLegs, activityZoneError, zoneNameError } = require('../utils/flightLegs');
 const { parseConfirmation } = require('../utils/parseConfirmation');
 const Airport = require('../models/Airport');
@@ -259,6 +260,8 @@ async function createActivity(callerId, body) {
     delete payload.insertBefore;
     applySchedule(payload, schedule);
     forceBoatingCreateTimes(payload);
+    await copyFerryOrigin(payload, planId, { insertAfterId, insertBeforeId });
+    applyFerryCreateDuration(payload);
     if (insertAfterId || insertBeforeId) await shiftEventNums(planId, placement.eventNum);
     payload.eventNum = placement.eventNum;
     payload.startTimeZone = zones.startTimeZone;

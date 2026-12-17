@@ -63,6 +63,7 @@ const activityTypes = [
   'train_ferry',
   'drive',
   'boating',
+  'ferry',
   'car_service',
   'public_transport',
   'walking_or_cycling',
@@ -83,6 +84,7 @@ const _activityTypeLabels = {
   'train_ferry': 'Train/Ferry',
   'drive': 'Drive',
   'boating': 'Boating',
+  'ferry': 'Ferry',
   // Stored car rows still display as Drive until migrate-car-to-drive.js runs.
   'car': 'Drive',
   'car_service': 'Car Service',
@@ -177,7 +179,7 @@ const _placeIdTypes = {
 
 const _routePlaceTypes = {'shuttle', 'cruise'};
 
-const _endpointPairTypes = {'train_ferry', 'boating'};
+const _endpointPairTypes = {'train_ferry', 'boating', 'ferry'};
 
 const _roomTypes = {'lodging', 'ceremony', 'reception'};
 
@@ -189,7 +191,6 @@ const _serviceProviderTypes = {
   'car_service',
   'carservice',
   'bus',
-  'ferry',
   'lodging',
   'tour',
   'transport',
@@ -221,7 +222,8 @@ bool _typeKeepsEndpointPlaceIds(String type) {
   return key == 'shuttle' ||
       key == 'train_ferry' ||
       key == 'cruise' ||
-      key == 'boating';
+      key == 'boating' ||
+      key == 'ferry';
 }
 
 bool _typeUsesRoom(String type) => _roomTypes.contains(_storedTypeKey(type));
@@ -1072,19 +1074,41 @@ Uri? _activityDirectionsUri(Activity activity, {Activity? originStop}) {
   return Uri.https('www.google.com', '/maps/dir/', query);
 }
 
-/// Map icon target. Boating opens the user's chart. Other types stay on driving directions.
+/// Transit directions between a Ferry's two Place IDs.
+Uri? _ferryTransitUri(Activity activity) {
+  final originId = activity.originGooglePlaceId.trim();
+  final destinationId = activity.destinationGooglePlaceId.trim();
+  if (originId.isEmpty || destinationId.isEmpty || originId == destinationId) {
+    return null;
+  }
+  final origin = (activity.origin ?? '').trim();
+  final destination = (activity.destination ?? '').trim();
+  return Uri.https('www.google.com', '/maps/dir/', {
+    'api': '1',
+    'origin': origin.isEmpty ? originId : origin,
+    'origin_place_id': originId,
+    'destination': destination.isEmpty ? destinationId : destination,
+    'destination_place_id': destinationId,
+    'travelmode': 'transit',
+  });
+}
+
+/// Map icon target. Boating opens the user's chart. Ferry opens transit
+/// directions for its two Place IDs. Other types stay on driving directions.
 Uri? activityMapIconUri(
   Activity activity, {
   String boatNavigation = boatNavigationDefault,
   Activity? originStop,
 }) {
-  if (_storedTypeKey(_activityStoredType(activity)) == 'boating') {
+  final type = _storedTypeKey(_activityStoredType(activity));
+  if (type == 'boating') {
     return boatNavigationUri(
       service: boatNavigation,
       googlePlaceId: activity.googlePlaceId,
       location: activity.location ?? '',
     );
   }
+  if (type == 'ferry') return _ferryTransitUri(activity);
   return _activityDirectionsUri(activity, originStop: originStop);
 }
 
@@ -1836,6 +1860,24 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     if (useDefaultStart && rows.isNotEmpty) {
       openingPrior = _activityEndZone(rows.last, planZone);
     }
+    Activity? predecessor;
+    if (insertAfter != null && insertAfter.isNotEmpty) {
+      for (final row in rows) {
+        if (row.id == insertAfter) {
+          predecessor = row;
+          break;
+        }
+      }
+    } else if (insertBefore != null && insertBefore.isNotEmpty) {
+      final index = rows.indexWhere((row) => row.id == insertBefore);
+      if (index > 0) predecessor = rows[index - 1];
+    } else if (rows.isNotEmpty) {
+      predecessor = rows.last;
+    }
+    final priorPlaceId = (predecessor?.destinationGooglePlaceId ?? '').trim();
+    final priorPlaceName = priorPlaceId.isEmpty
+        ? ''
+        : (predecessor?.destination ?? '').trim();
     final draft = await Navigator.of(context).push<_ActivityFields>(
       MaterialPageRoute(
         builder: (context) => ActivityFormDialog(
@@ -1853,6 +1895,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           aboveInstant: openingAbove,
           fallbackStart: fallbackStart,
           priorEndZone: openingPrior.isEmpty ? null : openingPrior,
+          priorDestinationPlaceId: priorPlaceId,
+          priorDestinationName: priorPlaceName,
         ),
       ),
     );
@@ -2144,7 +2188,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           final flightStops = flightPathStops(activity);
           final stops = flightStops.length >= 2
               ? flightStops
-              : boatingPathStops(activity);
+              : placePairPathStops(activity);
           final activityId = activity.id?.trim() ?? '';
           if (stops.length >= 2 && activityId.isNotEmpty) {
             final result = await planProvider.fetchPlanFlightMap(
@@ -2779,7 +2823,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       Provider.of<PlanProvider>(context, listen: false),
     );
     final pathStops = flightPathStops(activity);
-    final boatStops = boatingPathStops(activity);
+    final boatStops = placePairPathStops(activity);
     final boatService = Provider.of<UserProvider>(context, listen: true)
             .currentUser
             ?.boatNavigation ??
@@ -2848,6 +2892,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                               _openFlightPath(pathStops);
                             } else if (_storedTypeKey(_activityStoredType(activity)) ==
                                 'boating') {
+                              _openBoatChart(mapUri!);
+                            } else if (_storedTypeKey(_activityStoredType(activity)) ==
+                                'ferry') {
                               _openBoatChart(mapUri!);
                             } else {
                               _openDirections(activity);
@@ -3954,7 +4001,7 @@ _PdfMapArt _pdfMapArt(
     final flightStops = flightPathStops(activity);
     final routeStops = flightStops.length >= 2
         ? flightStops
-        : boatingPathStops(activity);
+        : placePairPathStops(activity);
     return _PdfMapArt(
       image: flight,
       key: flightStops.length >= 2 ? 'flight:$id' : 'route:$id',
@@ -5753,6 +5800,8 @@ class ActivityFormDialog extends StatefulWidget {
   final DateTime? aboveInstant;
   final DateTime? fallbackStart;
   final String? priorEndZone;
+  final String priorDestinationPlaceId;
+  final String priorDestinationName;
   final bool eventPlan;
   final String roomLabel;
   final bool detailsRichText;
@@ -5780,6 +5829,8 @@ class ActivityFormDialog extends StatefulWidget {
     this.aboveInstant,
     this.fallbackStart,
     this.priorEndZone,
+    this.priorDestinationPlaceId = '',
+    this.priorDestinationName = '',
   });
 
   bool get isScreen => activity != null;
@@ -5842,6 +5893,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   String _destinationGooglePlaceId = '';
   String _originMatchedText = '';
   String _destinationMatchedText = '';
+  final Set<String> _ferrySettledPairs = {};
+  String _ferryLookupPair = '';
+  int _ferryLookupGeneration = 0;
   late String _openedForm;
   final List<_ExtraLeg> _extraLegs = [];
   final List<_ExtraLeg> _retiredLegs = [];
@@ -5928,6 +5982,13 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _destinationMatchedText = _destinationGooglePlaceId.isEmpty
         ? ''
         : (activity?.destination ?? '');
+    if (activity != null &&
+        _storedTypeKey(_type) == 'ferry' &&
+        _originGooglePlaceId.isNotEmpty &&
+        _destinationGooglePlaceId.isNotEmpty &&
+        _originGooglePlaceId != _destinationGooglePlaceId) {
+      _ferrySettledPairs.add(_ferryPairKey());
+    }
     _legDurationController = TextEditingController();
     _costController = TextEditingController(text: _costBoxText(activity?.cost));
     _costType = _storedCostType(activity);
@@ -6030,10 +6091,17 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           previous != 'boating') {
         _applyBoatingCreateTimes();
       }
+      if (widget.activity == null &&
+          value == 'ferry' &&
+          previous != 'ferry') {
+        _applyFerryCreateTimes();
+        _applyFerryOriginFromPrior();
+      }
       if (value != previous) _timesOverridden = false;
       _error = null;
     });
     if (openingType) _acceptOpenedForm();
+    if (_storedTypeKey(value) == 'ferry') _maybeLookupFerryDuration();
     if (value == 'flight') {
       _ensureAirports();
       _ensureAirlines();
@@ -6586,6 +6654,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
 
   bool get _timesLocked =>
       !widget.readOnly &&
+      _storedTypeKey(_type) != 'ferry' &&
       _typeKeepsTravelEndpoints(_type) &&
       !_timesOverridden &&
       _endpointSuppliesTimes;
@@ -7268,6 +7337,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       }
       _error = null;
     });
+    _maybeLookupFerryDuration();
   }
 
   Future<void> _ensureAirports() async {
@@ -8103,6 +8173,110 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _endChanged = true;
   }
 
+  /// A new Ferry opens at duration 0. Start stays on the insert chain.
+  void _applyFerryCreateTimes() {
+    _setDurationFields(0);
+    if (_start != null) _end = _start;
+    _startChanged = true;
+    _endChanged = true;
+  }
+
+  /// Previous destination Place ID and its display name, when this origin is empty.
+  void _applyFerryOriginFromPrior() {
+    if (_originGooglePlaceId.trim().isNotEmpty) return;
+    if (_shuttleOriginController.text.trim().isNotEmpty) return;
+    final placeId = widget.priorDestinationPlaceId.trim();
+    if (placeId.isEmpty) return;
+    final name = widget.priorDestinationName.trim();
+    _shuttleOriginController.text = name;
+    _originGooglePlaceId = placeId;
+    _originMatchedText = name;
+  }
+
+  String _ferryPairKey() {
+    return '${_originGooglePlaceId.trim()}\n${_destinationGooglePlaceId.trim()}';
+  }
+
+  bool _ferryPairReady() {
+    final origin = _originGooglePlaceId.trim();
+    final destination = _destinationGooglePlaceId.trim();
+    return origin.isNotEmpty &&
+        destination.isNotEmpty &&
+        origin != destination;
+  }
+
+  String? _formTokenValue() {
+    try {
+      return Provider.of<UserProvider>(context, listen: false).token;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _maybeLookupFerryDuration() {
+    if (widget.readOnly || _storedTypeKey(_type) != 'ferry') return;
+    if (!_ferryPairReady() || _start == null) return;
+    final key = _ferryPairKey();
+    if (_ferrySettledPairs.contains(key) || _ferryLookupPair == key) return;
+    final token = _formTokenValue();
+    if (token == null || token.isEmpty) return;
+    _ferryLookupPair = key;
+    final generation = ++_ferryLookupGeneration;
+    _lookupFerryDuration(generation, key, _start!);
+  }
+
+  void _applyLookedUpDuration(int minutes) {
+    _setDurationFields(minutes);
+    if (_start != null) {
+      _end = _start!.toUtc().add(Duration(minutes: minutes));
+      _endChanged = true;
+    }
+    _startChanged = true;
+  }
+
+  Future<void> _lookupFerryDuration(
+    int generation,
+    String key,
+    DateTime departure,
+  ) async {
+    final token = _formTokenValue();
+    if (token == null || token.isEmpty) return;
+    PlanProvider? planProvider;
+    try {
+      planProvider = Provider.of<PlanProvider>(context, listen: false);
+    } catch (_) {
+      return;
+    }
+    final parts = key.split('\n');
+    if (parts.length != 2) return;
+    final result = await planProvider.ferryTransitDuration(
+      originGooglePlaceId: parts[0],
+      destinationGooglePlaceId: parts[1],
+      departureTime: departure,
+      token: token,
+    );
+    if (!mounted || generation != _ferryLookupGeneration) return;
+    if (_ferryPairKey() != key || _storedTypeKey(_type) != 'ferry') return;
+    if (result.status == 401) {
+      _ferryLookupPair = '';
+      await _endSession();
+      return;
+    }
+    if (result.status == 402) {
+      _ferryLookupPair = '';
+      setState(() => _applyLookedUpDuration(0));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.error ?? 'Insufficient AI credits')),
+      );
+      return;
+    }
+    _ferrySettledPairs.add(key);
+    final minutes = result.status == 200 && !result.noRoute
+        ? result.durationMinutes
+        : 0;
+    setState(() => _applyLookedUpDuration(minutes));
+  }
+
   void _clearEndpointPlaceIds() {
     _originGooglePlaceId = '';
     _destinationGooglePlaceId = '';
@@ -8133,6 +8307,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _destinationGooglePlaceId = '';
         _destinationMatchedText = '';
       }
+      _ferryLookupGeneration += 1;
+      _ferryLookupPair = '';
     });
   }
 
@@ -8387,6 +8563,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         ? span.end!.difference(span.start!).inMinutes
         : 0;
     final showOverride =
+        _storedTypeKey(_type) != 'ferry' &&
         _typeKeepsTravelEndpoints(_type) &&
         (_endpointSuppliesTimes || _timesOverridden);
     return Padding(
@@ -8981,7 +9158,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           _inputWidget(_ActivityInput.shuttleDestination),
         if (_inputApplies(_ActivityInput.location))
           _inputWidget(_ActivityInput.location),
-        if (_usesEndpointPair && _storedTypeKey(_type) == 'boating') ...[
+        if (_usesEndpointPair &&
+            (_storedTypeKey(_type) == 'boating' ||
+                _storedTypeKey(_type) == 'ferry')) ...[
           _boatingEndpointField(origin: true),
           _endpointZoneField(
             label: 'Origin time zone',

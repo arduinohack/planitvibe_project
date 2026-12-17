@@ -171,8 +171,8 @@ async function findFlightWithStops(planId, requested) {
       if (samePath(stops, requested)) return stops;
       continue;
     }
-    // Boating stores one origin Place ID and one destination Place ID.
-    if (type === 'boating') {
+    // Boating and Ferry store one origin Place ID and one destination Place ID.
+    if (type === 'boating' || type === 'ferry') {
       const stops = endpointPlaceStops(row);
       if (stops.length >= 2 && samePath(stops, requested)) return stops;
     }

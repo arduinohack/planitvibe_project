@@ -204,6 +204,7 @@ async function selectPlace({ userId, googlePlaceId, query, aiClient } = {}) {
 module.exports = {
   searchPlaces,
   selectPlace,
+  hasOwnKey,
   searchRequest,
   placesFromPayload,
   SEARCH_URL,

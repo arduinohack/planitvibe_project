@@ -7,6 +7,7 @@ const { canonicalMembershipRole } = require('../middleware/roleCheck');
 const { getAiClient } = require('../utils/aiProvider');
 const { INSUFFICIENT_MESSAGE } = require('../utils/aiCredits');
 const { searchPlaces, selectPlace } = require('../utils/placeAutocomplete');
+const { ferryTransitDuration } = require('../utils/ferryRoute');
 
 async function callerMaySearchPlaces(callerId) {
   if (!callerId) return false;
@@ -78,6 +79,41 @@ router.post('/select', authMiddleware, async (req, res) => {
     return res.json({ ok: true });
   } catch (err) {
     console.error('Place select error:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// POST /api/places/ferry-duration. Owner or Collaborator.
+// A usable ferry duration deducts 0.5. No route or an error does not.
+router.post('/ferry-duration', authMiddleware, async (req, res) => {
+  try {
+    const callerId = req.user.userId || req.user.id;
+    const allowed = await callerMaySearchPlaces(callerId);
+    if (!allowed) {
+      return res.status(403).json({
+        message: 'Only Owner or Collaborator can look up a ferry duration',
+      });
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    const aiClient = await getAiClient(req.user);
+    const result = await ferryTransitDuration({
+      userId: callerId,
+      originPlaceId: body.originGooglePlaceId,
+      destinationPlaceId: body.destinationGooglePlaceId,
+      departureTime: body.departureTime,
+      aiClient,
+    });
+    if (result.status !== 200) {
+      return res.status(result.status).json({ message: result.msg });
+    }
+    return res.json({
+      durationMinutes: result.durationMinutes,
+      noRoute: result.noRoute === true,
+    });
+  } catch (err) {
+    console.error('Ferry duration error:', err);
     return res.status(500).json({ message: 'Server error' });
   }
 });

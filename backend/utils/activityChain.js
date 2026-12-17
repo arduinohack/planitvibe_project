@@ -232,6 +232,24 @@ async function saveChainRow(row, eventNum, callerId) {
   if (timeChanged) await recordActivityRevision(doc, 'update', callerId);
 }
 
+// The activity a new row is inserted after, in stored order.
+async function placementPredecessor(planId, { insertAfterId, insertBeforeId } = {}) {
+  const rows = await Event.find({ planId }).select(
+    '_id eventNum destination destinationGooglePlaceId',
+  ).lean();
+  rows.sort(compareStoredOrder);
+  if (insertAfterId) {
+    return rows.find((row) => String(row._id) === String(insertAfterId)) || null;
+  }
+  if (insertBeforeId) {
+    const index = rows.findIndex((row) => String(row._id) === String(insertBeforeId));
+    if (index > 0) return rows[index - 1];
+    return null;
+  }
+  if (rows.length) return rows[rows.length - 1];
+  return null;
+}
+
 // The row just before a new activity in stored order. Its end, or its start.
 // With no timed predecessor, 8:30 AM on the earliest day in the plan zone.
 async function placementStart(planId, { insertAfterId, insertBeforeId } = {}) {
@@ -311,6 +329,7 @@ async function applyActivityMove({ planId, movedId, activityIds, callerId }) {
 
 module.exports = {
   activityOrderError,
+  placementPredecessor,
   placementStart,
   cascadeStored,
   applyActivityMove,

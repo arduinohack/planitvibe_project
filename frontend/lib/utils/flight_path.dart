@@ -25,10 +25,13 @@ bool activityIsBoating(Activity activity) {
   return stored.trim().toLowerCase() == 'boating';
 }
 
-/// Origin then destination when a Boating activity has two different Place IDs.
-/// Missing either ID, or the same ID twice, omits the path.
-List<FlightStop> boatingPathStops(Activity activity) {
-  if (!activityIsBoating(activity)) return const [];
+bool activityIsFerry(Activity activity) {
+  final label = activity.typeLabel.trim();
+  final stored = label.isNotEmpty ? label : activity.type.name;
+  return stored.trim().toLowerCase() == 'ferry';
+}
+
+List<FlightStop> _endpointPlaceStops(Activity activity) {
   final originId = activity.originGooglePlaceId.trim();
   final destinationId = activity.destinationGooglePlaceId.trim();
   if (originId.isEmpty || destinationId.isEmpty || originId == destinationId) {
@@ -46,6 +49,19 @@ List<FlightStop> boatingPathStops(Activity activity) {
       key: 'place:$destinationId',
     ),
   ];
+}
+
+/// Origin then destination when a Boating activity has two different Place IDs.
+/// Missing either ID, or the same ID twice, omits the path.
+List<FlightStop> boatingPathStops(Activity activity) {
+  if (!activityIsBoating(activity)) return const [];
+  return _endpointPlaceStops(activity);
+}
+
+/// Geodesic path for Boating or Ferry when the two Place IDs differ.
+List<FlightStop> placePairPathStops(Activity activity) {
+  if (!activityIsBoating(activity) && !activityIsFerry(activity)) return const [];
+  return _endpointPlaceStops(activity);
 }
 
 FlightStop? _flightStop(String code, String name) {

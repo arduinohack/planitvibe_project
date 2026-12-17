@@ -463,4 +463,63 @@ describe('activityTypeFields', () => {
     expect(edited.originGooglePlaceId).toBe('');
     expect(edited.destinationGooglePlaceId).toBe('place-nassau');
   });
+
+  test('ferry keeps endpoint place ids with the origin pair and clears them on drive', () => {
+    expect(ACTIVITY_TYPES).toContain('ferry');
+    expect(specificFieldsFor('ferry')).toEqual(expect.arrayContaining([
+      'origin',
+      'destination',
+      'originGooglePlaceId',
+      'destinationGooglePlaceId',
+      'originTimeZone',
+      'destinationTimeZone',
+    ]));
+    expect(specificFieldsFor('ferry')).not.toContain('confirmation');
+    expect(specificFieldsFor('ferry')).not.toContain('roomNumber');
+    expect(specificFieldsFor('ferry')).not.toContain('gate');
+    expect(assertTypeRequirements('ferry', {})).toBeNull();
+    expect(assertTypeRequirements('ferry', { originTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('ferry', {
+      originTimeZone: 'UTC',
+      destinationTimeZone: 'America/New_York',
+    })).toBeNull();
+
+    const ferry = {
+      type: 'ferry',
+      name: 'Crossing',
+      origin: 'Pier 52',
+      destination: 'Island',
+      originGooglePlaceId: 'place-pier',
+      destinationGooglePlaceId: 'place-island',
+    };
+    for (const type of ['train_ferry', 'shuttle', 'cruise', 'boating']) {
+      const next = applyTypeChange(ferry, type, {});
+      expect(next.originGooglePlaceId).toBe('place-pier');
+      expect(next.destinationGooglePlaceId).toBe('place-island');
+      const back = applyTypeChange(next, 'ferry', {});
+      expect(back.originGooglePlaceId).toBe('place-pier');
+      expect(back.destinationGooglePlaceId).toBe('place-island');
+    }
+    const driving = applyTypeChange(ferry, 'drive', {});
+    expect(driving.originGooglePlaceId).toBeUndefined();
+    expect(driving.destinationGooglePlaceId).toBeUndefined();
+    expect(driving.origin).toBeUndefined();
+    const dining = applyTypeChange(ferry, 'dining', {});
+    expect(dining.originGooglePlaceId).toBeUndefined();
+    expect(dining.destinationGooglePlaceId).toBeUndefined();
+
+    const fromFlight = applyTypeChange({
+      type: 'flight',
+      name: 'AA 100',
+      legs: [{
+        origin: 'Pier 52',
+        destination: 'Island',
+        originTimeZone: 'UTC',
+        destinationTimeZone: 'America/New_York',
+      }],
+    }, 'ferry', {});
+    expect(fromFlight.origin).toBe('Pier 52');
+    expect(fromFlight.destination).toBe('Island');
+    expect(fromFlight.originGooglePlaceId).toBeUndefined();
+  });
 });
