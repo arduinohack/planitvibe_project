@@ -205,13 +205,13 @@ router.post('/register', registerLimiter, async (req, res) => {
       });
     }
 
-    const pendingInvite = await Invitation.findOne({
-      status: 'pending',
-      email: { $regex: `^${escapeRegex(inviteEmail)}$`, $options: 'i' },
-    }).select('_id');
-    if (!pendingInvite) {
-      return res.status(403).json({ msg: 'Signup is by invitation.' });
-    }
+    //const pendingInvite = await Invitation.findOne({
+    //  status: 'pending',
+    //  email: { $regex: `^${escapeRegex(inviteEmail)}$`, $options: 'i' },
+    //}).select('_id');
+    //if (!pendingInvite) {
+    //  return res.status(403).json({ msg: 'Signup is by invitation.' });
+    //}
 
     if (req.body.termsAccepted !== true) {
       logger.error('Terms were not accepted', {
