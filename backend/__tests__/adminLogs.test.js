@@ -431,7 +431,14 @@ describe('admin user search', () => {
       'ken@example.com',
     ]);
     const ken = found.body.users.find((user) => user.email === 'ken@example.com');
-    expect(Object.keys(ken).sort()).toEqual(['_id', 'email', 'firstName', 'lastName', 'role']);
+    expect(Object.keys(ken).sort()).toEqual([
+      '_id',
+      'createdAt',
+      'email',
+      'firstName',
+      'lastName',
+      'role',
+    ]);
     expect(ken).toMatchObject({
       firstName: 'Ken',
       lastName: 'Allen',
@@ -453,6 +460,35 @@ describe('admin user search', () => {
       .set('Authorization', `Bearer ${ada.token}`);
     expect(dotted.status).toBe(200);
     expect(dotted.body.users.map((user) => user.email)).toEqual(['a.b@example.com']);
+  });
+
+  test('an empty query returns the newest accounts and omits secrets', async () => {
+    const ada = await registerAndLogin();
+    await User.updateOne({ _id: ada.userId }, { $set: { role: 'admin' } });
+    await User.create({
+      firstName: 'Ken',
+      lastName: 'Allen',
+      email: 'ken@example.com',
+      password: 'password1',
+      role: 'member',
+      resetToken: 'reset-secret',
+      createdAt: new Date('2026-01-02T00:00:00.000Z'),
+    });
+
+    const found = await request(app)
+      .get('/api/admin/users')
+      .query({ q: '' })
+      .set('Authorization', `Bearer ${ada.token}`);
+    expect(found.status).toBe(200);
+    expect(found.body.users.length).toBeGreaterThan(0);
+    expect(found.body.users.length).toBeLessThanOrEqual(20);
+    const ken = found.body.users.find((user) => user.email === 'ken@example.com');
+    expect(ken.createdAt).toBe('2026-01-02T00:00:00.000Z');
+    expect(ken.password).toBeUndefined();
+    expect(ken.resetToken).toBeUndefined();
+    expect(JSON.stringify(found.body)).not.toContain('password1');
+    expect(JSON.stringify(found.body)).not.toContain('reset-secret');
+    expect(JSON.stringify(found.body)).not.toContain(ada.token);
   });
 
   test('a user search shorter than two characters is empty', async () => {

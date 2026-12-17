@@ -41,14 +41,17 @@ function escapeRegex(value) {
 router.get('/users', async (req, res) => {
   try {
     const q = String(req.query.q == null ? '' : req.query.q).trim();
-    if (q.length < 2) {
+    // One character stays empty so the account typeahead does not search early.
+    // An empty query is the first page: newest 20 accounts.
+    if (q.length === 1) {
       return res.json({ users: [] });
     }
-    const rows = await User.find({
-      email: { $regex: escapeRegex(q), $options: 'i' },
-    })
-      .select('email firstName lastName role')
-      .sort({ email: 1 })
+    const filtering = q.length >= 2;
+    const rows = await User.find(filtering
+      ? { email: { $regex: escapeRegex(q), $options: 'i' } }
+      : {})
+      .select('email firstName lastName role createdAt')
+      .sort(filtering ? { email: 1 } : { createdAt: -1, email: 1 })
       .limit(20)
       .lean();
     const users = rows.map((user) => ({
@@ -57,6 +60,7 @@ router.get('/users', async (req, res) => {
       firstName: user.firstName,
       lastName: user.lastName,
       role: user.role,
+      createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : null,
     }));
     res.json({ users });
   } catch (err) {
