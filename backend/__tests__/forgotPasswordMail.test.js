@@ -53,6 +53,7 @@ describe('forgot-password mail', () => {
         lastName: 'Lovelace',
         email: 'ada@example.com',
         password: 'password1',
+        termsAccepted: true
       });
     await clearRegisterInvite('ada@example.com');
     expect(registerRes.status).toBe(201);

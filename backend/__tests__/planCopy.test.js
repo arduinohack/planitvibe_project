@@ -57,6 +57,7 @@ async function registerAndLogin(email, firstName) {
       lastName: 'Lovelace',
       email,
       password: 'password1',
+      termsAccepted: true
     });
   await clearRegisterInvite(email);
   expect(registerRes.status).toBe(201);

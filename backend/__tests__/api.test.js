@@ -23,7 +23,7 @@ async function registerAndLogin({ firstName, lastName, email, password }) {
   await allowRegister(email);
   const registerRes = await request(app)
     .post('/api/auth/register')
-    .send({ firstName, lastName, email, password });
+    .send({ firstName, lastName, email, password, termsAccepted: true });
   await clearRegisterInvite(email);
   const loginRes = await request(app)
     .post('/api/auth/login')
@@ -81,6 +81,7 @@ describe('auth', () => {
         lastName: 'Lovelace',
         email: 'ada@example.com',
         password: 'password1',
+        termsAccepted: true
       });
     expect(missing.status).toBe(403);
     expect(missing.body.msg).toBe('Signup is by invitation.');
@@ -101,6 +102,7 @@ describe('auth', () => {
         lastName: 'Lovelace',
         email: 'ada@example.com',
         password: 'password1',
+        termsAccepted: true
       });
     expect(rejected.status).toBe(403);
     expect(rejected.body.msg).toBe('Signup is by invitation.');
@@ -124,6 +126,7 @@ describe('auth', () => {
         lastName: 'Lovelace',
         email: 'ada@example.com',
         password: 'password1',
+        termsAccepted: true
       });
     expect(registered.status).toBe(201);
     const user = await User.findOne({ email: 'ada@example.com' });
@@ -138,6 +141,7 @@ describe('auth', () => {
         lastName: 'Lovelace',
         email: 'ada@example.com',
         password: 'password1',
+        termsAccepted: true
       });
     expect(again.status).toBe(400);
     expect(again.body.msg).toBe('User already exists with this email');
@@ -663,6 +667,7 @@ describe('invites', () => {
         lastName: 'Person',
         email,
         password: 'password2',
+        termsAccepted: true
       });
     expect(registerRes.status).toBe(201);
     const stored = await Invitation.findById(again.body.invitation._id);

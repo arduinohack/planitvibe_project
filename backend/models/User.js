@@ -82,7 +82,10 @@ const userSchema = new mongoose.Schema({
     enum: ['cmap', 'navionics', 'google_maps'],
     default: 'cmap',
   },
-  createdAt: { type: Date, default: Date.now }
+  createdAt: { type: Date, default: Date.now },
+  // Set only when a new account accepts the Terms. Older accounts stay blank.
+  termsAcceptedAt: { type: Date },
+  termsVersion: { type: String }
 });
 
 function hideStoredAiKey(_doc, ret) {

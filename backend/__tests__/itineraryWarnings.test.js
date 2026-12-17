@@ -42,6 +42,7 @@ async function registerAndLogin(email) {
       lastName: 'Lovelace',
       email,
       password: 'password1',
+      termsAccepted: true
     });
   await clearRegisterInvite(email);
   expect(registerRes.status).toBe(201);
@@ -334,6 +335,7 @@ describe('GET /api/plans/:planId/itinerary warnings', () => {
         lastName: 'Guest',
         email: 'gus-warn@example.com',
         password: 'password1',
+        termsAccepted: true
       });
     await clearRegisterInvite('gus-warn@example.com');
     expect(registerRes.status).toBe(201);

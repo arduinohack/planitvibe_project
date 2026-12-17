@@ -84,6 +84,7 @@ describe('auth rate limits', () => {
         lastName: 'Lovelace',
         email,
         password: 'password1',
+        termsAccepted: true
       });
     await clearRegisterInvite(email);
     expect(registerRes.status).toBe(201);
@@ -102,6 +103,7 @@ describe('auth rate limits', () => {
       lastName: 'Lovelace',
       email: 'ada-burst@example.com',
       password: 'password1',
+      termsAccepted: true
     }, 6, '203.0.113.30');
 
     for (const res of responses.slice(0, 5)) {
@@ -140,6 +142,7 @@ describe('auth rate limits', () => {
       lastName: 'Lovelace',
       email: 'ada-other-ip@example.com',
       password: 'password1',
+      termsAccepted: true
     };
     const blocked = (await postTimes('/api/auth/register', body, 6, '203.0.113.60'))[5];
     expect(blocked.status).toBe(429);
@@ -154,6 +157,7 @@ describe('auth rate limits', () => {
       lastName: 'Lovelace',
       email: 'ada-routes@example.com',
       password: 'password1',
+      termsAccepted: true
     }, 6, '203.0.113.70'))[5];
     expect(blocked.status).toBe(429);
 

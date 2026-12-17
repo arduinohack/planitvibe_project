@@ -21,6 +21,7 @@ function registerBody(email) {
     lastName: 'Lovelace',
     email,
     password: 'password1',
+    termsAccepted: true
   };
 }
 

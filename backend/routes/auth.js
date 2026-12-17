@@ -37,6 +37,7 @@ const { checkTurnstile } = require('../utils/turnstile');
 
 const INVITE_REQUEST_EMAIL = 'ken@eratespecialists.com';
 const INVITE_REQUEST_SMS = '+14044081476';
+const TERMS_VERSION = 'beta-2026-12-16';
 
 function noteSupportAccount(req, { actorUserId, actorEmail } = {}) {
   const noted = {};
@@ -212,6 +213,17 @@ router.post('/register', registerLimiter, async (req, res) => {
       return res.status(403).json({ msg: 'Signup is by invitation.' });
     }
 
+    if (req.body.termsAccepted !== true) {
+      logger.error('Terms were not accepted', {
+        userId: userId,
+        event: 'AuthRegister',
+        context: { email: email },
+      });
+      return res.status(400).json({
+        message: 'You must accept the Terms and Privacy Policy',
+      });
+    }
+
     // Create user (UUID for _id). User pre-save hashes the password once.
     const newUserId = uuidv4();
     const verifyNow = mustVerifyEmail();
@@ -229,6 +241,8 @@ router.post('/register', registerLimiter, async (req, res) => {
       emailVerified: verifyNow ? false : true,
       emailVerifyToken: issued ? issued.hash : undefined,
       emailVerifyExpires: issued ? issued.expires : undefined,
+      termsAcceptedAt: new Date(),
+      termsVersion: TERMS_VERSION,
     });
     logger.info('Saving new user', {
       userId: newUserId,

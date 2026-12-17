@@ -23,7 +23,7 @@ async function registerAndLogin({ firstName, lastName, email }) {
   await allowRegister(email);
   const registerRes = await request(app)
     .post('/api/auth/register')
-    .send({ firstName, lastName, email, password: 'password1' });
+    .send({ firstName, lastName, email, password: 'password1', termsAccepted: true });
   await clearRegisterInvite(email);
   expect(registerRes.status).toBe(201);
   const loginRes = await request(app)

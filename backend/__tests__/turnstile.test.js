@@ -38,6 +38,7 @@ function registerBody(email, extra = {}) {
     email,
     password: 'password1',
     ...extra,
+    termsAccepted: true
   };
 }
 

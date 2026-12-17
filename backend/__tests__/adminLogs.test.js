@@ -34,6 +34,7 @@ async function registerAndLogin(extra = {}) {
     email: 'ada@example.com',
     password: 'password1',
     ...extra,
+    termsAccepted: true
   };
   await allowRegister(body.email);
   const registerRes = await request(app)

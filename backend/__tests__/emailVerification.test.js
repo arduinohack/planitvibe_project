@@ -45,6 +45,7 @@ async function register(email) {
     lastName: 'Lovelace',
     email,
     password: 'password1',
+    termsAccepted: true
   });
   await clearRegisterInvite(email);
   return res;
