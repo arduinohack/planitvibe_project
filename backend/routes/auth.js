@@ -680,6 +680,12 @@ router.patch('/users/:userId', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'timeFormat must be 12 or 24' });
     }
     if (timeFormat.present) user.timeFormat = timeFormat.value;
+    if (Object.prototype.hasOwnProperty.call(updates, 'welcomeDismissed')) {
+      if (typeof updates.welcomeDismissed !== 'boolean') {
+        return res.status(400).json({ message: 'welcomeDismissed must be true or false' });
+      }
+      user.welcomeDismissed = updates.welcomeDismissed;
+    }
     if (Object.prototype.hasOwnProperty.call(updates, 'boatNavigation')) {
       const chart = String(updates.boatNavigation || '').trim().toLowerCase();
       if (chart !== 'cmap' && chart !== 'navionics' && chart !== 'google_maps') {

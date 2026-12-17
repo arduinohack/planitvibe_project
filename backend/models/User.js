@@ -76,6 +76,9 @@ const userSchema = new mongoose.Schema({
   temperatureUnit: { type: String, enum: ['f', 'c'], default: 'f' },
   // Default clock for new plans and for screens that are not inside a plan.
   timeFormat: { type: String, enum: ['12', '24'], default: '12' },
+  // Welcome dialog on the plan list. False until the person checks
+  // "Don't show me this again".
+  welcomeDismissed: { type: Boolean, default: false },
   // Chart opened from a Boating activity. cmap is the free C-MAP web viewer.
   boatNavigation: {
     type: String,

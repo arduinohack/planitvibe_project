@@ -114,6 +114,9 @@ class User {
   /// cmap, navionics, or google_maps. Missing values are cmap.
   final String boatNavigation;
 
+  /// True after the person checks "Don't show me this again" on the welcome dialog.
+  final bool welcomeDismissed;
+
   User({
     required this.id,
     required this.firstName,
@@ -127,6 +130,7 @@ class User {
     this.temperatureUnit = 'f',
     this.timeFormat = '12',
     this.boatNavigation = 'cmap',
+    this.welcomeDismissed = false,
   });
 
   // From JSON (for API responses)
@@ -147,6 +151,7 @@ class User {
       temperatureUnit: _temperatureUnit(json['temperatureUnit']),
       timeFormat: _timeFormat(json['timeFormat']),
       boatNavigation: boatNavigationValue(json['boatNavigation']?.toString()),
+      welcomeDismissed: _boolOr(json['welcomeDismissed'], false),
     );
   }
 
@@ -162,6 +167,7 @@ class User {
       'temperatureUnit': temperatureUnit,
       'timeFormat': timeFormat,
       'boatNavigation': boatNavigation,
+      'welcomeDismissed': welcomeDismissed,
     };
   }
 
@@ -179,6 +185,7 @@ class User {
     String? temperatureUnit,
     String? timeFormat,
     String? boatNavigation,
+    bool? welcomeDismissed,
   }) {
     return User(
       id: id ?? this.id,
@@ -194,6 +201,7 @@ class User {
       temperatureUnit: temperatureUnit ?? this.temperatureUnit,
       timeFormat: timeFormat ?? this.timeFormat,
       boatNavigation: boatNavigation ?? this.boatNavigation,
+      welcomeDismissed: welcomeDismissed ?? this.welcomeDismissed,
     );
   }
 }

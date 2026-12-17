@@ -23,6 +23,13 @@ import '../models/user.dart'; // For UserRole enum
 const String userGuidePdfUrl =
     'https://staging.planitvibe.com/PlanItVibe-User-Guide.pdf';
 
+const String welcomeDialogTitle =
+    'Welcome to PlanItVibe Beta Test - Lets Start Planning';
+
+const String welcomeDismissLabel = "Don't show me this again";
+
+const String _betaSiteUrl = 'https://staging.planitvibe.com';
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -33,11 +40,147 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _loaded = false;
   bool _resending = false;
+  bool _welcomeOffered = false;
+  Animation<double>? _welcomeCover;
+  AnimationStatusListener? _welcomeCoverListener;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadPlans());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadPlans();
+      _offerWelcome();
+    });
+  }
+
+  @override
+  void dispose() {
+    _stopWelcomeWatch();
+    super.dispose();
+  }
+
+  void _stopWelcomeWatch() {
+    final animation = _welcomeCover;
+    final listener = _welcomeCoverListener;
+    if (animation != null && listener != null) {
+      animation.removeStatusListener(listener);
+    }
+    _welcomeCover = null;
+    _welcomeCoverListener = null;
+  }
+
+  /// Show once per visit to the plan list, after any page opened on top of it
+  /// (such as the invitations inbox) has closed.
+  void _offerWelcome() {
+    if (!mounted || _welcomeOffered) return;
+    final user = Provider.of<UserProvider>(context, listen: false).currentUser;
+    if (user == null || user.welcomeDismissed) return;
+    final secondary = ModalRoute.of(context)?.secondaryAnimation;
+    if (secondary == null || secondary.status == AnimationStatus.dismissed) {
+      _welcomeOffered = true;
+      _showWelcome();
+      return;
+    }
+    _stopWelcomeWatch();
+    _welcomeCover = secondary;
+    _welcomeCoverListener = (status) {
+      if (status != AnimationStatus.dismissed) return;
+      _stopWelcomeWatch();
+      if (!mounted || _welcomeOffered) return;
+      final current = Provider.of<UserProvider>(context, listen: false).currentUser;
+      if (current == null || current.welcomeDismissed) return;
+      _welcomeOffered = true;
+      _showWelcome();
+    };
+    secondary.addStatusListener(_welcomeCoverListener!);
+  }
+
+  Future<void> _showWelcome() async {
+    if (!mounted) return;
+    var hideNextTime = false;
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text(welcomeDialogTitle),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'The beta site is '),
+                          const TextSpan(
+                            text: _betaSiteUrl,
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const TextSpan(
+                            text: '. Bookmark it as a favorite in your browser.',
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Open the User Guide:'),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        alignment: Alignment.centerLeft,
+                      ),
+                      onPressed: _openUserGuide,
+                      child: const Text(userGuidePdfUrl),
+                    ),
+                    const Text(
+                      'You can also reach it anytime from the App Menu.',
+                    ),
+                    const SizedBox(height: 12),
+                    const Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(text: 'To begin, tap the '),
+                          TextSpan(
+                            text: '+ New Plan',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          TextSpan(
+                            text: ' button to create your first plan.',
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: hideNextTime,
+                      title: const Text(welcomeDismissLabel),
+                      onChanged: (checked) {
+                        setDialogState(() => hideNextTime = checked ?? false);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (!mounted || !hideNextTime) return;
+    await userProvider.updateUser({'welcomeDismissed': true});
   }
 
   Future<void> _loadPlans() async {

@@ -150,34 +150,37 @@ settingsRouter.put('/me/ai-settings', async (req, res) => {
 });
 
 // GET /api/users/me and GET /api/users/me/ai-credits. Balance plus the membership tier.
-async function sendCreditStatus(req, res) {
+async function sendCreditStatus(req, res, { profile = false } = {}) {
   try {
     const userId = callerId(req);
     if (!userId) return res.status(401).json({ message: 'No token, authorization denied' });
     const user = await User.findById(userId)
-      .select('tier subscriptionStatus subscribedAt plusCurrentPeriodEnd timeFormat')
+      .select('tier subscriptionStatus subscribedAt plusCurrentPeriodEnd timeFormat welcomeDismissed')
       .lean();
     if (!user) return res.status(404).json({ message: 'User not found' });
     const [balances, summary] = await Promise.all([
       getCreditBalances(userId),
       accessSummary(userId),
     ]);
-    return res.json({
+    const body = {
       aiCredits: balances.aiCredits,
       monthlyCredits: balances.monthlyCredits,
       purchasedCredits: balances.purchasedCredits,
       timeFormat: timeFormatOr12(user.timeFormat),
       ...summary,
       ...subscriptionStatusFields(user, balances),
-    });
+    };
+    // The plan list reads this flag. The credits route stays the balance payload.
+    if (profile) body.welcomeDismissed = user.welcomeDismissed === true;
+    return res.json(body);
   } catch (err) {
     console.error('AI credits read failed');
     return res.status(500).json({ message: 'Server error' });
   }
 }
 
-settingsRouter.get('/me', sendCreditStatus);
-settingsRouter.get('/me/ai-credits', sendCreditStatus);
+settingsRouter.get('/me', (req, res) => sendCreditStatus(req, res, { profile: true }));
+settingsRouter.get('/me/ai-credits', (req, res) => sendCreditStatus(req, res));
 
 function usageCreditCost(row) {
   if (row.usedUserKey !== false || row.success !== true) return 0;

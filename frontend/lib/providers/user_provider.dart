@@ -761,6 +761,9 @@ class UserProvider extends ChangeNotifier {
           boatNavigation: updates['boatNavigation'] is String
               ? updates['boatNavigation'] as String
               : _currentUser!.boatNavigation,
+          welcomeDismissed: updates['welcomeDismissed'] is bool
+              ? updates['welcomeDismissed'] as bool
+              : _currentUser!.welcomeDismissed,
         );
         notifyListeners();
       }
