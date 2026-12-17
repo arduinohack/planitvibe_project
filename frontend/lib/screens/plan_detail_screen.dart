@@ -1515,6 +1515,24 @@ class _PinnedItineraryBar extends SliverPersistentHeaderDelegate {
   }
 }
 
+/// Room name under a day header. The left inset keeps it under the day.
+class ItineraryRoomHeader extends StatelessWidget {
+  final String label;
+
+  const ItineraryRoomHeader({super.key, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
 class PlanDetailScreen extends StatefulWidget {
   final Plan plan;
 
@@ -2559,6 +2577,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     required bool canChange,
     required Set<String> hiddenFields,
   }) {
+    final nestRooms = activities.any(
+      (activity) => storedRoomName(activity.roomName) != null,
+    );
     if (daySpan.isEmpty) {
       return _eventRoomSections(
         dayNumber: 1,
@@ -2570,6 +2591,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         selectedRoom: selectedRoom,
         canChange: canChange,
         hiddenFields: hiddenFields,
+        nested: nestRooms,
       );
     }
     final widgets = <Widget>[];
@@ -2592,19 +2614,21 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         );
         continue;
       }
-      widgets.addAll(
-        _eventRoomSections(
-          dayNumber: day.number,
-          indexes: indexes,
-          activities: activities,
-          shownTimes: shownTimes,
-          planZone: planZone,
-          roomLabel: roomLabel,
-          selectedRoom: selectedRoom,
-          canChange: canChange,
-          hiddenFields: hiddenFields,
-        ),
+      final sections = _eventRoomSections(
+        dayNumber: day.number,
+        indexes: indexes,
+        activities: activities,
+        shownTimes: shownTimes,
+        planZone: planZone,
+        roomLabel: roomLabel,
+        selectedRoom: selectedRoom,
+        canChange: canChange,
+        hiddenFields: hiddenFields,
+        nested: nestRooms,
       );
+      if (sections.isEmpty) continue;
+      if (nestRooms) widgets.add(_itineraryDayHeader(day.label));
+      widgets.addAll(sections);
     }
     return widgets;
   }
@@ -2619,6 +2643,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     required String? selectedRoom,
     required bool canChange,
     required Set<String> hiddenFields,
+    required bool nested,
   }) {
     final groups = eventRoomGroups(
       dayNumber: dayNumber,
@@ -2637,6 +2662,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             planZone: planZone,
             canChange: canChange,
             hiddenFields: hiddenFields,
+            nested: nested,
           ),
     ];
   }
@@ -2649,20 +2675,29 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     required String planZone,
     required bool canChange,
     required Set<String> hiddenFields,
+    required bool nested,
   }) {
     final indexes = group.indexes;
-    final blocks = <Widget>[_itineraryDayHeader(group.header)];
+    final activityPad = nested ? const EdgeInsets.only(left: 24) : EdgeInsets.zero;
+    final blocks = <Widget>[
+      nested
+          ? ItineraryRoomHeader(label: group.title)
+          : _itineraryDayHeader(group.header),
+    ];
     if (!canChange) {
       for (final index in indexes) {
         blocks.add(
-          _activityBlock(
-            blockKey: ValueKey('guest-$dayNumber-$index'),
-            activity: activities[index],
-            times: shownTimes[index],
-            dayHeader: null,
-            planZone: planZone,
-            canChange: false,
-            hiddenFields: hiddenFields,
+          Padding(
+            padding: activityPad,
+            child: _activityBlock(
+              blockKey: ValueKey('guest-$dayNumber-$index'),
+              activity: activities[index],
+              times: shownTimes[index],
+              dayHeader: null,
+              planZone: planZone,
+              canChange: false,
+              hiddenFields: hiddenFields,
+            ),
           ),
         );
       }
@@ -2672,35 +2707,38 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       );
     }
     blocks.add(
-      ReorderableListView.builder(
-        key: ValueKey('day-$dayNumber-room-${group.roomName ?? ''}'),
-        shrinkWrap: true,
-        primary: false,
-        physics: const NeverScrollableScrollPhysics(),
-        buildDefaultDragHandles: false,
-        itemCount: indexes.length,
-        onReorderItem: (oldIndex, newIndex) {
-          _reorderWithinSlots(indexes, oldIndex, newIndex);
-        },
-        itemBuilder: (context, localIndex) {
-          final index = indexes[localIndex];
-          final activity = activities[index];
-          final activityId = activity.id;
-          return _activityBlock(
-            blockKey: ValueKey(
-              activityId == null || activityId.isEmpty
-                  ? 'activity-$dayNumber-$index'
-                  : activityId,
-            ),
-            activity: activity,
-            times: shownTimes[index],
-            dayHeader: null,
-            planZone: planZone,
-            canChange: true,
-            hiddenFields: hiddenFields,
-            dragIndex: localIndex,
-          );
-        },
+      Padding(
+        padding: activityPad,
+        child: ReorderableListView.builder(
+          key: ValueKey('day-$dayNumber-room-${group.roomName ?? ''}'),
+          shrinkWrap: true,
+          primary: false,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          itemCount: indexes.length,
+          onReorderItem: (oldIndex, newIndex) {
+            _reorderWithinSlots(indexes, oldIndex, newIndex);
+          },
+          itemBuilder: (context, localIndex) {
+            final index = indexes[localIndex];
+            final activity = activities[index];
+            final activityId = activity.id;
+            return _activityBlock(
+              blockKey: ValueKey(
+                activityId == null || activityId.isEmpty
+                    ? 'activity-$dayNumber-$index'
+                    : activityId,
+              ),
+              activity: activity,
+              times: shownTimes[index],
+              dayHeader: null,
+              planZone: planZone,
+              canChange: true,
+              hiddenFields: hiddenFields,
+              dragIndex: localIndex,
+            );
+          },
+        ),
       ),
     );
     return Column(
@@ -3942,14 +3980,18 @@ List<PlanPdfRow> _eventPdfRows({
   String timeFormat = '24',
 }) {
   final shownTimes = _shownActivityTimes(activities);
+  final nestRooms = activities.any(
+    (activity) => storedRoomName(activity.roomName) != null,
+  );
   final rows = <PlanPdfRow>[];
-  void addIndexes(int dayNumber, List<int> indexes) {
+  void addIndexes(int dayNumber, List<int> indexes, String? dayLabel) {
     final groups = eventRoomGroups(
       dayNumber: dayNumber,
       roomLabel: roomLabel,
       indexes: indexes,
       roomNames: [for (final activity in activities) activity.roomName],
     );
+    var openedDay = false;
     for (final group in groups) {
       for (var local = 0; local < group.indexes.length; local++) {
         final index = group.indexes[local];
@@ -3957,26 +3999,35 @@ List<PlanPdfRow> _eventPdfRows({
           _pdfActivityRow(
             activities[index],
             shownTimes[index],
-            local == 0 ? group.header : null,
+            nestRooms
+                ? (openedDay ? null : dayLabel)
+                : (local == 0 ? group.header : null),
             planZone,
+            roomHeader: nestRooms && local == 0 ? group.title : null,
             hiddenFields: hiddenFields,
             map: _pdfMapArt(activities[index], mapsByPlace, flightMaps),
             detailsRichText: detailsRichText,
             timeFormat: timeFormat,
           ),
         );
+        openedDay = true;
       }
     }
   }
 
   final daySpan = _daySpan(activities, shownTimes, planZone);
   if (daySpan.isEmpty) {
-    addIndexes(1, [for (var index = 0; index < activities.length; index++) index]);
+    addIndexes(
+      1,
+      [for (var index = 0; index < activities.length; index++) index],
+      null,
+    );
     return rows;
   }
   final dayIndexes = _dayIndexes(activities, shownTimes, daySpan, planZone);
   for (var dayIndex = 0; dayIndex < daySpan.length; dayIndex++) {
-    addIndexes(daySpan[dayIndex].number, dayIndexes[dayIndex]);
+    final day = daySpan[dayIndex];
+    addIndexes(day.number, dayIndexes[dayIndex], nestRooms ? day.label : null);
   }
   return rows;
 }
@@ -4011,6 +4062,7 @@ PlanPdfRow _pdfActivityRow(
   _ShownActivityTimes times,
   String? dayHeader,
   String planZone, {
+  String? roomHeader,
   Set<String> hiddenFields = const {},
   _PdfMapArt map = const _PdfMapArt(),
   bool detailsRichText = false,
@@ -4021,6 +4073,7 @@ PlanPdfRow _pdfActivityRow(
       : activity.typeLabel.trim();
   return PlanPdfRow(
     dayHeader: dayHeader,
+    roomHeader: roomHeader,
     type: activityTypeLabel(storedType),
     name: activity.name.trim(),
     start: _pdfClock(

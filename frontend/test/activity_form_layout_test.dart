@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:planitvibe_frontend/models/activity.dart';
 import 'package:planitvibe_frontend/models/activity_type.dart';
+import 'package:planitvibe_frontend/models/airline.dart';
 import 'package:planitvibe_frontend/providers/plan_provider.dart';
 import 'package:planitvibe_frontend/providers/user_provider.dart';
 import 'package:planitvibe_frontend/screens/plan_detail_screen.dart';
+import 'package:planitvibe_frontend/utils/airline_catalog.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -201,6 +203,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('New (Dining)'), findsOneWidget);
+    expect(find.text('Find\nName'), findsOneWidget);
+    expect(find.text('Change\nName'), findsNothing);
     expect(find.text('Name'), findsWidgets);
     for (final label in [
       'Identity',
@@ -249,8 +253,27 @@ void main() {
     expect(find.byTooltip('Clear'), findsNWidgets(2));
     expect(find.byIcon(Icons.close), findsNWidgets(2));
     expect(find.text('Clear'), findsNothing);
-    expect(tester.getSize(find.byKey(const ValueKey('duration-hours'))).width, lessThan(50));
-    expect(tester.getSize(find.byKey(const ValueKey('duration-minutes'))).width, lessThan(60));
+    final durationHours = tester.widget<TextField>(
+      find.byKey(const ValueKey('duration-hours')),
+    );
+    final durationMinutes = tester.widget<TextField>(
+      find.byKey(const ValueKey('duration-minutes')),
+    );
+    expect(durationHours.style?.fontSize, 14);
+    expect(durationMinutes.style?.fontSize, 14);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock'))).style?.fontSize,
+      durationHours.style?.fontSize,
+    );
+    expect(tester.getSize(find.byKey(const ValueKey('duration-hours'))).width, 48);
+    expect(tester.getSize(find.byKey(const ValueKey('duration-minutes'))).width, 72);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('duration-hours')),
+        matching: find.byType(InputDecorator),
+      ),
+      findsOneWidget,
+    );
 
     final details = tester.widget<TextField>(
       find.byKey(const ValueKey('activity-details')),
@@ -293,9 +316,15 @@ void main() {
     await pumpEdit(tester, timed('train_ferry'));
 
     expect(find.byKey(const ValueKey('duration-hours')), findsOneWidget);
+    final lockedHours = tester.widget<Text>(find.byKey(const ValueKey('duration-hours')));
+    expect(lockedHours.data, '2 h');
+    expect(lockedHours.style?.fontSize, 14);
     expect(
-      tester.widget(find.byKey(const ValueKey('duration-hours'))),
-      isA<Text>(),
+      find.ancestor(
+        of: find.byKey(const ValueKey('duration-hours')),
+        matching: find.byType(InputDecorator),
+      ),
+      findsNothing,
     );
     expect(find.text('2 h'), findsOneWidget);
     expect(
@@ -312,6 +341,7 @@ void main() {
       find.byKey(const ValueKey('duration-hours')),
     );
     expect(hours.enabled, isTrue);
+    expect(hours.style?.fontSize, 14);
     expect(
       tester.widget<DropdownButton<String>>(
         find.byKey(const ValueKey('activity-start-zone|UTC')),
@@ -377,6 +407,10 @@ void main() {
       '06/01  20:00',
     );
     expect(find.text('8 h'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('duration-hours'))).style?.fontSize,
+      14,
+    );
 
     await tester.tap(find.byKey(const ValueKey('override-activity-times')));
     await tester.pump();
@@ -466,6 +500,357 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('location uses Find Name and italic only for a Places match', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Edit Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'Lunch',
+            type: ActivityType.dining,
+            typeLabel: 'dining',
+            location: 'Cafe Paris',
+            googlePlaceId: 'place-cafe',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final location = find.byKey(const ValueKey('activity-location'));
+    final name = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == 'Name',
+    );
+    expect(tester.widget<TextField>(location).style?.fontStyle, FontStyle.italic);
+    expect(tester.getSize(location).width, lessThan(tester.getSize(name).width));
+    expect(find.text('Find\nName'), findsNothing);
+    final change = find.byKey(const ValueKey('location-change-place'));
+    expect(find.text('Change\nName'), findsOneWidget);
+    final locationBox = tester.getRect(location);
+    final changeBox = tester.getRect(change);
+    expect(changeBox.left, greaterThan(locationBox.right - 1));
+    expect(changeBox.left, lessThan(locationBox.right + 8));
+
+    await tester.enterText(location, 'Cafe Paris edited');
+    await tester.pump();
+
+    expect(tester.widget<TextField>(location).style?.fontStyle, isNot(FontStyle.italic));
+    expect(find.text('Change\nName'), findsOneWidget);
+    expect(find.text('Find\nName'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('location-change-place')));
+    await tester.pump();
+    expect(find.text('Search Places'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Search Places'))).pop();
+    await tester.pump();
+  });
+
+  testWidgets('a read-only location stays italic and hides the place button', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          readOnly: true,
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'Lunch',
+            type: ActivityType.dining,
+            typeLabel: 'dining',
+            location: 'Cafe Paris',
+            googlePlaceId: 'place-cafe',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('activity-location'))).style?.fontStyle,
+      FontStyle.italic,
+    );
+    expect(find.text('Find\nName'), findsNothing);
+    expect(find.text('Change\nName'), findsNothing);
+    expect(find.text('Search Places'), findsNothing);
+  });
+
+  testWidgets('a clean form leaves without a prompt', (tester) async {
+    addTearDown(tester.view.reset);
+    await pushForm(
+      tester,
+      ActivityFormDialog(
+        title: 'Edit Activity',
+        actionLabel: 'Save',
+        planTimeZone: 'UTC',
+        activity: Activity(
+          planId: 'plan-1',
+          name: 'Lunch',
+          type: ActivityType.dining,
+          typeLabel: 'dining',
+          location: 'Cafe Paris',
+          googlePlaceId: 'place-cafe',
+          startTime: DateTime.utc(2026, 6, 1, 12),
+          endTime: DateTime.utc(2026, 6, 1, 13),
+          duration: const Duration(minutes: 60),
+        ),
+      ),
+    );
+
+    expect(find.text('Edit (Dining)'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('activity-location'))).style?.fontStyle,
+      FontStyle.italic,
+    );
+    await leaveForm(tester);
+    expect(find.text('Leave this activity?'), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
+  testWidgets('a real edit still asks before leaving', (tester) async {
+    addTearDown(tester.view.reset);
+    await pushForm(
+      tester,
+      ActivityFormDialog(
+        title: 'Edit Activity',
+        actionLabel: 'Save',
+        planTimeZone: 'UTC',
+        activity: Activity(
+          planId: 'plan-1',
+          name: 'Lunch',
+          type: ActivityType.dining,
+          typeLabel: 'dining',
+        ),
+      ),
+    );
+
+    final name = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == 'Name',
+    );
+    await tester.enterText(name, 'Lunch late');
+    await tester.pump();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Leave this activity?'), findsOneWidget);
+    expect(find.text('This activity has unsaved changes.'), findsOneWidget);
+    expect(find.text('Save updates'), findsOneWidget);
+    expect(find.text('Stay on form'), findsOneWidget);
+    expect(find.text('Leave without saving'), findsOneWidget);
+
+    await tester.tap(find.text('Stay on form'));
+    await tester.pumpAndSettle();
+    expect(find.text('Leave this activity?'), findsNothing);
+    expect(tester.widget<TextField>(name).controller?.text, 'Lunch late');
+
+    await tester.enterText(name, 'Lunch');
+    await tester.pump();
+    await leaveForm(tester);
+    expect(find.text('Leave this activity?'), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
+  testWidgets('choosing a type on create is not an edit', (tester) async {
+    addTearDown(tester.view.reset);
+    await pushForm(
+      tester,
+      const ActivityFormDialog(
+        title: 'Edit Activity',
+        actionLabel: 'Add',
+        planTimeZone: 'UTC',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Dining'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New (Dining)'), findsOneWidget);
+    await leaveForm(tester);
+    expect(find.text('Leave this activity?'), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
+  testWidgets('a new activity with a typed name still asks before leaving', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pushForm(
+      tester,
+      const ActivityFormDialog(
+        title: 'Edit Activity',
+        actionLabel: 'Add',
+        planTimeZone: 'UTC',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Drive'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    final name = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == 'Name',
+    );
+    await tester.enterText(name, 'Airport run');
+    await tester.pump();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Save updates'), findsOneWidget);
+    expect(find.text('Leave without saving'), findsOneWidget);
+  });
+
+  testWidgets('a read-only duration is plain text and leaves without a prompt', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await pushForm(
+      tester,
+      ActivityFormDialog(
+        title: 'Activity',
+        actionLabel: 'Save',
+        planTimeZone: 'UTC',
+        readOnly: true,
+        activity: Activity(
+          planId: 'plan-1',
+          name: 'Lunch',
+          type: ActivityType.dining,
+          typeLabel: 'dining',
+          startTime: DateTime.utc(2026, 6, 1, 12),
+          duration: const Duration(minutes: 90),
+        ),
+      ),
+    );
+
+    final hours = tester.widget<Text>(find.byKey(const ValueKey('duration-hours')));
+    expect(hours.data, '1 h');
+    expect(hours.style?.fontSize, 14);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock'))).style?.fontSize,
+      hours.style?.fontSize,
+    );
+    expect(tester.widget<Text>(find.byKey(const ValueKey('duration-minutes'))).data, '30 min');
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('duration-hours')),
+        matching: find.byType(InputDecorator),
+      ),
+      findsNothing,
+    );
+
+    await leaveForm(tester);
+    expect(find.text('Leave this activity?'), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
+  testWidgets('opening a flight does not prompt after the airline fill', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    final savedAirlines = airlineCatalog.airlines;
+    final savedAt = airlineCatalog.fetchedAt;
+    addTearDown(() {
+      airlineCatalog.airlines = savedAirlines;
+      airlineCatalog.fetchedAt = savedAt;
+    });
+    airlineCatalog.airlines = const [
+      Airline(iata: 'DL', icao: 'DAL', name: 'Delta Air Lines', active: true),
+    ];
+    airlineCatalog.fetchedAt = DateTime.utc(2026, 6, 1);
+
+    await pushForm(
+      tester,
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => UserProvider()),
+          ChangeNotifierProvider(create: (_) => PlanProvider()),
+        ],
+        child: ActivityFormDialog(
+          title: 'Edit Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'DL 100',
+            type: ActivityType.flight,
+            typeLabel: 'flight',
+            legs: const [
+              FlightLeg(
+                origin: 'New York',
+                originCode: 'JFK',
+                destination: 'Chicago',
+                destinationCode: 'ORD',
+                flightNumber: 'DL100',
+                originTimeZone: 'UTC',
+                destinationTimeZone: 'UTC',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit (Flight)'), findsOneWidget);
+    expect(fieldOrText(tester, 'leg-1-airline'), 'Delta Air Lines');
+    await leaveForm(tester);
+    expect(find.text('Leave this activity?'), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+}
+
+Future<void> pushForm(WidgetTester tester, Widget form) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(800, 2400);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Builder(
+        builder: (context) {
+          return Scaffold(
+            body: TextButton(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => form),
+                );
+              },
+              child: const Text('Open'),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> leaveForm(WidgetTester tester) async {
+  await tester.tap(find.byType(BackButton));
+  await tester.pumpAndSettle();
+}
+
+String fieldOrText(WidgetTester tester, String key) {
+  final widget = tester.widget(find.byKey(ValueKey(key)));
+  if (widget is TextField) return widget.controller?.text ?? '';
+  if (widget is Text) return widget.data ?? '';
+  throw StateError('No text for $key');
 }
 
 Future<void> typePrefix(WidgetTester tester, String text) async {

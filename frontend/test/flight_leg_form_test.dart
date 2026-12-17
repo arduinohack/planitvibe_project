@@ -80,8 +80,23 @@ void main() {
     expectFullLabel(tester, 'Airport Code');
     expect(fieldText(tester, 'leg-1-duration-hours'), '2');
     expect(fieldText(tester, 'leg-1-duration-minutes'), '30');
-    expect(fieldEnabled(tester, 'leg-1-duration-hours'), isFalse);
-    expect(fieldEnabled(tester, 'leg-1-duration-minutes'), isFalse);
+    expect(tester.widget(find.byKey(const ValueKey('leg-1-duration-hours'))), isA<Text>());
+    expect(tester.widget(find.byKey(const ValueKey('leg-1-duration-minutes'))), isA<Text>());
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('leg-1-duration-hours'))).style?.fontSize,
+      tester.widget<TextField>(find.byKey(const ValueKey('leg-1-flight-number'))).style?.fontSize,
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('leg-1-duration-hours'))).style?.fontSize,
+      tester.widget<TextField>(find.byKey(const ValueKey('leg-1-airline'))).style?.fontSize,
+    );
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('leg-1-duration-hours')),
+        matching: find.byType(InputDecorator),
+      ),
+      findsNothing,
+    );
     final durationHours = tester.getTopLeft(
       find.byKey(const ValueKey('leg-1-duration-hours')),
     );
@@ -315,8 +330,14 @@ void main() {
       of: find.byKey(const ValueKey('leg-1-departure|America/New_York')),
       matching: find.text('EST'),
     );
-    expect(tester.widget<Text>(zone).style?.fontSize, 12);
+    expect(tester.widget<Text>(zone).style?.fontSize, 14);
     expectShownText(tester, zone);
+    final startZone = find.descendant(
+      of: find.byKey(const ValueKey('activity-start-zone|America/New_York')),
+      matching: find.text('EST'),
+    );
+    expect(tester.widget<Text>(startZone).style?.fontSize, 14);
+    expectShownText(tester, startZone);
     expectFullLabel(tester, 'Airport Code');
   });
 
@@ -585,10 +606,15 @@ void main() {
     expect(find.text('8 h'), findsOneWidget);
     expect(find.byKey(const ValueKey('override-activity-times')), findsOneWidget);
     expect(tester.widget(find.byKey(const ValueKey('duration-hours'))), isA<Text>());
-    expect(fieldEnabled(tester, 'leg-1-duration-hours'), isFalse);
-    expect(fieldEnabled(tester, 'leg-2-duration-hours'), isFalse);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('duration-hours'))).style?.fontSize,
+      14,
+    );
+    expect(tester.widget(find.byKey(const ValueKey('leg-1-duration-hours'))), isA<Text>());
+    expect(tester.widget(find.byKey(const ValueKey('leg-2-duration-hours'))), isA<Text>());
     expect(fieldText(tester, 'leg-2-duration-hours'), '8');
     expect(fieldText(tester, 'leg-2-duration-minutes'), '0');
+    expect(find.text('8 h'), findsOneWidget);
   });
 }
 
@@ -635,10 +661,10 @@ Future<void> pumpFlight(
 }
 
 String fieldText(WidgetTester tester, String key) {
-  return tester
-      .widget<TextField>(find.byKey(ValueKey(key)))
-      .controller!
-      .text;
+  final widget = tester.widget(find.byKey(ValueKey(key)));
+  if (widget is TextField) return widget.controller?.text ?? '';
+  if (widget is Text) return widget.data ?? '';
+  throw StateError('No text for $key');
 }
 
 bool fieldEnabled(WidgetTester tester, String key) {

@@ -40,6 +40,9 @@ class PlanPdfRow {
   /// Same labels as the plan screen, including Night when set.
   final String weather;
 
+  /// Room name under [dayHeader]. Empty stays on the current room.
+  final String? roomHeader;
+
   /// False opens [dayHeader] with no activity row.
   final bool includeRow;
 
@@ -67,6 +70,7 @@ class PlanPdfRow {
     this.mapCaption = '',
     this.links = const [],
     this.weather = '',
+    this.roomHeader,
     this.includeRow = true,
   });
 }
@@ -281,6 +285,32 @@ List<_PdfDay> _daysInOrder(List<PlanPdfRow> rows) {
     }
   }
   return days;
+}
+
+class _PdfRoom {
+  final String header;
+  final List<PlanPdfRow> rows;
+
+  _PdfRoom(this.header, this.rows);
+}
+
+/// Rooms inside one day. A row with [PlanPdfRow.roomHeader] opens a room.
+/// Rows after it stay in that room until the next header.
+List<_PdfRoom> _pdfRooms(List<PlanPdfRow> rows) {
+  final rooms = <_PdfRoom>[];
+  for (final row in rows) {
+    final header = row.roomHeader?.trim() ?? '';
+    if (header.isNotEmpty) {
+      rooms.add(_PdfRoom(header, [row]));
+      continue;
+    }
+    if (rooms.isEmpty) {
+      rooms.add(_PdfRoom('', [row]));
+      continue;
+    }
+    rooms.last.rows.add(row);
+  }
+  return rooms;
 }
 
 const _bodyFontSize = 8.0;
@@ -672,6 +702,68 @@ Future<Uint8List> buildPlanPdf({
           pw.Text('End: $end', style: const pw.TextStyle(fontSize: 10)),
           pw.SizedBox(height: 16),
         ];
+        void addTables(List<PlanPdfRow> activities) {
+          if (!compactSharedTimes) {
+            final columns = _columnsInPrint(activities);
+            if (columns.isEmpty) return;
+            blocks.add(
+              _dayTable(
+                activities,
+                columns,
+                _balancedColumnWidths(
+                  headerFont,
+                  bodyFont,
+                  activities,
+                  columns,
+                  format.availableWidth,
+                ),
+              ),
+            );
+            return;
+          }
+          final timeBlocks = _timeBlocks(activities);
+          for (var index = 0; index < timeBlocks.length; index++) {
+            final block = timeBlocks[index];
+            if (index > 0) blocks.add(pw.SizedBox(height: 8));
+            final headerSize = block.compact ? _compactHeaderSize : _headerFontSize;
+            final bodySize = block.compact ? _compactBodySize : _bodyFontSize;
+            final columns = block.compact
+                ? _compactColumns(block.rows)
+                : _columnsInPrint(block.rows);
+            if (columns.isEmpty) continue;
+            if (block.compact) {
+              blocks
+                ..add(
+                  pw.Text(
+                    _sameTimeCaption(block.rows.first),
+                    style: pw.TextStyle(
+                      fontSize: _compactHeaderSize,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                )
+                ..add(pw.SizedBox(height: 4));
+            }
+            blocks.add(
+              _dayTable(
+                block.rows,
+                columns,
+                _balancedColumnWidths(
+                  headerFont,
+                  bodyFont,
+                  block.rows,
+                  columns,
+                  format.availableWidth,
+                  headerSize: headerSize,
+                  bodySize: bodySize,
+                ),
+                headerSize: headerSize,
+                bodySize: bodySize,
+              ),
+            );
+          }
+        }
+
         for (final day in days) {
           if (day.header.isNotEmpty) {
             blocks
@@ -687,64 +779,30 @@ Future<Uint8List> buildPlanPdf({
               )
               ..add(pw.SizedBox(height: 6));
           }
-          if (!compactSharedTimes) {
-            final columns = _columnsInPrint(day.activities);
-            if (columns.isNotEmpty) {
-              blocks.add(
-                _dayTable(
-                  day.activities,
-                  columns,
-                  _balancedColumnWidths(
-                    headerFont,
-                    bodyFont,
-                    day.activities,
-                    columns,
-                    format.availableWidth,
-                  ),
-                ),
-              );
-            }
+          final rooms = _pdfRooms(day.activities);
+          final nested = rooms.any((room) => room.header.isNotEmpty);
+          if (!nested) {
+            addTables(day.activities);
           } else {
-            final timeBlocks = _timeBlocks(day.activities);
-            for (var index = 0; index < timeBlocks.length; index++) {
-              final block = timeBlocks[index];
-              if (index > 0) blocks.add(pw.SizedBox(height: 8));
-              final headerSize = block.compact ? _compactHeaderSize : _headerFontSize;
-              final bodySize = block.compact ? _compactBodySize : _bodyFontSize;
-              final columns = block.compact
-                  ? _compactColumns(block.rows)
-                  : _columnsInPrint(block.rows);
-              if (columns.isEmpty) continue;
-              if (block.compact) {
+            for (final room in rooms) {
+              if (room.header.isNotEmpty) {
                 blocks
+                  ..add(pw.SizedBox(height: 6))
                   ..add(
-                    pw.Text(
-                      _sameTimeCaption(block.rows.first),
-                      style: pw.TextStyle(
-                        fontSize: _compactHeaderSize,
-                        fontWeight: pw.FontWeight.bold,
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(left: 12),
+                      child: pw.Text(
+                        room.header,
+                        style: pw.TextStyle(
+                          fontSize: 12,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
                       ),
                     ),
                   )
                   ..add(pw.SizedBox(height: 4));
               }
-              blocks.add(
-                _dayTable(
-                  block.rows,
-                  columns,
-                  _balancedColumnWidths(
-                    headerFont,
-                    bodyFont,
-                    block.rows,
-                    columns,
-                    format.availableWidth,
-                    headerSize: headerSize,
-                    bodySize: bodySize,
-                  ),
-                  headerSize: headerSize,
-                  bodySize: bodySize,
-                ),
-              );
+              addTables(room.rows);
             }
           }
           blocks.addAll(_dayMaps(day.activities, format.availableWidth));

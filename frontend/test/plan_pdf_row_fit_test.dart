@@ -421,6 +421,93 @@ void main() {
     expect(page.fontSizeOf('Panel'), 7);
   });
 
+  test('an event day prints each room under the day header', () async {
+    final bytes = await buildPlanPdf(
+      name: 'Summit',
+      destination: 'Hall',
+      start: '12/17/26',
+      end: '12/17/26',
+      compactSharedTimes: true,
+      rows: const [
+        PlanPdfRow(
+          dayHeader: 'Day 3 · Thu 17-Dec',
+          roomHeader: 'Room A',
+          type: 'Activity',
+          name: 'Panel',
+          start: '09:00',
+          end: '10:00',
+          duration: '60 min',
+          location: 'Stage',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          type: 'Activity',
+          name: 'Workshop',
+          start: '10:00',
+          end: '11:00',
+          duration: '60 min',
+          location: '',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          roomHeader: 'Room B',
+          type: 'Activity',
+          name: 'Lunch',
+          start: '12:00',
+          end: '13:00',
+          duration: '60 min',
+          location: '',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+        PlanPdfRow(
+          dayHeader: null,
+          roomHeader: 'Unassigned',
+          type: 'Activity',
+          name: 'Setup',
+          start: '08:00',
+          end: '08:30',
+          duration: '30 min',
+          location: '',
+          details: '',
+          bookingReference: '',
+          cost: '',
+          gate: '',
+          baggageClaim: '',
+          roomNumber: '',
+          serviceProvider: '',
+        ),
+      ],
+    );
+    final shown = _pdfPage(bytes).literals.join(' ');
+    expect(shown.indexOf('Day 3'), lessThan(shown.indexOf('Room A')));
+    expect(shown.indexOf('Room A'), lessThan(shown.indexOf('Panel')));
+    expect(shown.indexOf('Panel'), lessThan(shown.indexOf('Workshop')));
+    expect(shown.indexOf('Workshop'), lessThan(shown.indexOf('Room B')));
+    expect(shown.indexOf('Room B'), lessThan(shown.indexOf('Lunch')));
+    expect(shown.indexOf('Lunch'), lessThan(shown.indexOf('Unassigned')));
+    expect(shown.indexOf('Unassigned'), lessThan(shown.indexOf('Setup')));
+  });
+
   test('a trip keeps the row table when start and end match', () async {
     final bytes = await buildPlanPdf(
       name: 'Paris',

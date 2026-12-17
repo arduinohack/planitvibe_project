@@ -38,6 +38,12 @@ void main() {
       'Day 1 · Hall A',
       'Day 1 · Unassigned',
     ]);
+    expect(groups.map((group) => group.title).toList(), [
+      'Hall A',
+      'Hall B',
+      'Hall A',
+      'Unassigned',
+    ]);
     expect(groups.map((group) => group.roomName).toList(), [
       'A',
       'B',
@@ -46,6 +52,25 @@ void main() {
     ]);
     expect(groups[1].indexes, [0, 5]);
     expect(groups.last.indexes, [2, 3]);
+  });
+
+  test('a room title omits the day and unassigned is the blank name', () {
+    expect(
+      eventRoomTitle(roomLabel: 'Room', roomName: 'A'),
+      'Room A',
+    );
+    expect(
+      eventRoomTitle(roomLabel: 'Room', roomName: null),
+      'Unassigned',
+    );
+    final groups = eventRoomGroups(
+      dayNumber: 3,
+      roomLabel: 'Room',
+      indexes: [0, 1],
+      roomNames: ['B', 'A'],
+    );
+    expect(groups.map((group) => group.title).toList(), ['Room A', 'Room B']);
+    expect(groups.any((group) => group.title == 'Unassigned'), isFalse);
   });
 
   test('a name that already starts with the label is not repeated', () {
