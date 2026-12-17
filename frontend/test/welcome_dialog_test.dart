@@ -15,13 +15,9 @@ class _QuietPlans extends PlanProvider {
 }
 
 class _WelcomeUser extends UserProvider {
-  _WelcomeUser(this.dismissed);
-
-  final bool dismissed;
-  Map<String, dynamic>? saved;
-
-  @override
-  User? get currentUser => User(
+  _WelcomeUser({required bool dismissed, bool verified = true}) {
+    setCurrentUser(
+      User(
         id: 'user-1',
         firstName: 'Ada',
         lastName: 'Lovelace',
@@ -37,7 +33,12 @@ class _WelcomeUser extends UserProvider {
         notificationPreferences: NotificationPreferences(email: true, sms: false),
         createdAt: DateTime.utc(2026, 1, 1),
         welcomeDismissed: dismissed,
-      );
+        emailVerified: verified,
+      ),
+    );
+  }
+
+  Map<String, dynamic>? saved;
 
   @override
   UserRole? get currentUserRole => UserRole.wanderer;
@@ -51,12 +52,16 @@ class _WelcomeUser extends UserProvider {
   }
 }
 
-Future<_WelcomeUser> _pumpHome(WidgetTester tester, {required bool dismissed}) async {
+Future<_WelcomeUser> _pumpHome(
+  WidgetTester tester, {
+  required bool dismissed,
+  bool verified = true,
+}) async {
   tester.view.physicalSize = const Size(1100, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final user = _WelcomeUser(dismissed);
+  final user = _WelcomeUser(dismissed: dismissed, verified: verified);
   await tester.pumpWidget(
     MultiProvider(
       providers: [
@@ -107,5 +112,12 @@ void main() {
 
     expect(find.text(welcomeDialogTitle), findsNothing);
     expect(find.text('PlanItVibe'), findsOneWidget);
+  });
+
+  testWidgets('an unverified account does not see the welcome dialog', (tester) async {
+    await _pumpHome(tester, dismissed: false, verified: false);
+
+    expect(find.text(welcomeDialogTitle), findsNothing);
+    expect(find.text('Check your email to verify your account'), findsOneWidget);
   });
 }

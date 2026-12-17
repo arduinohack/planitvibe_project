@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:planitvibe_frontend/providers/user_provider.dart';
+import 'package:planitvibe_frontend/screens/home_screen.dart';
 import 'package:planitvibe_frontend/screens/verify_email_screen.dart';
 
 class _ScriptedVerifier extends UserProvider {
@@ -36,6 +37,7 @@ void main() {
 
     expect(find.text(emailVerifiedMessage), findsOneWidget);
     expect(find.text('Log in'), findsOneWidget);
+    expect(find.text(welcomeDialogTitle), findsNothing);
 
     await tester.tap(find.text('Log in'));
     await tester.pumpAndSettle();
@@ -58,6 +60,7 @@ void main() {
 
     expect(find.text('Invalid or expired verification link.'), findsOneWidget);
     expect(find.text('Log in'), findsNothing);
+    expect(find.text(welcomeDialogTitle), findsNothing);
 
     await tester.pump(emailVerifiedRedirectDelay);
     await tester.pump();

@@ -69,12 +69,18 @@ class _HomeScreenState extends State<HomeScreen> {
     _welcomeCoverListener = null;
   }
 
+  bool _welcomeReady(User? user) {
+    // Signup lands on the plan list before the email is verified. The welcome
+    // dialog waits for a later login of a verified account.
+    return user != null && user.emailVerified && !user.welcomeDismissed;
+  }
+
   /// Show once per visit to the plan list, after any page opened on top of it
   /// (such as the invitations inbox) has closed.
   void _offerWelcome() {
     if (!mounted || _welcomeOffered) return;
     final user = Provider.of<UserProvider>(context, listen: false).currentUser;
-    if (user == null || user.welcomeDismissed) return;
+    if (!_welcomeReady(user)) return;
     final secondary = ModalRoute.of(context)?.secondaryAnimation;
     if (secondary == null || secondary.status == AnimationStatus.dismissed) {
       _welcomeOffered = true;
@@ -88,7 +94,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _stopWelcomeWatch();
       if (!mounted || _welcomeOffered) return;
       final current = Provider.of<UserProvider>(context, listen: false).currentUser;
-      if (current == null || current.welcomeDismissed) return;
+      if (!_welcomeReady(current)) return;
       _welcomeOffered = true;
       _showWelcome();
     };
