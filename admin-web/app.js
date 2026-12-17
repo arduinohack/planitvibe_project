@@ -87,6 +87,10 @@ const logsStatus = document.getElementById('logs-status');
 const logsBody = document.getElementById('logs-body');
 const appNav = document.getElementById('app-nav');
 const logsPage = document.getElementById('logs-page');
+const usersPage = document.getElementById('users-page');
+const usersStatus = document.getElementById('users-status');
+const usersBody = document.getElementById('users-body');
+const usersQueryInput = document.getElementById('users-query');
 const settingsPage = document.getElementById('settings-page');
 const allowedPage = document.getElementById('allowed-emails-page');
 const airportsPage = document.getElementById('airports-page');
@@ -122,6 +126,10 @@ let lastInviteMode = 'manual';
 let lastUnsent = 0;
 let userSearchTimer = 0;
 let userSearchSeq = 0;
+let usersTimer = 0;
+let usersSeq = 0;
+let loadedUsers = [];
+let usersLoadedQuery = null;
 let eventOptions = KNOWN_EVENTS.slice();
 let planMenu = null;
 let accountMenu = null;
@@ -338,9 +346,11 @@ function zoneAbbreviation(zone) {
 }
 
 function updateCreatedAtHeader() {
+  const zone = zoneAbbreviation(displayTimeZone());
   const header = document.getElementById('created-at-header');
-  if (!header) return;
-  header.textContent = `createdAt (TZ: ${zoneAbbreviation(displayTimeZone())})`;
+  if (header) header.textContent = `createdAt (TZ: ${zone})`;
+  const usersHeader = document.getElementById('users-created-header');
+  if (usersHeader) usersHeader.textContent = `Created date (TZ: ${zone})`;
 }
 
 function fillZoneSelect() {
@@ -440,6 +450,7 @@ function formatLogMessage(event, message) {
 
 function currentPage() {
   if (location.hash === '#settings') return 'settings';
+  if (location.hash === '#users') return 'users';
   if (location.hash === '#allowed-emails') return 'allowed-emails';
   if (location.hash === '#airports') return 'airports';
   if (location.hash === '#airlines') return 'airlines';
@@ -449,6 +460,7 @@ function currentPage() {
 function showPage() {
   const page = currentPage();
   logsPage.hidden = page !== 'logs';
+  usersPage.hidden = page !== 'users';
   settingsPage.hidden = page !== 'settings';
   allowedPage.hidden = page !== 'allowed-emails';
   airportsPage.hidden = page !== 'airports';
@@ -460,6 +472,7 @@ function showPage() {
   }
   updateCreatedAtHeader();
   if (page === 'logs' && loadedLogs.length) renderLogs(loadedLogs);
+  if (page === 'users') loadUsers(currentUsersQuery());
   if (page === 'allowed-emails') loadAllowedEmails();
   if (page === 'airports') loadAirportImports();
   if (page === 'airlines') loadAirlineImports();
@@ -689,6 +702,121 @@ document.getElementById('admin-account-filter').addEventListener('keydown', (eve
 });
 
 document.getElementById('filter-plan').addEventListener('keydown', loadLogsOnEnter);
+
+function userDisplayName(user) {
+  return [user && user.firstName, user && user.lastName]
+    .map((part) => String(part || '').trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+function currentUsersQuery() {
+  const raw = usersQueryInput ? usersQueryInput.value.trim() : '';
+  return raw.length >= 2 ? raw : '';
+}
+
+function clearUsersList() {
+  clearTimeout(usersTimer);
+  usersSeq += 1;
+  loadedUsers = [];
+  usersLoadedQuery = null;
+  if (usersQueryInput) usersQueryInput.value = '';
+  if (usersBody) usersBody.replaceChildren();
+  if (usersStatus) {
+    usersStatus.classList.remove('is-error');
+    usersStatus.textContent = '';
+  }
+}
+
+function renderUsers(users) {
+  updateCreatedAtHeader();
+  if (!usersBody) return;
+  usersBody.replaceChildren();
+  if (!users.length) {
+    if (usersStatus && !usersStatus.classList.contains('is-error')) {
+      usersStatus.textContent = 'No users.';
+    }
+    return;
+  }
+  if (usersStatus) {
+    usersStatus.classList.remove('is-error');
+    usersStatus.textContent = '';
+  }
+  for (const user of users) {
+    const tr = document.createElement('tr');
+    const cells = [
+      user && user.email != null ? String(user.email) : '',
+      userDisplayName(user),
+      user && user.role != null ? String(user.role) : '',
+      formatCreatedAt(user && user.createdAt),
+    ];
+    for (const text of cells) {
+      const cell = document.createElement('td');
+      cell.textContent = text;
+      tr.appendChild(cell);
+    }
+    usersBody.appendChild(tr);
+  }
+}
+
+function scheduleUsersLoad() {
+  clearTimeout(usersTimer);
+  const q = currentUsersQuery();
+  if (q === usersLoadedQuery) return;
+  usersTimer = setTimeout(() => loadUsers(q), searchDelaySec() * 1000);
+}
+
+async function loadUsers(q) {
+  const query = typeof q === 'string' ? q.trim() : '';
+  const requestQuery = query.length >= 2 ? query : '';
+  const seq = ++usersSeq;
+  if (usersStatus) {
+    usersStatus.classList.remove('is-error');
+    usersStatus.textContent = 'Loading users.';
+  }
+  let response;
+  try {
+    response = await fetch(`${API}/api/admin/users?q=${encodeURIComponent(requestQuery)}`, {
+      headers: authHeaders(),
+    });
+  } catch (err) {
+    if (seq !== usersSeq) return;
+    if (usersStatus) {
+      usersStatus.classList.add('is-error');
+      usersStatus.textContent = 'Could not reach the API.';
+    }
+    return;
+  }
+  if (seq !== usersSeq) return;
+  const body = await readBody(response);
+  if (seq !== usersSeq) return;
+  if (response.status === 401) {
+    clearToken();
+    clearSelectedUser();
+    clearExplorer();
+    showLoggedIn(false);
+    loginError.textContent = messageFrom(body, 'Login expired.');
+    return;
+  }
+  if (!response.ok) {
+    if (usersStatus) {
+      usersStatus.classList.add('is-error');
+      usersStatus.textContent = messageFrom(body, 'Could not load users.');
+    }
+    return;
+  }
+  loadedUsers = Array.isArray(body.users) ? body.users : [];
+  usersLoadedQuery = requestQuery;
+  renderUsers(loadedUsers);
+}
+
+document.getElementById('users-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  clearTimeout(usersTimer);
+  loadUsers(currentUsersQuery());
+});
+
+usersQueryInput.addEventListener('input', scheduleUsersLoad);
 
 document.addEventListener('pointerdown', (event) => {
   if (planMenu && !planMenu.contains(event.target)) closePlanMenu();
@@ -1201,6 +1329,7 @@ logoutButton.addEventListener('click', () => {
   loadedLogs = [];
   logsBody.replaceChildren();
   logsStatus.textContent = '';
+  clearUsersList();
   showLoggedIn(false);
 });
 
@@ -1234,6 +1363,7 @@ document.getElementById('settings-form').addEventListener('submit', (event) => {
   settingsStatus.textContent = `Display time zone is ${label}. Search delay is ${delayLabel}. Text styles saved.`;
   updateCreatedAtHeader();
   if (loadedLogs.length) renderLogs(loadedLogs);
+  if (loadedUsers.length) renderUsers(loadedUsers);
 });
 
 function allowedWhen(value) {

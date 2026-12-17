@@ -12,6 +12,7 @@
     <h1>PlanItVibe Admin</h1>
     <nav id="app-nav" hidden>
       <a href="#logs">Logs</a>
+      <a href="#users">Users</a>
       <a href="#allowed-emails">Allowed emails</a>
       <a href="#airports">Airports</a>
       <a href="#airlines">Airlines</a>
@@ -84,6 +85,29 @@
         </div>
       </section>
       </div>
+
+      <section id="users-page" hidden>
+        <h2>Users</h2>
+        <form id="users-form">
+          <label>Search
+            <input id="users-query" type="search" name="users-query" placeholder="Part of an email" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+          </label>
+        </form>
+        <p id="users-status" role="status"></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Name</th>
+                <th>Account role</th>
+                <th id="users-created-header">Created date</th>
+              </tr>
+            </thead>
+            <tbody id="users-body"></tbody>
+          </table>
+        </div>
+      </section>
 
       <section id="allowed-emails-page" hidden>
         <h2>Allowed emails</h2>
