@@ -32,31 +32,38 @@ String? storedRoomName(String? name) {
   return text.isEmpty ? null : text;
 }
 
-/// `Day 1 · Hall A`. A name that already starts with the label is not repeated.
-/// An unset name is `Day 1 · Unassigned`.
+/// `Hall A`, or `Unassigned` when the activity has no room.
+/// A name that already starts with the label is not repeated.
+String eventRoomTitle({
+  required String roomLabel,
+  required String? roomName,
+}) {
+  final name = storedRoomName(roomName);
+  if (name == null) return 'Unassigned';
+  final label = displayRoomLabel(roomLabel);
+  if (name.toLowerCase().startsWith(label.toLowerCase())) return name;
+  return '$label $name';
+}
+
+/// `Day 1 · Hall A`. An unset name is `Day 1 · Unassigned`.
 String eventRoomHeader({
   required int dayNumber,
   required String roomLabel,
   required String? roomName,
 }) {
-  final day = 'Day $dayNumber';
-  final name = storedRoomName(roomName);
-  if (name == null) return '$day · Unassigned';
-  final label = displayRoomLabel(roomLabel);
-  final composed = name.toLowerCase().startsWith(label.toLowerCase())
-      ? name
-      : '$label $name';
-  return '$day · $composed';
+  return 'Day $dayNumber · ${eventRoomTitle(roomLabel: roomLabel, roomName: roomName)}';
 }
 
 class EventRoomGroup {
   final String? roomName;
   final String header;
+  final String title;
   final List<int> indexes;
 
   const EventRoomGroup({
     required this.roomName,
     required this.header,
+    required this.title,
     required this.indexes,
   });
 }
@@ -87,27 +94,19 @@ List<EventRoomGroup> eventRoomGroups({
     named.putIfAbsent(name, () => <int>[]).add(index);
   }
   final keys = named.keys.toList()..sort(_roomOrder);
+  EventRoomGroup groupFor(String? name, List<int> groupIndexes) {
+    final title = eventRoomTitle(roomLabel: roomLabel, roomName: name);
+    return EventRoomGroup(
+      roomName: name,
+      title: title,
+      header: 'Day $dayNumber · $title',
+      indexes: groupIndexes,
+    );
+  }
+
   return [
-    for (final name in keys)
-      EventRoomGroup(
-        roomName: name,
-        header: eventRoomHeader(
-          dayNumber: dayNumber,
-          roomLabel: roomLabel,
-          roomName: name,
-        ),
-        indexes: named[name]!,
-      ),
-    if (unassigned.isNotEmpty)
-      EventRoomGroup(
-        roomName: null,
-        header: eventRoomHeader(
-          dayNumber: dayNumber,
-          roomLabel: roomLabel,
-          roomName: null,
-        ),
-        indexes: unassigned,
-      ),
+    for (final name in keys) groupFor(name, named[name]!),
+    if (unassigned.isNotEmpty) groupFor(null, unassigned),
   ];
 }
 

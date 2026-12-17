@@ -1551,7 +1551,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   late Plan _plan;
   Plan? _linkedSource;
   List<PlanMember> _linkedPlanners = const [];
-  List<PlanMember> _planMembers = const [];
   int? _itineraryDay;
   String? _roomFilter;
   bool _presenceStarted = false;
@@ -1691,18 +1690,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       await _endSession(userProvider, planProvider, navigator);
       return;
     }
-    final members = await _refreshPlanMembers(userProvider.token);
-    if (!mounted) return;
-    if (members == 401) {
-      setState(() {
-        _loaded = true;
-        _status = status;
-        _offlineName = null;
-        _offlineTimeZone = null;
-      });
-      await _endSession(userProvider, planProvider, navigator);
-      return;
-    }
     setState(() {
       _loaded = true;
       _status = status;
@@ -1733,19 +1720,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final opened = widget.plan.sourcePlanId.trim();
     if (opened.isNotEmpty) return opened;
     return _plan.sourcePlanId.trim();
-  }
-
-  /// Accepted members of this plan. 401 ends the session.
-  /// A successful read replaces the list used for the poll icon.
-  Future<int?> _refreshPlanMembers(String? token) async {
-    final planProvider = Provider.of<PlanProvider>(context, listen: false);
-    final read = await planProvider.readPlanMembers(
-      planId: widget.plan.id,
-      token: token,
-    );
-    if (!mounted) return read.status;
-    if (read.status == 200) _planMembers = read.members;
-    return read.status;
   }
 
   /// Loads the source plan and its members. Returns 401 when the session ends.
@@ -2876,24 +2850,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           icon: const Icon(Icons.history),
                           onPressed: () => _openActivityHistory(activity),
                         ),
-                        if (canChange &&
-                            !activity.linked &&
-                            !activity.poll &&
-                            planHasPollAudience(_planMembers))
-                          PopupMenuButton<String>(
-                            tooltip: 'Poll',
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(Icons.poll),
-                            onSelected: (value) {
-                              if (value == 'poll') _startPoll(activity);
-                            },
-                            itemBuilder: (context) => const [
-                              PopupMenuItem(
-                                value: 'poll',
-                                child: Text('Poll'),
-                              ),
-                            ],
-                          ),
                       ],
                       if (canEditCard) ...[
                         IconButton(
@@ -2981,10 +2937,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                   ActivityWeatherLine(weather: activity.weather!),
                 _itineraryWarnings(activity),
                 if (activityId != null && activityId.isNotEmpty)
-                  _activityReactionRow(
-                    activity,
-                    canChange: canChange,
-                  ),
+                  _activityReactionRow(activity),
                 if (cardLines.above.isNotEmpty)
                   Wrap(
                     spacing: 8,
@@ -3061,102 +3014,39 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     );
   }
 
-  Future<void> _startPoll(Activity activity) async {
-    final activityId = activity.id;
-    if (activityId == null || activityId.isEmpty) return;
-    if (activity.poll || activity.linked) return;
-    if (_reactionBusy.contains(activityId)) return;
-    setState(() => _reactionBusy.add(activityId));
-    final userProvider = Provider.of<UserProvider>(context, listen: false);
-    final planProvider = Provider.of<PlanProvider>(context, listen: false);
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final result = await planProvider.startActivityPoll(
-      activityId: activityId,
-      token: userProvider.token,
-    );
-    if (!mounted) return;
-    setState(() => _reactionBusy.remove(activityId));
-    await _finishReactionResult(
-      result,
-      messenger,
-      userProvider,
-      planProvider,
-      navigator,
-    );
-  }
-
-  Widget _activityReactionRow(Activity activity, {required bool canChange}) {
+  Widget _activityReactionRow(Activity activity) {
     final activityId = activity.id ?? '';
     final summary = Provider.of<PlanProvider>(context).reactionsFor(activityId);
     final busy = _reactionBusy.contains(activityId);
-    final poll = activity.poll;
-    final canStartPoll =
-        canChange &&
-        !activity.linked &&
-        !poll &&
-        planHasPollAudience(_planMembers);
-    final buttons = poll
-        ? [
-            _reactionButton(
-              activity: activity,
-              type: 'yes',
-              tooltip: 'Yes',
-              label: 'Yes',
-              count: summary.count('yes'),
-              mine: summary.mine('yes'),
-              busy: busy,
-            ),
-            _reactionButton(
-              activity: activity,
-              type: 'no',
-              tooltip: 'No',
-              label: 'No',
-              count: summary.count('no'),
-              mine: summary.mine('no'),
-              busy: busy,
-            ),
-            _reactionButton(
-              activity: activity,
-              type: 'maybe',
-              tooltip: 'Maybe',
-              label: 'Maybe',
-              count: summary.count('maybe'),
-              mine: summary.mine('maybe'),
-              busy: busy,
-            ),
-          ]
-        : [
-            _reactionButton(
-              activity: activity,
-              type: 'up',
-              tooltip: 'Thumbs up',
-              icon: summary.mine('up')
-                  ? Icons.thumb_up
-                  : Icons.thumb_up_outlined,
-              count: summary.count('up'),
-              mine: summary.mine('up'),
-              busy: busy,
-              onLongPress: canStartPoll ? () => _startPoll(activity) : null,
-            ),
-            _reactionButton(
-              activity: activity,
-              type: 'down',
-              tooltip: 'Thumbs down',
-              icon: summary.mine('down')
-                  ? Icons.thumb_down
-                  : Icons.thumb_down_outlined,
-              count: summary.count('down'),
-              mine: summary.mine('down'),
-              busy: busy,
-              onLongPress: canStartPoll ? () => _startPoll(activity) : null,
-            ),
-          ];
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: GestureDetector(
-        onLongPress: canStartPoll ? () => _startPoll(activity) : null,
-        child: Wrap(spacing: 4, runSpacing: 4, children: buttons),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: [
+          _reactionButton(
+            activity: activity,
+            type: 'up',
+            tooltip: 'Thumbs up',
+            icon: summary.mine('up')
+                ? Icons.thumb_up
+                : Icons.thumb_up_outlined,
+            count: summary.count('up'),
+            mine: summary.mine('up'),
+            busy: busy,
+          ),
+          _reactionButton(
+            activity: activity,
+            type: 'down',
+            tooltip: 'Thumbs down',
+            icon: summary.mine('down')
+                ? Icons.thumb_down
+                : Icons.thumb_down_outlined,
+            count: summary.count('down'),
+            mine: summary.mine('down'),
+            busy: busy,
+          ),
+        ],
       ),
     );
   }
@@ -3170,7 +3060,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     required bool busy,
     IconData? icon,
     String? label,
-    VoidCallback? onLongPress,
   }) {
     final scheme = Theme.of(context).colorScheme;
     return Tooltip(
@@ -3186,7 +3075,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
         onPressed: busy ? null : () => _vote(activity, type),
-        onLongPress: busy ? null : onLongPress,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -3566,17 +3454,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         builder: (context) => PlanPeopleScreen(plan: plan),
       ),
     );
-    if (!mounted) return;
-    final userProvider = Provider.of<UserProvider>(context, listen: false);
-    final planProvider = Provider.of<PlanProvider>(context, listen: false);
-    final navigator = Navigator.of(context);
-    final status = await _refreshPlanMembers(userProvider.token);
-    if (!mounted) return;
-    if (status == 401) {
-      await _endSession(userProvider, planProvider, navigator);
-      return;
-    }
-    if (status == 200) setState(() {});
   }
 
   void _openChat(Plan plan) {

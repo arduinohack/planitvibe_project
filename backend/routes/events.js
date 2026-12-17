@@ -503,27 +503,6 @@ router.get('/:id/reactions', authMiddleware, async (req, res) => {
   }
 });
 
-// Owner or Collaborator marks the activity as a Yes / No / Maybe poll. No new activity.
-router.post('/:id/poll', authMiddleware, async (req, res) => {
-  try {
-    const callerId = req.user.userId || req.user.id;
-    const loaded = await loadActivityForMember(req.params.id, callerId);
-    if (loaded.status !== 200) return res.status(loaded.status).json(loaded.body);
-    if (loaded.role !== 'Owner' && loaded.role !== 'Collaborator') {
-      return res.status(403).json({
-        message: 'Only Owner or Collaborator can add a poll',
-      });
-    }
-    const blocked = await editGate(callerId, loaded.event.planId);
-    if (blocked) return res.status(blocked.status).json(blocked.body);
-    await Event.updateOne({ _id: loaded.event._id }, { $set: { poll: true } });
-    return res.json({ poll: true });
-  } catch (error) {
-    console.error('Activity poll error:', error);
-    return res.status(500).json({ message: 'Server error' });
-  }
-});
-
 // Declared before /:id so a later GET /:id cannot swallow history.
 router.get('/:id/history', authMiddleware, async (req, res) => {
   try {

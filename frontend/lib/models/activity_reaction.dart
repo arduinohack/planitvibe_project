@@ -1,5 +1,5 @@
 class ActivityReactions {
-  static const types = ['up', 'down', 'yes', 'no', 'maybe'];
+  static const types = ['up', 'down'];
 
   final Map<String, int> counts;
   final List<String> myVotes;
@@ -17,7 +17,6 @@ class ActivityReactions {
 
   /// Replaces the counts for one activity. Highlight changes only for [actorId]
   /// when that person is the signed-in user. A thumb replaces the other thumb.
-  /// Yes, no, and maybe replace each other.
   ActivityReactions applyLive({
     required Map<String, int> counts,
     required String type,
@@ -35,13 +34,10 @@ class ActivityReactions {
     if (!updateMine) {
       return ActivityReactions(counts: nextCounts, myVotes: List<String>.from(myVotes));
     }
-    final group = type == 'up' || type == 'down'
-        ? const ['up', 'down']
-        : const ['yes', 'no', 'maybe'];
     final nextVotes = <String>[];
     for (final vote in myVotes) {
       if (voted == false && vote == type) continue;
-      if (voted == true && group.contains(vote)) continue;
+      if (voted == true && (vote == 'up' || vote == 'down')) continue;
       nextVotes.add(vote);
     }
     if (voted == true && !nextVotes.contains(type)) nextVotes.add(type);

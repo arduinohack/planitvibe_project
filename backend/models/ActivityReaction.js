@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
 
-const REACTION_TYPES = ['up', 'down', 'yes', 'no', 'maybe'];
+const REACTION_TYPES = ['up', 'down'];
 
 const activityReactionSchema = new mongoose.Schema({
   _id: { type: String, default: () => uuidv4() },

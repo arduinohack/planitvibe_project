@@ -116,7 +116,7 @@ describe('activity reactions', () => {
 
     const voted = await react(owner.token, activityId, 'up');
     expect(voted.status).toBe(200);
-    expect(voted.body.counts).toEqual({ up: 1, down: 0, yes: 0, no: 0, maybe: 0 });
+    expect(voted.body.counts).toEqual({ up: 1, down: 0 });
     expect(voted.body.myVotes).toEqual(['up']);
     expect(await Event.countDocuments({ planId })).toBe(before);
 
@@ -135,7 +135,11 @@ describe('activity reactions', () => {
 
     const changed = await react(owner.token, activityId, 'down');
     expect(changed.status).toBe(200);
-    expect(changed.body.counts).toEqual({ up: 0, down: 1, yes: 0, no: 0, maybe: 0 });
+    expect(changed.body.counts).toEqual({ up: 0, down: 1 });
+
+    const rejected = await react(owner.token, activityId, 'yes');
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.message).toBe('Type must be up or down');
     expect(changed.body.myVotes).toEqual(['down']);
   });
 
@@ -190,7 +194,7 @@ describe('activity reactions', () => {
     expect(cleared.body.myVotes).toEqual([]);
     expect(await ActivityReaction.countDocuments({ activityId })).toBe(0);
 
-    await react(owner.token, activityId, 'yes');
+    await react(owner.token, activityId, 'down');
     const edited = await request(app)
       .put(`/api/activities/${activityId}`)
       .set(bearer(owner.token))
@@ -200,7 +204,7 @@ describe('activity reactions', () => {
       .get(`/api/activities/${activityId}/reactions`)
       .set(bearer(owner.token));
     expect(kept.status).toBe(200);
-    expect(kept.body.counts.yes).toBe(1);
+    expect(kept.body.counts.down).toBe(1);
     expect(await Event.countDocuments({ planId })).toBe(1);
 
     const removed = await request(app)
@@ -213,60 +217,6 @@ describe('activity reactions', () => {
       .get(`/api/activities/${activityId}/reactions`)
       .set(bearer(owner.token));
     expect(gone.status).toBe(404);
-  });
-
-  test('a guest cannot add a poll and a yes vote replaces no', async () => {
-    const owner = await registerAndLogin('ada-poll@example.com');
-    const guest = await registerAndLogin('gue-poll@example.com', 'Grace');
-    const planner = await registerAndLogin('coe-poll@example.com', 'Cara');
-    const planId = await createPlan(owner.token);
-    const activityId = await createActivity(owner.token, planId);
-    const secondId = await createActivity(owner.token, planId);
-    await acceptRole(owner.token, guest.token, planId, 'gue-poll@example.com', 'Guest');
-    await acceptRole(owner.token, planner.token, planId, 'coe-poll@example.com', 'Collaborator');
-    const before = await Event.countDocuments({ planId });
-
-    const guestPoll = await request(app)
-      .post(`/api/activities/${activityId}/poll`)
-      .set(bearer(guest.token))
-      .send({});
-    expect(guestPoll.status).toBe(403);
-    expect(guestPoll.body.message).toBe('Only Owner or Collaborator can add a poll');
-    expect((await Event.findById(activityId)).poll).not.toBe(true);
-
-    const opened = await request(app)
-      .post(`/api/activities/${activityId}/poll`)
-      .set(bearer(owner.token))
-      .send({});
-    expect(opened.status).toBe(200);
-    expect(opened.body).toEqual({ poll: true });
-    expect(await Event.countDocuments({ planId })).toBe(before);
-    expect((await Event.findById(activityId)).poll).toBe(true);
-
-    const plannerPoll = await request(app)
-      .post(`/api/activities/${secondId}/poll`)
-      .set(bearer(planner.token))
-      .send({});
-    expect(plannerPoll.status).toBe(200);
-    expect(await Event.countDocuments({ planId })).toBe(before);
-
-    const yes = await react(owner.token, activityId, 'yes');
-    expect(yes.status).toBe(200);
-    expect(yes.body.counts.yes).toBe(1);
-    const no = await react(owner.token, activityId, 'no');
-    expect(no.status).toBe(200);
-    expect(no.body.counts).toEqual({ up: 0, down: 0, yes: 0, no: 1, maybe: 0 });
-    expect(no.body.myVotes).toEqual(['no']);
-
-    const guestMaybe = await react(guest.token, activityId, 'maybe');
-    expect(guestMaybe.status).toBe(200);
-    expect(guestMaybe.body.counts.maybe).toBe(1);
-    expect(guestMaybe.body.counts.no).toBe(1);
-    expect(guestMaybe.body.myVotes).toEqual(['maybe']);
-
-    const bad = await react(owner.token, activityId, 'love');
-    expect(bad.status).toBe(400);
-    expect(bad.body.message).toBe('Type must be up, down, yes, no, or maybe');
   });
 
   test('a react emits to the plan room and still succeeds when the socket is down', async () => {
@@ -294,7 +244,7 @@ describe('activity reactions', () => {
     expect(emitted[0].payload.type).toBe('up');
     expect(emitted[0].payload.voted).toBe(true);
     expect(emitted[0].payload.userId).toBe(String(owner.userId));
-    expect(emitted[0].payload.counts).toEqual({ up: 1, down: 0, yes: 0, no: 0, maybe: 0 });
+    expect(emitted[0].payload.counts).toEqual({ up: 1, down: 0 });
 
     const cleared = await request(app)
       .delete(`/api/activities/${activityId}/react`)
@@ -310,13 +260,6 @@ describe('activity reactions', () => {
     expect(emitted[1].payload.voted).toBe(false);
     expect(emitted[1].payload.counts.up).toBe(0);
 
-    const opened = await request(app)
-      .post(`/api/activities/${activityId}/poll`)
-      .set(bearer(owner.token))
-      .send({});
-    expect(opened.status).toBe(200);
-    expect(emitted).toHaveLength(2);
-
     setReactionIo({
       to() {
         throw new Error('socket down');
@@ -330,7 +273,7 @@ describe('activity reactions', () => {
     setReactionIo(null);
     const without = await react(owner.token, activityId, 'up');
     expect(without.status).toBe(200);
-    expect(without.body.counts).toEqual({ up: 1, down: 0, yes: 0, no: 0, maybe: 0 });
+    expect(without.body.counts).toEqual({ up: 1, down: 0 });
     expect(without.body.myVotes).toEqual(['up']);
   });
 });

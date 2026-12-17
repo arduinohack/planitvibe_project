@@ -2,23 +2,21 @@ const { v4: uuidv4 } = require('uuid');
 const ActivityReaction = require('../models/ActivityReaction');
 const { REACTION_TYPES } = ActivityReaction;
 
-const SIMPLE_TYPES = ['up', 'down'];
-const POLL_TYPES = ['yes', 'no', 'maybe'];
+const THUMB_TYPES = ['up', 'down'];
 
 function emptyCounts() {
-  return { up: 0, down: 0, yes: 0, no: 0, maybe: 0 };
+  return { up: 0, down: 0 };
 }
 
 function groupFor(type) {
-  if (SIMPLE_TYPES.includes(type)) return SIMPLE_TYPES;
-  if (POLL_TYPES.includes(type)) return POLL_TYPES;
+  if (THUMB_TYPES.includes(type)) return THUMB_TYPES;
   return null;
 }
 
 function readReactionType(body) {
   const type = body && typeof body.type === 'string' ? body.type.trim() : '';
   if (!REACTION_TYPES.includes(type)) {
-    return { error: 'Type must be up, down, yes, no, or maybe' };
+    return { error: 'Type must be up or down' };
   }
   return { type };
 }
@@ -56,7 +54,7 @@ async function upsertReaction(filter, update) {
   }
 }
 
-// A thumbs vote replaces the other thumb. A poll vote replaces the other poll votes.
+// A thumbs vote replaces the other thumb.
 async function setReaction({ activityId, planId, userId, type }) {
   const id = String(activityId);
   const person = String(userId);

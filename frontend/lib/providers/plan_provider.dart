@@ -1159,42 +1159,6 @@ class PlanProvider extends ChangeNotifier {
     );
   }
 
-  /// POST /api/activities/:id/poll. Owner or Collaborator. Does not add an activity.
-  Future<ActivityReactionResult> startActivityPoll({
-    required String activityId,
-    required String? token,
-  }) async {
-    try {
-      if (token == null || token.isEmpty) {
-        return const ActivityReactionResult(status: 401);
-      }
-      final response = await http.post(
-        Uri.parse('$backendBaseUrl$apiActivities/$activityId/poll'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: '{}',
-      );
-      if (response.statusCode != 200) {
-        return ActivityReactionResult(
-          status: response.statusCode,
-          error: _apiErrorMessage(response.body),
-        );
-      }
-      _itinerary = [
-        for (final activity in _itinerary)
-          if (activity.id == activityId) activity.withPoll(true) else activity,
-      ];
-      _activities = List<Activity>.from(_itinerary);
-      notifyListeners();
-      return const ActivityReactionResult(status: 200);
-    } catch (e) {
-      logger.e('Error starting an activity poll: $e');
-      return const ActivityReactionResult();
-    }
-  }
-
   /// Shows [activities] in start-time order. Does not call the API.
   /// Drag uses this so the moved row sits after its target once its start is later.
   void replaceItineraryActivities(List<Activity> activities) {
