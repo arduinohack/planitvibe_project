@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { sendEmail } = require('./email/sendEmail');
 
 const VERIFY_HOURS = 24;
+const DEFAULT_WEB_BASE = 'https://planitvibe.com';
 const INVALID_LINK = 'Invalid or expired verification link.';
 const ALREADY_VERIFIED = 'Your email is already verified.';
 const VERIFICATION_SENT = 'Verification email sent.';
@@ -26,8 +27,17 @@ function mustVerifyEmail() {
   return process.env.JEST_WORKER_ID == null || process.env.EMAIL_VERIFY_GATE === '1';
 }
 
+function webBaseUrl() {
+  const configured = typeof process.env.WEB_BASE_URL === 'string'
+    ? process.env.WEB_BASE_URL.trim()
+    : '';
+  const base = (configured || DEFAULT_WEB_BASE).replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(base)) return DEFAULT_WEB_BASE;
+  return base;
+}
+
 function verificationLink(raw) {
-  return `https://planitvibe.com/verify-email?token=${encodeURIComponent(raw)}`;
+  return `${webBaseUrl()}/verify-email?token=${encodeURIComponent(raw)}`;
 }
 
 function escapeHtml(value) {
@@ -43,9 +53,9 @@ async function sendVerificationEmail(to, raw) {
   const safe = escapeHtml(link);
   await sendEmail({
     to,
-    subject: 'PlanItVibe email verification',
-    text: `PlanItVibe: verify your email: ${link}\nThis link expires in ${VERIFY_HOURS} hours.`,
-    html: `<p>PlanItVibe: verify your email: <a href="${safe}">${safe}</a></p><p>This link expires in ${VERIFY_HOURS} hours.</p>`,
+    subject: 'PlanItVibe - verify your email',
+    text: `PlanItVibe - verify your email: ${link}\nThis link expires in ${VERIFY_HOURS} hours.`,
+    html: `<p>PlanItVibe - verify your email: <a href="${safe}">${safe}</a></p><p>This link expires in ${VERIFY_HOURS} hours.</p>`,
   });
 }
 
@@ -56,6 +66,7 @@ module.exports = {
   hashVerifyToken,
   buildVerification,
   mustVerifyEmail,
+  webBaseUrl,
   verificationLink,
   sendVerificationEmail,
 };

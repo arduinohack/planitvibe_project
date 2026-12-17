@@ -92,16 +92,34 @@ describe('email verification', () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
     const message = sendEmail.mock.calls[0][0];
     expect(message.to).toBe('ada-verify@example.com');
-    expect(message.subject).toContain('PlanItVibe');
+    expect(message.subject).toBe('PlanItVibe - verify your email');
+    expect(message.subject.startsWith('PlanItVibe - ')).toBe(true);
     expect(message.text).toContain('https://planitvibe.com/verify-email?token=');
-    expect(message.text).toContain('PlanItVibe');
-    expect(message.html).toContain('PlanItVibe');
+    expect(message.text).toContain('PlanItVibe - verify your email');
+    expect(message.html).toContain('PlanItVibe - verify your email');
 
     const login = await request(app).post('/api/auth/login').send({
       email: 'ada-verify@example.com',
       password: 'password1',
     });
     expect(login.status).toBe(200);
+  });
+
+  test('WEB_BASE_URL sets the verification host', async () => {
+    const previous = process.env.WEB_BASE_URL;
+    process.env.WEB_BASE_URL = 'https://staging.planitvibe.com/';
+    try {
+      const res = await register('ada-staging-host@example.com');
+      expect(res.status).toBe(201);
+      const message = sendEmail.mock.calls[0][0];
+      expect(message.subject.startsWith('PlanItVibe - ')).toBe(true);
+      expect(message.text).toContain('https://staging.planitvibe.com/verify-email?token=');
+      expect(message.html).toContain('https://staging.planitvibe.com/verify-email?token=');
+      expect(message.text).not.toContain('https://planitvibe.com/verify-email');
+    } finally {
+      if (previous == null) delete process.env.WEB_BASE_URL;
+      else process.env.WEB_BASE_URL = previous;
+    }
   });
 
   test('a mail failure still lets the new user log in', async () => {
