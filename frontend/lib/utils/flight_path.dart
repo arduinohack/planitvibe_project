@@ -19,6 +19,35 @@ bool activityIsFlight(Activity activity) {
   return stored.trim().toLowerCase() == 'flight';
 }
 
+bool activityIsBoating(Activity activity) {
+  final label = activity.typeLabel.trim();
+  final stored = label.isNotEmpty ? label : activity.type.name;
+  return stored.trim().toLowerCase() == 'boating';
+}
+
+/// Origin then destination when a Boating activity has two different Place IDs.
+/// Missing either ID, or the same ID twice, omits the path.
+List<FlightStop> boatingPathStops(Activity activity) {
+  if (!activityIsBoating(activity)) return const [];
+  final originId = activity.originGooglePlaceId.trim();
+  final destinationId = activity.destinationGooglePlaceId.trim();
+  if (originId.isEmpty || destinationId.isEmpty || originId == destinationId) {
+    return const [];
+  }
+  return [
+    FlightStop(
+      token: 'place:$originId',
+      label: (activity.origin ?? '').trim(),
+      key: 'place:$originId',
+    ),
+    FlightStop(
+      token: 'place:$destinationId',
+      label: (activity.destination ?? '').trim(),
+      key: 'place:$destinationId',
+    ),
+  ];
+}
+
 FlightStop? _flightStop(String code, String name) {
   final coded = code.trim().toUpperCase();
   if (RegExp(r'^[A-Z]{3}$').hasMatch(coded)) {

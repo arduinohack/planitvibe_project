@@ -215,6 +215,15 @@ bool _typeKeepsTravelEndpoints(String type) {
   return key == 'flight' || _endpointPairTypes.contains(key);
 }
 
+/// Origin and destination Place IDs stay on types that store that pair.
+bool _typeKeepsEndpointPlaceIds(String type) {
+  final key = _storedTypeKey(type);
+  return key == 'shuttle' ||
+      key == 'train_ferry' ||
+      key == 'cruise' ||
+      key == 'boating';
+}
+
 bool _typeUsesRoom(String type) => _roomTypes.contains(_storedTypeKey(type));
 
 bool _typeUsesFlightFields(String type) => _storedTypeKey(type) == 'flight';
@@ -246,6 +255,8 @@ Set<String> activityTypeFieldSet(String type) {
       'destination',
       'originTimeZone',
       'destinationTimeZone',
+      'originGooglePlaceId',
+      'destinationGooglePlaceId',
     },
     if (_typeUsesFlightFields(type)) 'legs',
     if (_typeUsesServiceProvider(type)) 'serviceProvider',
@@ -1868,8 +1879,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       baggageClaim: draft.baggageClaim,
       roomNumber: draft.roomNumber,
       origin: draft.origin,
+      originGooglePlaceId: draft.originGooglePlaceId,
       originCountry: draft.originCountry,
       destination: draft.destination,
+      destinationGooglePlaceId: draft.destinationGooglePlaceId,
       originTimeZone: draft.originTimeZone,
       destinationTimeZone: draft.destinationTimeZone,
       durationMinutes: draft.durationMinutes,
@@ -2128,7 +2141,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       final flightMaps = <String, Uint8List>{};
       if (options.includeMaps) {
         for (final activity in activities) {
-          final stops = flightPathStops(activity);
+          final flightStops = flightPathStops(activity);
+          final stops = flightStops.length >= 2
+              ? flightStops
+              : boatingPathStops(activity);
           final activityId = activity.id?.trim() ?? '';
           if (stops.length >= 2 && activityId.isNotEmpty) {
             final result = await planProvider.fetchPlanFlightMap(
@@ -2763,6 +2779,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       Provider.of<PlanProvider>(context, listen: false),
     );
     final pathStops = flightPathStops(activity);
+    final boatStops = boatingPathStops(activity);
     final boatService = Provider.of<UserProvider>(context, listen: true)
             .currentUser
             ?.boatNavigation ??
@@ -2953,6 +2970,15 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     spacing: 8,
                     runSpacing: 4,
                     children: cardLines.below,
+                  ),
+                if (boatStops.length >= 2)
+                  FlightPathMap(
+                    planId: widget.plan.id,
+                    stops: boatStops,
+                    token: Provider.of<UserProvider>(
+                      context,
+                      listen: false,
+                    ).token,
                   ),
               ],
             ),
@@ -3925,10 +3951,14 @@ _PdfMapArt _pdfMapArt(
   final id = activity.id?.trim() ?? '';
   final flight = id.isEmpty ? null : flightMaps[id];
   if (flight != null && flight.isNotEmpty) {
+    final flightStops = flightPathStops(activity);
+    final routeStops = flightStops.length >= 2
+        ? flightStops
+        : boatingPathStops(activity);
     return _PdfMapArt(
       image: flight,
-      key: 'flight:$id',
-      caption: flightPathCaption(flightPathStops(activity)),
+      key: flightStops.length >= 2 ? 'flight:$id' : 'route:$id',
+      caption: flightPathCaption(routeStops),
     );
   }
   return _PdfMapArt(image: mapsByPlace[activity.googlePlaceId.trim()]);
@@ -4056,8 +4086,10 @@ class _ActivityFields {
   final String? baggageClaim;
   final String? roomNumber;
   final String? origin;
+  final String originGooglePlaceId;
   final String? originCountry;
   final String? destination;
+  final String destinationGooglePlaceId;
   final String? originTimeZone;
   final String? destinationTimeZone;
   final int? durationMinutes;
@@ -4087,8 +4119,10 @@ class _ActivityFields {
     this.baggageClaim,
     this.roomNumber,
     this.origin,
+    this.originGooglePlaceId = '',
     this.originCountry,
     this.destination,
+    this.destinationGooglePlaceId = '',
     this.originTimeZone,
     this.destinationTimeZone,
     this.durationMinutes,
@@ -5804,6 +5838,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   bool _typeDialogOpen = false;
   String? _error;
   bool _placeSelectBusy = false;
+  String _originGooglePlaceId = '';
+  String _destinationGooglePlaceId = '';
+  String _originMatchedText = '';
+  String _destinationMatchedText = '';
   late String _openedForm;
   final List<_ExtraLeg> _extraLegs = [];
   final List<_ExtraLeg> _retiredLegs = [];
@@ -5882,6 +5920,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _shuttleDestinationController = TextEditingController(
       text: activity?.destination ?? '',
     );
+    _originGooglePlaceId = (activity?.originGooglePlaceId ?? '').trim();
+    _destinationGooglePlaceId = (activity?.destinationGooglePlaceId ?? '').trim();
+    _originMatchedText = _originGooglePlaceId.isEmpty
+        ? ''
+        : (activity?.origin ?? '');
+    _destinationMatchedText = _destinationGooglePlaceId.isEmpty
+        ? ''
+        : (activity?.destination ?? '');
     _legDurationController = TextEditingController();
     _costController = TextEditingController(text: _costBoxText(activity?.cost));
     _costType = _storedCostType(activity);
@@ -5976,8 +6022,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     if (value != previous && previous.isNotEmpty) {
       _moveEndpointPair(previous, value);
     }
+    if (!_typeKeepsEndpointPlaceIds(value)) _clearEndpointPlaceIds();
     setState(() {
       _type = value;
+      if (widget.activity == null &&
+          value == 'boating' &&
+          previous != 'boating') {
+        _applyBoatingCreateTimes();
+      }
       if (value != previous) _timesOverridden = false;
       _error = null;
     });
@@ -6056,8 +6108,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _formToken(_destinationCodeController.text),
       _formToken(_flightNumberController.text),
       _formToken(_shuttleOriginController.text),
+      _formToken(_originGooglePlaceId),
       _formToken(_shuttleOriginCountryController.text),
       _formToken(_shuttleDestinationController.text),
+      _formToken(_destinationGooglePlaceId),
       _formToken(_legDurationController.text),
       _formToken(_costController.text),
       _formToken(_costType),
@@ -6833,12 +6887,18 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       origin: _usesRoutePlaces || _usesEndpointPair
           ? _shuttleOriginController.text.trim()
           : null,
+      originGooglePlaceId: _typeKeepsEndpointPlaceIds(_type)
+          ? _originGooglePlaceId.trim()
+          : '',
       originCountry: _usesShuttleFields
           ? _shuttleOriginCountryController.text.trim()
           : null,
       destination: _usesRoutePlaces || _usesEndpointPair
           ? _shuttleDestinationController.text.trim()
           : null,
+      destinationGooglePlaceId: _typeKeepsEndpointPlaceIds(_type)
+          ? _destinationGooglePlaceId.trim()
+          : '',
       originTimeZone: _usesEndpointPair ? _startZone : null,
       destinationTimeZone: _usesEndpointPair ? _endZone : null,
       durationMinutes: minutes,
@@ -6917,8 +6977,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       baggageClaim: fields.baggageClaim,
       roomNumber: fields.roomNumber,
       origin: fields.origin,
+      originGooglePlaceId: fields.originGooglePlaceId,
       originCountry: fields.originCountry,
       destination: fields.destination,
+      destinationGooglePlaceId: fields.destinationGooglePlaceId,
       originTimeZone: fields.originTimeZone,
       destinationTimeZone: fields.destinationTimeZone,
       durationMinutes: fields.durationMinutes,
@@ -7137,6 +7199,74 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _locationFromPlace = selection.location;
       _selectedPlaceName = selection.placeName;
       if (!idOnly) _applySearchPlaceZone(place.timeZone);
+    });
+  }
+
+  Future<void> _openEndpointPlaceSearch({required bool origin}) async {
+    if (widget.readOnly || _placeSelectBusy) return;
+    final controller = origin
+        ? _shuttleOriginController
+        : _shuttleDestinationController;
+    final picked = await showDialog<PlaceSearchPick>(
+      context: context,
+      builder: (dialogContext) => PlaceSearchDialog(
+        openingQuery: placeSearchOpeningQuery(controller.text),
+        onSearch: (query) => _searchPlacesFromDialog(dialogContext, query),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    await _selectEndpointPlace(
+      origin: origin,
+      place: picked.place,
+      query: picked.query,
+    );
+  }
+
+  Future<void> _selectEndpointPlace({
+    required bool origin,
+    required PlaceSuggestion place,
+    required String query,
+  }) async {
+    if (_placeSelectBusy) return;
+    final selection = applySearchedPlace(place: place, query: query);
+    if (selection.googlePlaceId.isEmpty) return;
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _placeSelectBusy = true);
+    final charged = await planProvider.selectSearchedPlace(
+      googlePlaceId: selection.googlePlaceId,
+      query: query,
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    if (charged.status == 401) {
+      await _endSession();
+      return;
+    }
+    if (charged.status != 200) {
+      setState(() => _placeSelectBusy = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(charged.error ?? 'Could not select this place'),
+        ),
+      );
+      return;
+    }
+    final controller = origin
+        ? _shuttleOriginController
+        : _shuttleDestinationController;
+    setState(() {
+      _placeSelectBusy = false;
+      controller.text = selection.location;
+      if (origin) {
+        _originGooglePlaceId = selection.googlePlaceId;
+        _originMatchedText = selection.location;
+      } else {
+        _destinationGooglePlaceId = selection.googlePlaceId;
+        _destinationMatchedText = selection.location;
+      }
+      _error = null;
     });
   }
 
@@ -7962,6 +8092,61 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _clearExtraLegs();
   }
 
+  void _applyBoatingCreateTimes() {
+    final start = _start ?? _end;
+    if (start != null) {
+      _start = start;
+      _end = start;
+    }
+    _setDurationFields(0);
+    _startChanged = true;
+    _endChanged = true;
+  }
+
+  void _clearEndpointPlaceIds() {
+    _originGooglePlaceId = '';
+    _destinationGooglePlaceId = '';
+    _originMatchedText = '';
+    _destinationMatchedText = '';
+  }
+
+  void _onEndpointTextEdited({required bool origin}) {
+    final id = origin ? _originGooglePlaceId : _destinationGooglePlaceId;
+    if (id.isEmpty) {
+      setState(() {});
+      return;
+    }
+    final text = (origin
+            ? _shuttleOriginController
+            : _shuttleDestinationController)
+        .text;
+    final matched = origin ? _originMatchedText : _destinationMatchedText;
+    if (text == matched) {
+      setState(() {});
+      return;
+    }
+    setState(() {
+      if (origin) {
+        _originGooglePlaceId = '';
+        _originMatchedText = '';
+      } else {
+        _destinationGooglePlaceId = '';
+        _destinationMatchedText = '';
+      }
+    });
+  }
+
+  bool _endpointPlaceMatched({required bool origin}) {
+    final id = (origin ? _originGooglePlaceId : _destinationGooglePlaceId)
+        .trim();
+    final matched = origin ? _originMatchedText : _destinationMatchedText;
+    final text = (origin
+            ? _shuttleOriginController
+            : _shuttleDestinationController)
+        .text;
+    return id.isNotEmpty && matched.isNotEmpty && text == matched;
+  }
+
   void _clearEndpointPair() {
     _shuttleOriginController.clear();
     _shuttleDestinationController.clear();
@@ -8321,6 +8506,67 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
+  /// Origin or Destination on a Boating leg. A Search Places match is italic
+  /// and stores that side's Place ID. Editing the text clears both.
+  Widget _boatingEndpointField({required bool origin}) {
+    final controller = origin
+        ? _shuttleOriginController
+        : _shuttleDestinationController;
+    final matched = _endpointPlaceMatched(origin: origin);
+    final label = origin ? 'Origin Location' : 'Destination Location';
+    final fieldKey = ValueKey(
+      origin ? 'boating-origin-location' : 'boating-destination-location',
+    );
+    final matchKey = ValueKey(
+      origin
+          ? (matched ? 'boating-origin-matched' : 'boating-origin-unmatched')
+          : (matched
+              ? 'boating-destination-matched'
+              : 'boating-destination-unmatched'),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          SizedBox(key: matchKey, width: 0, height: 0),
+          Expanded(
+            child: TextField(
+              key: fieldKey,
+              controller: controller,
+              enabled: !widget.readOnly,
+              style: TextStyle(
+                fontSize: 13,
+                fontStyle: matched ? FontStyle.italic : null,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: label,
+                labelStyle: const TextStyle(fontSize: 12),
+                floatingLabelStyle: const TextStyle(fontSize: 12),
+              ),
+              onChanged: widget.readOnly
+                  ? null
+                  : (_) => _onEndpointTextEdited(origin: origin),
+            ),
+          ),
+          if (!widget.readOnly) ...[
+            const SizedBox(width: 8),
+            OutlinedButton(
+              key: ValueKey(
+                origin ? 'origin-search-places' : 'destination-search-places',
+              ),
+              onPressed: _placeSelectBusy
+                  ? null
+                  : () => _openEndpointPlaceSearch(origin: origin),
+              child: const Text('Search Places'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// Location stays a fixed width. Find Name / Change Name sits against it,
   /// the same stacked button the flight Airport Name uses.
   Widget _locationField() {
@@ -8398,6 +8644,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           hint: _usesShuttleFields
               ? 'Where the shuttle picks up.'
               : 'Where it leaves from.',
+          onChanged: _typeKeepsEndpointPlaceIds(_type)
+              ? (_) => _onEndpointTextEdited(origin: true)
+              : null,
         );
       case _ActivityInput.shuttleOriginCountry:
         return _textField(
@@ -8414,6 +8663,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           hint: _usesShuttleFields
               ? 'Where the shuttle drops off.'
               : 'Where it arrives.',
+          onChanged: _typeKeepsEndpointPlaceIds(_type)
+              ? (_) => _onEndpointTextEdited(origin: false)
+              : null,
         );
       case _ActivityInput.start:
         return _scheduleRow();
@@ -8729,7 +8981,24 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           _inputWidget(_ActivityInput.shuttleDestination),
         if (_inputApplies(_ActivityInput.location))
           _inputWidget(_ActivityInput.location),
-        if (_usesEndpointPair) ...[
+        if (_usesEndpointPair && _storedTypeKey(_type) == 'boating') ...[
+          _boatingEndpointField(origin: true),
+          _endpointZoneField(
+            label: 'Origin time zone',
+            zone: _startZone,
+            instant: _start,
+            onZone: _pickActivityStartZone,
+            id: 'endpoint-origin-zone',
+          ),
+          _boatingEndpointField(origin: false),
+          _endpointZoneField(
+            label: 'Destination time zone',
+            zone: _endZone,
+            instant: _spanEnd,
+            onZone: _pickActivityEndZone,
+            id: 'endpoint-destination-zone',
+          ),
+        ] else if (_usesEndpointPair) ...[
           _inputWidget(_ActivityInput.shuttleOrigin),
           _endpointZoneField(
             label: 'Origin time zone',

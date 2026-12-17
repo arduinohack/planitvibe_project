@@ -16,6 +16,8 @@ Activity _activity({
   List<FlightLeg> legs = const [],
   String? origin,
   String? destination,
+  String originGooglePlaceId = '',
+  String destinationGooglePlaceId = '',
   String id = 'flight-1',
 }) {
   return Activity(
@@ -26,6 +28,8 @@ Activity _activity({
     typeLabel: typeLabel,
     origin: origin,
     destination: destination,
+    originGooglePlaceId: originGooglePlaceId,
+    destinationGooglePlaceId: destinationGooglePlaceId,
     legs: legs,
   );
 }
@@ -59,6 +63,37 @@ PlanPdfRow _row({
 }
 
 void main() {
+  test('boating uses two place ids and omits a partial pair', () {
+    final stops = boatingPathStops(
+      _activity(
+        type: ActivityType.boating,
+        typeLabel: 'boating',
+        origin: 'Miami',
+        destination: 'Nassau',
+        originGooglePlaceId: 'place-miami',
+        destinationGooglePlaceId: 'place-nassau',
+      ),
+    );
+    expect(stops.map((stop) => stop.token), ['place:place-miami', 'place:place-nassau']);
+    expect(flightPathCaption(stops), 'Miami – Nassau');
+    expect(
+      boatingPathStops(
+        _activity(type: ActivityType.boating, typeLabel: 'boating', origin: 'Miami'),
+      ),
+      isEmpty,
+    );
+    expect(
+      boatingPathStops(
+        _activity(
+          type: ActivityType.flight,
+          origin: 'Miami',
+          destination: 'Nassau',
+        ),
+      ),
+      isEmpty,
+    );
+  });
+
   test('a one-leg flight is origin then destination', () {
     final stops = flightPathStops(
       _activity(

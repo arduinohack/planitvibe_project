@@ -255,8 +255,10 @@ class Activity {
   final String? serviceProvider;
   final String? bookingReference;
   final String? origin;
+  final String originGooglePlaceId;
   final String? originCountry;
   final String? destination;
+  final String destinationGooglePlaceId;
   final String? confirmation;
   final List<FlightLeg> legs;
   final Map<String, dynamic> extras;
@@ -299,8 +301,10 @@ class Activity {
     this.serviceProvider,
     this.bookingReference,
     this.origin,
+    this.originGooglePlaceId = '',
     this.originCountry,
     this.destination,
+    this.destinationGooglePlaceId = '',
     this.confirmation,
     this.legs = const [],
     this.extras = const {},
@@ -411,8 +415,10 @@ class Activity {
       serviceProvider: json['serviceProvider'],
       bookingReference: json['bookingReference'],
       origin: _optionalActivityText(json['origin']),
+      originGooglePlaceId: _storedPlaceId(json['originGooglePlaceId']),
       originCountry: _optionalActivityText(json['originCountry']),
       destination: _optionalActivityText(json['destination']),
+      destinationGooglePlaceId: _storedPlaceId(json['destinationGooglePlaceId']),
       confirmation: _optionalActivityText(json['confirmation']),
       legs: _flightLegsFromJson(json['legs']),
       extras: Map<String, dynamic>.from(json['extras'] ?? {}),
@@ -466,8 +472,10 @@ class Activity {
       if (serviceProvider != null) 'serviceProvider': serviceProvider,
       if (bookingReference != null) 'bookingReference': bookingReference,
       if (origin != null) 'origin': origin,
+      'originGooglePlaceId': originGooglePlaceId,
       if (originCountry != null) 'originCountry': originCountry,
       if (destination != null) 'destination': destination,
+      'destinationGooglePlaceId': destinationGooglePlaceId,
       if (confirmation != null) 'confirmation': confirmation,
       'legs': legs.map((leg) => leg.toJson()).toList(),
       'extras': extras,

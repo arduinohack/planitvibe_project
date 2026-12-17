@@ -94,8 +94,10 @@ Map<String, dynamic> _activityWriteBody({
   String? baggageClaim,
   String? roomNumber,
   String? origin,
+  String originGooglePlaceId = '',
   String? originCountry,
   String? destination,
+  String destinationGooglePlaceId = '',
   String? originTimeZone,
   String? destinationTimeZone,
   String? confirmation,
@@ -169,6 +171,8 @@ Map<String, dynamic> _activityWriteBody({
       body['originCountry'] = originCountry.trim();
     }
     if (destination != null) body['destination'] = destination.trim();
+    body['originGooglePlaceId'] = originGooglePlaceId.trim();
+    body['destinationGooglePlaceId'] = destinationGooglePlaceId.trim();
     if (type != 'boating' && confirmation != null) {
       body['confirmation'] = confirmation.trim();
     }
@@ -2584,8 +2588,10 @@ class PlanProvider extends ChangeNotifier {
     String? baggageClaim,
     String? roomNumber,
     String? origin,
+    String originGooglePlaceId = '',
     String? originCountry,
     String? destination,
+    String destinationGooglePlaceId = '',
     String? originTimeZone,
     String? destinationTimeZone,
     String? confirmation,
@@ -2627,8 +2633,10 @@ class PlanProvider extends ChangeNotifier {
             baggageClaim: baggageClaim,
             roomNumber: roomNumber,
             origin: origin,
+            originGooglePlaceId: originGooglePlaceId,
             originCountry: originCountry,
             destination: destination,
+            destinationGooglePlaceId: destinationGooglePlaceId,
             originTimeZone: originTimeZone,
             destinationTimeZone: destinationTimeZone,
             confirmation: confirmation,
@@ -2700,8 +2708,10 @@ class PlanProvider extends ChangeNotifier {
     String? baggageClaim,
     String? roomNumber,
     String? origin,
+    String originGooglePlaceId = '',
     String? originCountry,
     String? destination,
+    String destinationGooglePlaceId = '',
     String? originTimeZone,
     String? destinationTimeZone,
     String? confirmation,
@@ -2744,8 +2754,10 @@ class PlanProvider extends ChangeNotifier {
             baggageClaim: baggageClaim,
             roomNumber: roomNumber,
             origin: origin,
+            originGooglePlaceId: originGooglePlaceId,
             originCountry: originCountry,
             destination: destination,
+            destinationGooglePlaceId: destinationGooglePlaceId,
             originTimeZone: originTimeZone,
             destinationTimeZone: destinationTimeZone,
             confirmation: confirmation,

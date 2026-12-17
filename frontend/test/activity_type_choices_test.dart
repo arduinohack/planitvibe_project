@@ -49,6 +49,8 @@ void main() {
         'destination',
         'originTimeZone',
         'destinationTimeZone',
+        'originGooglePlaceId',
+        'destinationGooglePlaceId',
       },
     );
     expect(activityTypeFieldSet('drive'), isNot(contains('origin')));
