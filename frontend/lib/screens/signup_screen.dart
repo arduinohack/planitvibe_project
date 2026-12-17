@@ -1,4 +1,5 @@
 import 'package:cloudflare_turnstile/cloudflare_turnstile.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -8,7 +9,30 @@ import '../providers/user_provider.dart'; // For signup
 import 'auth_landing.dart';
 import 'login_screen.dart'; // Navigate to login after success
 
-const String termsDocumentUrl = 'https://planitvibe.com/terms';
+bool _isHttpOrigin(Uri uri) {
+  final scheme = uri.scheme.toLowerCase();
+  return (scheme == 'http' || scheme == 'https') && uri.host.isNotEmpty;
+}
+
+Uri _termsOnOrigin(Uri origin) {
+  return Uri(
+    scheme: origin.scheme,
+    host: origin.host,
+    port: origin.hasPort ? origin.port : null,
+    path: '/terms',
+  );
+}
+
+/// Terms page on the same host as this app.
+/// Flutter web uses the current page. Other runs use the API_BASE host.
+Uri termsDocumentUri({Uri? page, String? apiBase, bool? onWeb}) {
+  final current = page ?? Uri.base;
+  final web = onWeb ?? kIsWeb;
+  if (web && _isHttpOrigin(current)) return _termsOnOrigin(current);
+  final api = Uri.tryParse((apiBase ?? backendBaseUrl).trim());
+  if (api != null && _isHttpOrigin(api)) return _termsOnOrigin(api);
+  return Uri.parse('http://localhost:3000/terms');
+}
 
 class SignupScreen extends StatefulWidget {
   final String? email;
@@ -85,7 +109,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   Future<void> _openTerms() async {
     final opened = await launchUrl(
-      Uri.parse(termsDocumentUrl),
+      termsDocumentUri(),
       mode: LaunchMode.externalApplication,
     );
     if (!opened && mounted) {
