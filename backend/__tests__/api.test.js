@@ -619,6 +619,8 @@ describe('invites', () => {
       .send({ type: 'trip', name: 'Paris', destination: 'Paris', timeZone: 'UTC' });
     const planId = planRes.body.plan._id;
     const email = 'new.person@example.com';
+    const previousWebBase = process.env.WEB_BASE_URL;
+    process.env.WEB_BASE_URL = 'https://staging.planitvibe.com';
     notifyUsers.mockClear();
 
     const inviteRes = await request(app)
@@ -634,9 +636,11 @@ describe('invites', () => {
     expect(await User.countDocuments()).toBe(1);
     expect(notifyUsers).toHaveBeenCalledWith(
       [email],
-      expect.stringContaining(`https://planitvibe.com/signup?email=${encodeURIComponent(email)}`),
+      expect.stringContaining(`https://staging.planitvibe.com/signup?email=${encodeURIComponent(email)}`),
       'email',
     );
+    if (previousWebBase == null) delete process.env.WEB_BASE_URL;
+    else process.env.WEB_BASE_URL = previousWebBase;
     expect(notifyUsers).toHaveBeenCalledWith(
       [email],
       expect.stringContaining('as Attendee'),
@@ -739,7 +743,7 @@ describe('invites', () => {
       'Invited Grace Hopper as Co-Planner.',
       'email',
     );
-    expect(notifyUsers.mock.calls.some((call) => String(call[1]).includes('planitvibe.com/signup'))).toBe(false);
+    expect(notifyUsers.mock.calls.some((call) => String(call[1]).includes('/signup'))).toBe(false);
     expect(notifyUsers.mock.calls.every((call) => !String(call[1]).includes('undefined'))).toBe(true);
     expect(notifyUsers.mock.calls.every((call) => !String(call[1]).includes('Collaborator'))).toBe(true);
 

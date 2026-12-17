@@ -23,11 +23,12 @@ const { allowRegister, clearRegisterInvite } = require('./inviteForRegister');
 const {
   sendSignupInvite,
   signupInviteFrom,
+  signupUrlFor,
 } = require('../utils/invites/sendSignupInvite');
 
 jest.setTimeout(30000);
 
-const ENV_KEYS = ['SIGNUP_INVITE_MODE', 'SIGNUP_URL', 'EMAIL_ACCOUNTS', 'EMAIL_FROM'];
+const ENV_KEYS = ['SIGNUP_INVITE_MODE', 'SIGNUP_URL', 'WEB_BASE_URL', 'EMAIL_ACCOUNTS', 'EMAIL_FROM'];
 const SUBJECT = "You're invited to try PlanItVibe";
 
 let mongo;
@@ -124,6 +125,20 @@ describe('sendSignupInvite', () => {
       signupUrl: 'https://example.com/start',
     });
     expect(result).toEqual({ success: false, error: 'mailbox down' });
+  });
+
+  test('an unset SIGNUP_URL uses WEB_BASE_URL and keeps the email', async () => {
+    delete process.env.SIGNUP_URL;
+    process.env.WEB_BASE_URL = 'https://staging.planitvibe.com/';
+    const link = signupUrlFor('new.person@example.com');
+    expect(link).toBe('https://staging.planitvibe.com/signup?email=new.person%40example.com');
+
+    const result = await sendSignupInvite({ email: 'new.person@example.com' });
+    expect(result).toEqual({ success: true });
+    const message = sendEmail.mock.calls[0][0];
+    expect(message.text).toContain('Create your account: https://staging.planitvibe.com/signup?email=');
+    expect(message.html).toContain('>Create your account</a>');
+    expect(message.html).toContain('https://staging.planitvibe.com/signup?email=new.person%40example.com');
   });
 
   test('uses EMAIL_ACCOUNTS and falls back to EMAIL_FROM', () => {

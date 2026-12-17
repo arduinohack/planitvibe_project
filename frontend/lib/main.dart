@@ -14,6 +14,19 @@ import 'theme/app_theme.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
+/// The page a fresh browser URL should open. Flutter web keeps the app route
+/// in the hash, so an email link to /signup would otherwise show login.
+Widget authHomeFor(Uri uri) {
+  if (isVerifyEmailLocation(uri)) {
+    return VerifyEmailScreen(token: uri.queryParameters['token']);
+  }
+  if (isSignupLocation(uri)) {
+    return SignupScreen(email: uri.queryParameters['email']);
+  }
+  if (mobileBiometricPlatform) return const ColdStartGate();
+  return const LoginScreen();
+}
+
 void main() {
   runApp(
     MultiProvider(
@@ -52,11 +65,7 @@ class MyApp extends StatelessWidget {
       darkTheme: planItVibeTheme(brightness: Brightness.dark),
       // Stay on the light scheme until app-bar labels stop hard-coding white.
       themeMode: ThemeMode.light,
-      home: isVerifyEmailLocation(Uri.base)
-          ? VerifyEmailScreen(token: Uri.base.queryParameters['token'])
-          : (mobileBiometricPlatform
-                ? const ColdStartGate()
-                : const LoginScreen()),
+      home: authHomeFor(Uri.base),
       routes: {
         '/signup': (context) {
           final email = Uri.base.queryParameters['email'];

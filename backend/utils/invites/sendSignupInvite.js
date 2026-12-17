@@ -1,7 +1,7 @@
 const { sendEmail, selectedFrom, planItVibeFrom } = require('../email/sendEmail');
+const { webBaseUrl } = require('../webBase');
 
 const SUBJECT = "You're invited to try PlanItVibe";
-const DEFAULT_SIGNUP_URL = 'https://planitvibe.com/signup';
 
 function escapeHtml(value) {
   return String(value)
@@ -19,7 +19,7 @@ function signupInviteFrom() {
 
 function signupUrlFor(email) {
   const configured = typeof process.env.SIGNUP_URL === 'string' ? process.env.SIGNUP_URL.trim() : '';
-  const base = configured || DEFAULT_SIGNUP_URL;
+  const base = configured || `${webBaseUrl()}/signup`;
   const joiner = base.includes('?') ? '&' : '?';
   return `${base}${joiner}email=${encodeURIComponent(email)}`;
 }

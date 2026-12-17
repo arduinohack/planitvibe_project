@@ -1,8 +1,8 @@
 const crypto = require('crypto');
 const { sendEmail } = require('./email/sendEmail');
+const { webBaseUrl } = require('./webBase');
 
 const VERIFY_HOURS = 24;
-const DEFAULT_WEB_BASE = 'https://planitvibe.com';
 const INVALID_LINK = 'Invalid or expired verification link.';
 const ALREADY_VERIFIED = 'Your email is already verified.';
 const VERIFICATION_SENT = 'Verification email sent.';
@@ -25,15 +25,6 @@ function buildVerification(now = new Date()) {
 // verification tests set EMAIL_VERIFY_GATE=1 and exercise the real path.
 function mustVerifyEmail() {
   return process.env.JEST_WORKER_ID == null || process.env.EMAIL_VERIFY_GATE === '1';
-}
-
-function webBaseUrl() {
-  const configured = typeof process.env.WEB_BASE_URL === 'string'
-    ? process.env.WEB_BASE_URL.trim()
-    : '';
-  const base = (configured || DEFAULT_WEB_BASE).replace(/\/+$/, '');
-  if (!/^https?:\/\//i.test(base)) return DEFAULT_WEB_BASE;
-  return base;
 }
 
 function verificationLink(raw) {

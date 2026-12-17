@@ -15,6 +15,7 @@ const {
   rejectedMail,
 } = require('../utils/mailCopy');
 const { archivedPlanGuard } = require('../utils/planArchive');
+const { webBaseUrl } = require('../utils/webBase');
 const planInviteRouter = express.Router();
 const invitesRouter = express.Router();
 planInviteRouter.use('/:planId', archivedPlanGuard);
@@ -42,7 +43,7 @@ function emailMatch(email) {
 }
 
 function signupLink(email) {
-  return `https://planitvibe.com/signup?email=${encodeURIComponent(email)}`;
+  return `${webBaseUrl()}/signup?email=${encodeURIComponent(email)}`;
 }
 
 // POST /api/plans/:planId/invite

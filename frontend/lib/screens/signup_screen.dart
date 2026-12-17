@@ -34,6 +34,11 @@ Uri termsDocumentUri({Uri? page, String? apiBase, bool? onWeb}) {
   return Uri.parse('http://localhost:3000/terms');
 }
 
+bool isSignupLocation(Uri uri) {
+  final path = uri.path;
+  return path == '/signup' || path.endsWith('/signup');
+}
+
 class SignupScreen extends StatefulWidget {
   final String? email;
 
