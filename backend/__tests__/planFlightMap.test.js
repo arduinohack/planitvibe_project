@@ -218,6 +218,75 @@ describe('GET /api/plans/:planId/flight-map', () => {
     expect(fetchFlightPathPng).not.toHaveBeenCalled();
   });
 
+  test('a guest gets a geodesic PNG for a boating place pair', async () => {
+    const ada = await registerAndLogin({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada-flight-map@example.com',
+    });
+    const grace = await registerAndLogin({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace-flight-map@example.com',
+    });
+    const planId = await createPlan(ada.token);
+    await PlanUser.create({ planId, userId: grace.userId, role: 'Guest' });
+    await mongoose.connection.db.collection('activities').insertMany([
+      {
+        planId,
+        type: 'boating',
+        name: 'Harbor',
+        ownerId: ada.userId,
+        originGooglePlaceId: 'place-miami',
+        destinationGooglePlaceId: 'place-nassau',
+      },
+      {
+        planId,
+        type: 'train_ferry',
+        name: 'Rail',
+        ownerId: ada.userId,
+        originGooglePlaceId: 'place-rail-a',
+        destinationGooglePlaceId: 'place-rail-b',
+      },
+    ]);
+    fetchFlightPathPng.mockResolvedValue({
+      status: 200,
+      png: PNG,
+      contentType: 'image/png',
+    });
+
+    const res = await request(app)
+      .get(`/api/plans/${planId}/flight-map`)
+      .set('Authorization', `Bearer ${grace.token}`)
+      .query({ stop: ['place:place-miami', 'place:place-nassau'] });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/image\/png/);
+    expect(fetchFlightPathPng).toHaveBeenCalledTimes(1);
+    expect(fetchFlightPathPng.mock.calls[0][0].map((stop) => stop.key)).toEqual([
+      'place:place-miami',
+      'place:place-nassau',
+    ]);
+    expect(fetchFlightPathPng.mock.calls[0][0].map((stop) => stop.kind)).toEqual([
+      'place',
+      'place',
+    ]);
+
+    fetchFlightPathPng.mockClear();
+    const missing = await request(app)
+      .get(`/api/plans/${planId}/flight-map`)
+      .set('Authorization', `Bearer ${grace.token}`)
+      .query({ stop: ['place:place-miami', 'place:somewhere-else'] });
+    expect(missing.status).toBe(404);
+    expect(fetchFlightPathPng).not.toHaveBeenCalled();
+
+    const train = await request(app)
+      .get(`/api/plans/${planId}/flight-map`)
+      .set('Authorization', `Bearer ${ada.token}`)
+      .query({ stop: ['place:place-rail-a', 'place:place-rail-b'] });
+    expect(train.status).toBe(404);
+    expect(fetchFlightPathPng).not.toHaveBeenCalled();
+  });
+
   test('a non-member is 404', async () => {
     const ada = await registerAndLogin({
       firstName: 'Ada',

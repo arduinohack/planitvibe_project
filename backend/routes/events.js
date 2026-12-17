@@ -46,6 +46,24 @@ function applySchedule(target, schedule) {
   else target.durationMinutes = schedule.durationMinutes;
 }
 
+// A new Boating activity starts with equal clocks and duration 0. That 0 is
+// the flag that the owner still has to look up a real duration. Later edits
+// may store a real span.
+function forceBoatingCreateTimes(payload) {
+  if (!payload || String(payload.type || '').trim().toLowerCase() !== 'boating') return;
+  const asDate = (value) => {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+    return null;
+  };
+  const chosen = asDate(payload.startTime) || asDate(payload.endTime);
+  if (chosen) {
+    payload.startTime = chosen;
+    payload.endTime = chosen;
+  }
+  payload.durationMinutes = 0;
+  payload.duration = 0;
+}
+
 async function membershipRole(planId, callerId) {
   const membership = await PlanUser.findOne({ planId, userId: callerId });
   let role = canonicalMembershipRole(membership && membership.role);
@@ -240,6 +258,7 @@ async function createActivity(callerId, body) {
     delete payload.insertAfter;
     delete payload.insertBefore;
     applySchedule(payload, schedule);
+    forceBoatingCreateTimes(payload);
     if (insertAfterId || insertBeforeId) await shiftEventNums(planId, placement.eventNum);
     payload.eventNum = placement.eventNum;
     payload.startTimeZone = zones.startTimeZone;

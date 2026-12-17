@@ -160,14 +160,32 @@ async function findFlightWithStops(planId, requested) {
     originCode: 1,
     destination: 1,
     destinationCode: 1,
+    originGooglePlaceId: 1,
+    destinationGooglePlaceId: 1,
   }).toArray();
 
   for (const row of rows) {
-    if (String(row.type || '').trim().toLowerCase() !== 'flight') continue;
-    const stops = orderedFlightStops(row);
-    if (samePath(stops, requested)) return stops;
+    const type = String(row.type || '').trim().toLowerCase();
+    if (type === 'flight') {
+      const stops = orderedFlightStops(row);
+      if (samePath(stops, requested)) return stops;
+      continue;
+    }
+    // Boating stores one origin Place ID and one destination Place ID.
+    if (type === 'boating') {
+      const stops = endpointPlaceStops(row);
+      if (stops.length >= 2 && samePath(stops, requested)) return stops;
+    }
   }
   return null;
+}
+
+function endpointPlaceStops(activity) {
+  const row = activity || {};
+  return dedupeStops([
+    stopFrom('', '', row.originGooglePlaceId),
+    stopFrom('', '', row.destinationGooglePlaceId),
+  ]);
 }
 
 function coord(value) {

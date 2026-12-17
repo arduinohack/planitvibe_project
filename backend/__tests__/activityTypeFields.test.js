@@ -330,6 +330,8 @@ describe('activityTypeFields', () => {
     expect(riding.destinationTimeZone).toBe('Europe/Paris');
 
     const driving = applyTypeChange(boating, 'drive', {});
+    expect(driving.originGooglePlaceId).toBeUndefined();
+    expect(driving.destinationGooglePlaceId).toBeUndefined();
     expect(driving.type).toBe('drive');
     expect(driving.name).toBe('AA 100');
     expect(driving.location).toBe('JFK');
@@ -426,5 +428,39 @@ describe('activityTypeFields', () => {
     expect(fromHotel.bookingReference).toBe('BK1');
     expect(fromHotel.startTime).toBe(stay.startTime);
     expect(fromHotel.roomNumber).toBeUndefined();
+  });
+
+  test('endpoint place ids stay on train_ferry and clear on drive', () => {
+    const boating = {
+      type: 'boating',
+      name: 'Harbor',
+      origin: 'Miami',
+      destination: 'Nassau',
+      originGooglePlaceId: 'place-miami',
+      destinationGooglePlaceId: 'place-nassau',
+    };
+    const riding = applyTypeChange(boating, 'train_ferry', {});
+    expect(riding.origin).toBe('Miami');
+    expect(riding.originGooglePlaceId).toBe('place-miami');
+    expect(riding.destinationGooglePlaceId).toBe('place-nassau');
+    const back = applyTypeChange(riding, 'boating', {});
+    expect(back.originGooglePlaceId).toBe('place-miami');
+    expect(back.destinationGooglePlaceId).toBe('place-nassau');
+    const shuttle = applyTypeChange(back, 'shuttle', {});
+    expect(shuttle.originGooglePlaceId).toBe('place-miami');
+    const driving = applyTypeChange(back, 'drive', {});
+    expect(driving.origin).toBeUndefined();
+    expect(driving.originGooglePlaceId).toBeUndefined();
+    expect(driving.destinationGooglePlaceId).toBeUndefined();
+    const dining = applyTypeChange(boating, 'dining', {});
+    expect(dining.originGooglePlaceId).toBeUndefined();
+    expect(dining.destinationGooglePlaceId).toBeUndefined();
+    const edited = applyTypeChange(boating, 'boating', {
+      origin: 'Miami harbor',
+      originGooglePlaceId: '',
+    });
+    expect(edited.origin).toBe('Miami harbor');
+    expect(edited.originGooglePlaceId).toBe('');
+    expect(edited.destinationGooglePlaceId).toBe('place-nassau');
   });
 });

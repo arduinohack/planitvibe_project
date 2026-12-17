@@ -78,8 +78,22 @@ const eventSchema = new mongoose.Schema({
   // Breakout room on an event plan. Trip plans leave this unset.
   roomName: { type: String },
   origin: { type: String },
+  originGooglePlaceId: {
+    type: String,
+    set(value) {
+      if (value == null) return '';
+      return String(value).trim();
+    },
+  },
   originCountry: { type: String },
   destination: { type: String },
+  destinationGooglePlaceId: {
+    type: String,
+    set(value) {
+      if (value == null) return '';
+      return String(value).trim();
+    },
+  },
   confirmation: { type: String },
   legs: { type: [flightLegSchema], default: [] },
   // Add more as types evolve (Mongoose ignores unused)

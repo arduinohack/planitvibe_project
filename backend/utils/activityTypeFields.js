@@ -22,6 +22,8 @@ const SHARED_FIELDS = [
 
 // Known stored types. drive, public_transport, and walking_or_cycling are shared fields only.
 // train_ferry and boating also keep one origin, one destination, and their time zones.
+// originGooglePlaceId and destinationGooglePlaceId stay on every type that
+// keeps origin and destination. Drive and types without that pair clear them.
 // flight keeps those zones on the activity and the place names on its legs.
 const ACTIVITY_TYPES = [
   'flight',
@@ -52,8 +54,10 @@ const FIELD_TYPES = {
   roomNumber: ['lodging', 'ceremony', 'reception'],
   customType: ['custom'],
   origin: ['shuttle', 'train_ferry', 'cruise', 'boating'],
+  originGooglePlaceId: ['shuttle', 'train_ferry', 'cruise', 'boating'],
   originCountry: ['shuttle'],
   destination: ['shuttle', 'train_ferry', 'cruise', 'boating'],
+  destinationGooglePlaceId: ['shuttle', 'train_ferry', 'cruise', 'boating'],
   confirmation: ['shuttle', 'flight', 'train_ferry', 'cruise', 'lodging'],
 };
 
