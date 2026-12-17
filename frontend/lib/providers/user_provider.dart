@@ -204,6 +204,7 @@ class UserProvider extends ChangeNotifier {
     Map<String, String> address,
     Map<String, bool> notificationPreferences, {
     required String turnstileToken,
+    required bool termsAccepted,
   }) async {
     try {
       final timeoutDuration = Duration(seconds: await AppConfig.timeoutSeconds);
@@ -220,6 +221,7 @@ class UserProvider extends ChangeNotifier {
               'address': address,
               'notificationPreferences': notificationPreferences,
               'turnstileToken': turnstileToken,
+              'termsAccepted': termsAccepted,
             }),
           )
           .timeout(timeoutDuration);

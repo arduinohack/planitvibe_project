@@ -1,15 +1,22 @@
 import 'package:cloudflare_turnstile/cloudflare_turnstile.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../config/constants.dart';
 import '../providers/user_provider.dart'; // For signup
 import 'auth_landing.dart';
 import 'login_screen.dart'; // Navigate to login after success
 
+const String termsDocumentUrl = 'https://planitvibe.com/terms';
+
 class SignupScreen extends StatefulWidget {
   final String? email;
 
-  const SignupScreen({super.key, this.email});
+  /// Widget tests pass false so they do not open the Turnstile web view.
+  final bool showTurnstile;
+
+  const SignupScreen({super.key, this.email, this.showTurnstile = true});
 
   @override
   State<SignupScreen> createState() => _SignupScreenState();
@@ -30,14 +37,22 @@ class _SignupScreenState extends State<SignupScreen> {
   bool _emailNotifications = true; // Default prefs
   bool _smsNotifications = false;
   bool _isLoading = false; // For spinner
+  bool _termsAccepted = false;
   String? _turnstileToken;
+  late final TapGestureRecognizer _termsTap;
 
   bool get _hasTurnstileToken =>
       _turnstileToken != null && _turnstileToken!.isNotEmpty;
 
+  bool get _canCreateAccount =>
+      !_isLoading &&
+      _termsAccepted &&
+      (!widget.showTurnstile || _hasTurnstileToken);
+
   @override
   void initState() {
     super.initState();
+    _termsTap = TapGestureRecognizer()..onTap = _openTerms;
     final fromLink = widget.email ?? Uri.base.queryParameters['email'];
     if (fromLink != null && fromLink.trim().isNotEmpty) {
       _emailController.text = fromLink.trim();
@@ -46,6 +61,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   void dispose() {
+    _termsTap.dispose();
     // Clean up controllers
     _firstNameController.dispose();
     _lastNameController.dispose();
@@ -67,6 +83,20 @@ class _SignupScreenState extends State<SignupScreen> {
     return text;
   }
 
+  Future<void> _openTerms() async {
+    final opened = await launchUrl(
+      Uri.parse(termsDocumentUrl),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the Terms and Privacy Policy'),
+        ),
+      );
+    }
+  }
+
   void _setTurnstileToken(String? token) {
     final next = token != null && token.isNotEmpty ? token : null;
     if (next == _turnstileToken) return;
@@ -75,7 +105,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   Future<void> _signup() async {
     final token = _turnstileToken;
-    if (token == null || token.isEmpty) {
+    if (widget.showTurnstile && (token == null || token.isEmpty)) {
       setState(() => _turnstileToken = null);
       return;
     }
@@ -100,7 +130,8 @@ class _SignupScreenState extends State<SignupScreen> {
             'postalCode': _postalCodeController.text,
           },
           {'email': _emailNotifications, 'sms': _smsNotifications},
-          turnstileToken: token,
+          turnstileToken: token ?? '',
+          termsAccepted: _termsAccepted,
         );
         if (!mounted) return;
         if (userProvider.token == null || userProvider.token!.isEmpty) {
@@ -305,7 +336,7 @@ class _SignupScreenState extends State<SignupScreen> {
               ),
               const SizedBox(height: 24),
 
-              if (turnstileSiteKey.isNotEmpty)
+              if (widget.showTurnstile && turnstileSiteKey.isNotEmpty)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: SizedBox(
@@ -325,7 +356,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     ),
                   ),
                 ),
-              if (!_hasTurnstileToken)
+              if (widget.showTurnstile && !_hasTurnstileToken)
                 Padding(
                   padding: const EdgeInsets.only(top: 8, bottom: 8),
                   child: Text(
@@ -334,12 +365,52 @@ class _SignupScreenState extends State<SignupScreen> {
                   ),
                 ),
               const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Checkbox(
+                    key: const ValueKey('signup-terms'),
+                    value: _termsAccepted,
+                    onChanged: (value) =>
+                        setState(() => _termsAccepted = value ?? false),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text.rich(
+                        TextSpan(
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                          children: [
+                            const TextSpan(text: 'I agree to the '),
+                            TextSpan(
+                              text: 'Terms and Privacy Policy',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.primary,
+                                decoration: TextDecoration.underline,
+                              ),
+                              recognizer: _termsTap,
+                            ),
+                            const TextSpan(
+                              text:
+                                  '. I understand this is a beta test and features may change.',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
 
               // Sign Up Button
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: _isLoading || !_hasTurnstileToken ? null : _signup,
+                  onPressed: _canCreateAccount ? _signup : null,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Theme.of(context).colorScheme.primary,
                     foregroundColor: Theme.of(context).colorScheme.onPrimary,
