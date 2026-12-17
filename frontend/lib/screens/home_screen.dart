@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'login_screen.dart'; // Navigate on logout
 // Navigate to signup
 import '../models/plan.dart';
@@ -18,6 +19,9 @@ import 'settings_screen.dart';
 import 'library_screen.dart';
 import 'templates_screen.dart';
 import '../models/user.dart'; // For UserRole enum
+
+const String userGuidePdfUrl =
+    'https://staging.planitvibe.com/PlanItVibe-User-Guide.pdf';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -90,6 +94,25 @@ class _HomeScreenState extends State<HomeScreen> {
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     final navigator = Navigator.of(context);
     await _endSession(userProvider, planProvider, navigator);
+  }
+
+  Future<void> _openUserGuide() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final opened = await launchUrl(
+        Uri.parse(userGuidePdfUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!mounted || opened) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open the user guide')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open the user guide')),
+      );
+    }
   }
 
   @override
@@ -173,6 +196,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 );
                 return;
               }
+              if (choice == 'user-guide') {
+                _openUserGuide();
+                return;
+              }
               if (choice != 'logout') return;
               _logOut();
             },
@@ -180,6 +207,10 @@ class _HomeScreenState extends State<HomeScreen> {
               PopupMenuItem<String>(
                 value: 'ai-settings',
                 child: Text('Subscription and AI Settings'),
+              ),
+              PopupMenuItem<String>(
+                value: 'user-guide',
+                child: Text('User Guide'),
               ),
               PopupMenuItem<String>(value: 'logout', child: Text('Log out')),
             ],
