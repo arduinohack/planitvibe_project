@@ -34,6 +34,9 @@ class FlightPathMap extends StatefulWidget {
   final FlightPathMapCache? cache;
   final Future<PlanPlaceMapResult> Function(List<FlightStop> stops)? load;
 
+  /// Shown when the image does not load. Empty keeps the failed map hidden.
+  final String unavailableMessage;
+
   const FlightPathMap({
     super.key,
     required this.planId,
@@ -41,6 +44,7 @@ class FlightPathMap extends StatefulWidget {
     this.token,
     this.cache,
     this.load,
+    this.unavailableMessage = '',
   });
 
   @override
@@ -125,7 +129,14 @@ class _FlightPathMapState extends State<FlightPathMap> {
   Widget build(BuildContext context) {
     final bytes = _bytes;
     if (bytes == null || bytes.isEmpty) {
-      if (!_loading) return const SizedBox.shrink();
+      final message = widget.unavailableMessage.trim();
+      if (!_loading) {
+        if (message.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(message),
+        );
+      }
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 8),
         child: Center(

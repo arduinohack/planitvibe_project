@@ -14,13 +14,21 @@ class AppConfig {
     return '$_directionsBufferKey:$id';
   }
 
+  /// Stored hours before, or null when this device has no saved value.
+  static Future<int?> storedDirectionsBufferHours(String? userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = _bufferKey(userId);
+    if (!prefs.containsKey(key)) return null;
+    final stored = prefs.getInt(key);
+    if (stored == null || stored < 0) return null;
+    return stored;
+  }
+
   /// Hours before an activity when directions switch to the current location.
   /// Missing or negative stored values use 2.
   static Future<int> directionsBufferHours(String? userId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getInt(_bufferKey(userId));
-    if (stored == null || stored < 0) return defaultDirectionsBufferHours;
-    return stored;
+    final stored = await storedDirectionsBufferHours(userId);
+    return stored ?? defaultDirectionsBufferHours;
   }
 
   static Future<void> setDirectionsBufferHours(

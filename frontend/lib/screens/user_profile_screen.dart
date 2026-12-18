@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../config/config.dart';
+import '../utils/directions_window.dart';
 import '../utils/logger.dart';
 import '../providers/user_provider.dart'; // For update
 import '../models/user.dart'; // User model with Address/Preferences
@@ -34,7 +35,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   String _timeFormat = '12';
   String _boatNavigation = boatNavigationDefault;
   late TextEditingController _directionsBufferController;
+  late TextEditingController _postVisitController;
   int _savedBufferHours = AppConfig.defaultDirectionsBufferHours;
+  int _savedPostVisitHours = defaultDirectionsPostVisitHours;
   bool _bufferReady = false;
   bool _isSaving = false;
   bool _hasChanges = false;
@@ -70,8 +73,13 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     _temperatureUnit = _currentUser.temperatureUnit;
     _timeFormat = _currentUser.timeFormat;
     _boatNavigation = boatNavigationValue(_currentUser.boatNavigation);
+    _savedBufferHours = _currentUser.directionsPreVisitHours;
     _directionsBufferController = TextEditingController(
-      text: '${AppConfig.defaultDirectionsBufferHours}',
+      text: '$_savedBufferHours',
+    );
+    _savedPostVisitHours = _currentUser.directionsPostVisitHours;
+    _postVisitController = TextEditingController(
+      text: '$_savedPostVisitHours',
     );
     _loadDirectionsBuffer();
     // Set controllers from _currentUser
@@ -105,20 +113,48 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     _countryController.dispose();
     _postalCodeController.dispose();
     _directionsBufferController.dispose();
+    _postVisitController.dispose();
     super.dispose();
   }
 
   Future<void> _loadDirectionsBuffer() async {
-    final hours = await AppConfig.directionsBufferHours(_currentUser.id);
+    final stored = await AppConfig.storedDirectionsBufferHours(_currentUser.id);
     if (!mounted) return;
+    final hours = stored ?? _currentUser.directionsPreVisitHours;
     final untouched =
-        _directionsBufferController.text.trim() ==
-        '${AppConfig.defaultDirectionsBufferHours}';
+        _directionsBufferController.text.trim() == '$_savedBufferHours';
     setState(() {
       _savedBufferHours = hours;
       _bufferReady = true;
       if (untouched) _directionsBufferController.text = '$hours';
     });
+  }
+
+  Widget _hoursField({
+    required TextEditingController controller,
+    required String label,
+    required int savedHours,
+  }) {
+    return TextFormField(
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+      ),
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      validator: (value) {
+        final hours = int.tryParse((value ?? '').trim());
+        if (hours == null) return 'Enter a whole number of hours';
+        return null;
+      },
+      onChanged: (value) {
+        final hours = int.tryParse(value.trim());
+        if (hours != null && hours != savedHours) {
+          setState(() => _hasChanges = true);
+        }
+      },
+    );
   }
 
   int? _enteredBufferHours() {
@@ -450,25 +486,25 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   },
                 ),
                 const SizedBox(height: 16),
-                TextFormField(
-                  controller: _directionsBufferController,
-                  decoration: const InputDecoration(
-                    labelText: 'Directions buffer (hours)',
-                    border: OutlineInputBorder(),
-                  ),
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  validator: (value) {
-                    final hours = int.tryParse((value ?? '').trim());
-                    if (hours == null) return 'Enter a whole number of hours';
-                    return null;
-                  },
-                  onChanged: (value) {
-                    final hours = int.tryParse(value.trim());
-                    if (hours != null && hours != _savedBufferHours) {
-                      setState(() => _hasChanges = true);
-                    }
-                  },
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _hoursField(
+                        controller: _directionsBufferController,
+                        label: 'Hours before',
+                        savedHours: _savedBufferHours,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _hoursField(
+                        controller: _postVisitController,
+                        label: 'Hours after',
+                        savedHours: _savedPostVisitHours,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 24),
               ],
@@ -530,12 +566,20 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       if (_boatNavigation != _currentUser.boatNavigation) {
         updates['boatNavigation'] = _boatNavigation;
       }
-      final bufferHours = _enteredBufferHours();
-      var bufferChanged = false;
-      if (_bufferReady && bufferHours != null && bufferHours != _savedBufferHours) {
-        await AppConfig.setDirectionsBufferHours(_currentUser.id, bufferHours);
-        _savedBufferHours = bufferHours;
-        bufferChanged = true;
+      final preVisitHours = _enteredBufferHours();
+      if (_bufferReady &&
+          preVisitHours != null &&
+          preVisitHours != _savedBufferHours) {
+        updates['directionsPreVisitHours'] = preVisitHours;
+        await AppConfig.setDirectionsBufferHours(
+          _currentUser.id,
+          preVisitHours,
+        );
+        _savedBufferHours = preVisitHours;
+      }
+      final postVisitHours = int.tryParse(_postVisitController.text.trim());
+      if (postVisitHours != null && postVisitHours != _savedPostVisitHours) {
+        updates['directionsPostVisitHours'] = postVisitHours;
       }
       if (updates.isEmpty) {
         if (mounted) {
@@ -543,12 +587,6 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             _isSaving = false;
             _hasChanges = false;
           });
-          if (bufferChanged) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('Profile saved!')));
-            Navigator.pop(context);
-          }
         }
         return;
       }

@@ -288,4 +288,38 @@ void main() {
     expect(find.byType(Image), findsNothing);
     expect(find.text('ATL – DEN'), findsNothing);
   });
+
+  testWidgets('a failed boating map says it could not load', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+    final stops = boatingPathStops(
+      _activity(
+        type: ActivityType.boating,
+        typeLabel: 'boating',
+        origin: 'Miami',
+        destination: 'Nassau',
+        originGooglePlaceId: 'place-miami',
+        destinationGooglePlaceId: 'place-nassau',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FlightPathMap(
+            planId: 'plan',
+            stops: stops,
+            cache: FlightPathMapCache(),
+            unavailableMessage: 'Could not load the map.',
+            load: (_) async => const PlanPlaceMapResult(status: 503),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('Could not load the map.'), findsOneWidget);
+  });
 }

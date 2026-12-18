@@ -26,6 +26,10 @@ const planSchema = new mongoose.Schema({
   timeZone: { type: String, required: false },
   // 12-hour or 24-hour clocks on this plan. Set on create. No schema default.
   timeFormat: { type: String, enum: ['12', '24'] },
+  // Hours before and after an activity start that directions use the device.
+  // Absent means the viewer's profile default. No schema default.
+  directionsPreVisitHours: { type: Number, min: 0 },
+  directionsPostVisitHours: { type: Number, min: 0 },
   // Event plans only. Trip updates leave this alone.
   roomLabel: { type: String, default: 'Room' },
   ownerId: { type: String, ref: 'User', required: true },

@@ -686,6 +686,16 @@ router.patch('/users/:userId', authMiddleware, async (req, res) => {
       }
       user.welcomeDismissed = updates.welcomeDismissed;
     }
+    for (const key of ['directionsPreVisitHours', 'directionsPostVisitHours']) {
+      if (!Object.prototype.hasOwnProperty.call(updates, key)) continue;
+      const hours = updates[key];
+      if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 0) {
+        return res.status(400).json({
+          message: `${key} must be a whole number of hours`,
+        });
+      }
+      user[key] = hours;
+    }
     if (Object.prototype.hasOwnProperty.call(updates, 'boatNavigation')) {
       const chart = String(updates.boatNavigation || '').trim().toLowerCase();
       if (chart !== 'cmap' && chart !== 'navionics' && chart !== 'google_maps') {

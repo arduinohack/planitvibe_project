@@ -27,6 +27,7 @@ const { DateTime, IANAZone } = require('luxon');  // For time zone/DST in Day Nu
 const { v4: uuidv4 } = require('uuid');
 const { notifyUsers } = require('../utils/notifications');
 const { creatorTimeFormat, timeFormatField } = require('../utils/timeFormat');
+const { wholeHoursField } = require('../utils/wholeHours');
 const { logSupport } = require('../utils/logSupport');
 const multer = require('multer');
 const {
@@ -2090,6 +2091,14 @@ router.put('/:planId', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Time format must be 12 or 24' });
     }
 
+    const preVisit = wholeHoursField(body, 'directionsPreVisitHours');
+    const postVisit = wholeHoursField(body, 'directionsPostVisitHours');
+    if (preVisit.invalid || postVisit.invalid) {
+      return res.status(400).json({
+        message: 'Directions hours must be a whole number',
+      });
+    }
+
     if (type.present) plan.type = nextType;
     if (name.present) plan.name = name.value;
     if (destination.present) plan.destination = destination.value;
@@ -2103,6 +2112,14 @@ router.put('/:planId', authMiddleware, async (req, res) => {
     if (detailsRichText.present) plan.detailsRichText = detailsRichText.value;
     if (hiddenFields.present) plan.hiddenFields = hiddenFields.value;
     if (timeFormat.present) plan.timeFormat = timeFormat.value;
+    if (preVisit.present) {
+      if (preVisit.value == null) plan.set('directionsPreVisitHours', undefined);
+      else plan.directionsPreVisitHours = preVisit.value;
+    }
+    if (postVisit.present) {
+      if (postVisit.value == null) plan.set('directionsPostVisitHours', undefined);
+      else plan.directionsPostVisitHours = postVisit.value;
+    }
 
     const roomLabel = textField(body, 'roomLabel');
     if (roomLabel.invalid) {
@@ -2113,6 +2130,14 @@ router.put('/:planId', authMiddleware, async (req, res) => {
     }
 
     await plan.save();
+    const unset = {};
+    if (preVisit.present && preVisit.value == null) unset.directionsPreVisitHours = 1;
+    if (postVisit.present && postVisit.value == null) unset.directionsPostVisitHours = 1;
+    if (Object.keys(unset).length) {
+      await Plan.updateOne({ _id: plan._id }, { $unset: unset });
+      const cleared = await Plan.findById(plan._id);
+      return res.json({ plan: cleared });
+    }
     return res.json({ plan });
   } catch (err) {
     console.error('Edit plan error:', err);
@@ -2129,6 +2154,12 @@ const ACTIVITY_COPY_SKIP = new Set([
   'planId',
   'ownerId',
 ]);
+
+function copiedWholeHours(source, key) {
+  const value = source && source[key];
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return undefined;
+  return value;
+}
 
 function copyPlanName(source, body) {
   const supplied = body && body.name;
@@ -2195,6 +2226,8 @@ router.post('/:planId/copy', authMiddleware, async (req, res) => {
       timeFormat: source.timeFormat === '12' || source.timeFormat === '24'
         ? source.timeFormat
         : await creatorTimeFormat(callerId),
+      directionsPreVisitHours: copiedWholeHours(source, 'directionsPreVisitHours'),
+      directionsPostVisitHours: copiedWholeHours(source, 'directionsPostVisitHours'),
       ownerId: callerId,
     });
     const activities = await Event.find({ planId }).lean();

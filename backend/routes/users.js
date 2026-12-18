@@ -149,13 +149,19 @@ settingsRouter.put('/me/ai-settings', async (req, res) => {
   }
 });
 
+// lean() does not apply schema defaults. Missing hours before are 2, hours after are 6.
+function wholeHoursOrDefault(value, fallback) {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
+  return fallback;
+}
+
 // GET /api/users/me and GET /api/users/me/ai-credits. Balance plus the membership tier.
 async function sendCreditStatus(req, res, { profile = false } = {}) {
   try {
     const userId = callerId(req);
     if (!userId) return res.status(401).json({ message: 'No token, authorization denied' });
     const user = await User.findById(userId)
-      .select('tier subscriptionStatus subscribedAt plusCurrentPeriodEnd timeFormat welcomeDismissed')
+      .select('tier subscriptionStatus subscribedAt plusCurrentPeriodEnd timeFormat welcomeDismissed directionsPreVisitHours directionsPostVisitHours')
       .lean();
     if (!user) return res.status(404).json({ message: 'User not found' });
     const [balances, summary] = await Promise.all([
@@ -171,7 +177,17 @@ async function sendCreditStatus(req, res, { profile = false } = {}) {
       ...subscriptionStatusFields(user, balances),
     };
     // The plan list reads this flag. The credits route stays the balance payload.
-    if (profile) body.welcomeDismissed = user.welcomeDismissed === true;
+    if (profile) {
+      body.welcomeDismissed = user.welcomeDismissed === true;
+      body.directionsPreVisitHours = wholeHoursOrDefault(
+        user.directionsPreVisitHours,
+        2,
+      );
+      body.directionsPostVisitHours = wholeHoursOrDefault(
+        user.directionsPostVisitHours,
+        6,
+      );
+    }
     return res.json(body);
   } catch (err) {
     console.error('AI credits read failed');

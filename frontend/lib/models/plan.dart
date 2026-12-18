@@ -1,5 +1,6 @@
 import '../models/user.dart'; // Add this line for User class in participants
 import '../utils/activity_time.dart';
+import '../utils/directions_window.dart';
 import '../utils/event_rooms.dart';
 import 'activity.dart';
 
@@ -494,6 +495,14 @@ class Plan {
   final String timeZone;
   /// "12" or "24". Missing stored values stay 24-hour.
   final String timeFormat;
+
+  /// Hours before the activity start that directions use the device.
+  /// Null means use the viewer's profile default.
+  final int? directionsPreVisitHours;
+
+  /// Hours after the activity start that directions still use the device.
+  /// Null means use the viewer's profile default.
+  final int? directionsPostVisitHours;
   final String roomLabel;
   final List<PlanUser> participants;
   final String ownerId;
@@ -533,6 +542,8 @@ class Plan {
     required this.planningState,
     required this.timeZone,
     this.timeFormat = '24',
+    this.directionsPreVisitHours,
+    this.directionsPostVisitHours,
     this.roomLabel = 'Room',
     this.participants = const [],
     required this.ownerId,
@@ -573,6 +584,8 @@ class Plan {
       planningState: planningState,
       timeZone: timeZone,
       timeFormat: timeFormat,
+      directionsPreVisitHours: directionsPreVisitHours,
+      directionsPostVisitHours: directionsPostVisitHours,
       roomLabel: roomLabel,
       participants: participants,
       ownerId: ownerId,
@@ -627,6 +640,12 @@ class Plan {
       planningState: _stringValue(json['planningState'], fallback: 'initial'),
       timeZone: _stringValue(json['timeZone']).trim(),
       timeFormat: _planTimeFormat(json['timeFormat']),
+      directionsPreVisitHours: planDirectionsPreVisitHours(
+        json['directionsPreVisitHours'],
+      ),
+      directionsPostVisitHours: planDirectionsPostVisitHours(
+        json['directionsPostVisitHours'],
+      ),
       roomLabel: displayRoomLabel(json['roomLabel']?.toString()),
       participants: _participants(json['participants']),
       activityIds: _stringList(json['eventIds'] ?? json['activityIds']),

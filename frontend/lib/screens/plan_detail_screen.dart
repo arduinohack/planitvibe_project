@@ -32,6 +32,7 @@ import '../utils/clock_format.dart';
 import '../utils/airport_catalog.dart';
 import '../utils/airports.dart';
 import '../utils/details_markdown.dart';
+import '../utils/directions_window.dart';
 import '../utils/event_rooms.dart';
 import '../utils/boat_navigation.dart';
 import '../utils/flight_path.dart';
@@ -906,19 +907,21 @@ Activity? _priorDirectionsStop(List<Activity> sorted, Activity activity) {
 }
 
 /// True when Maps should start from the device. That is no prior stop, no
-/// start time, or now is on or after the start minus [bufferHours].
+/// start time, or now is inside the pre-visit and post-visit window.
 bool _directionsFromCurrentLocation({
   required Activity activity,
   required Activity? prior,
   required int bufferHours,
+  required int postVisitHours,
   required DateTime now,
 }) {
-  if (prior == null) return true;
-  final start = activity.startTime;
-  if (start == null) return true;
-  final hours = bufferHours < 0 ? 0 : bufferHours;
-  final bufferStart = start.toUtc().subtract(Duration(hours: hours));
-  return !now.toUtc().isBefore(bufferStart);
+  return directionsUseDeviceLocation(
+    start: activity.startTime,
+    hasPriorStop: prior != null,
+    preHours: bufferHours,
+    postHours: postVisitHours,
+    now: now,
+  );
 }
 
 /// Guest, or a linked activity, opens the form without a Save action.
@@ -1094,8 +1097,8 @@ Uri? _ferryTransitUri(Activity activity) {
   });
 }
 
-/// Map icon target. Boating opens the user's chart. Ferry opens transit
-/// directions for its two Place IDs. Other types stay on driving directions.
+/// Map icon target. Ferry opens transit directions for its two Place IDs.
+/// Other types stay on driving directions. Boating does not use this URI.
 Uri? activityMapIconUri(
   Activity activity, {
   String boatNavigation = boatNavigationDefault,
@@ -2823,13 +2826,12 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final shown = _shownPlan(
       Provider.of<PlanProvider>(context, listen: false),
     );
+    final storedKey = _storedTypeKey(_activityStoredType(activity));
     final pathStops = flightPathStops(activity);
-    final boatStops = placePairPathStops(activity);
-    final boatService = Provider.of<UserProvider>(context, listen: true)
-            .currentUser
-            ?.boatNavigation ??
-        boatNavigationDefault;
-    final mapUri = activityMapIconUri(activity, boatNavigation: boatService);
+    final boatPath = boatingPathStops(activity);
+    final showBoatMap = boatPath.length >= 2;
+    final ferryStops = storedKey == 'ferry' ? placePairPathStops(activity) : const <FlightStop>[];
+    final mapUri = storedKey == 'boating' ? null : activityMapIconUri(activity);
     final cardLines = _activityCardContent(
       activity,
       times,
@@ -2883,19 +2885,25 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     );
                     final showFlightPath = pathStops.length >= 2;
                     final actions = <Widget>[
-                      if (showFlightPath || mapUri != null)
+                      if (showFlightPath || showBoatMap || mapUri != null)
                         IconButton(
-                          tooltip: showFlightPath ? 'Flight path' : 'Directions',
+                          tooltip: showFlightPath
+                              ? 'Flight path'
+                              : showBoatMap
+                                  ? 'Map'
+                                  : 'Directions',
                           visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.map),
                           onPressed: () {
                             if (showFlightPath) {
                               _openFlightPath(pathStops);
-                            } else if (_storedTypeKey(_activityStoredType(activity)) ==
-                                'boating') {
-                              _openBoatChart(mapUri!);
-                            } else if (_storedTypeKey(_activityStoredType(activity)) ==
-                                'ferry') {
+                            } else if (showBoatMap) {
+                              _openFlightPath(
+                                boatPath,
+                                title: 'Map',
+                                unavailableMessage: 'Could not load the map.',
+                              );
+                            } else if (storedKey == 'ferry') {
                               _openBoatChart(mapUri!);
                             } else {
                               _openDirections(activity);
@@ -3019,10 +3027,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     runSpacing: 4,
                     children: cardLines.below,
                   ),
-                if (boatStops.length >= 2)
+                if (ferryStops.length >= 2)
                   FlightPathMap(
                     planId: widget.plan.id,
-                    stops: boatStops,
+                    stops: ferryStops,
                     token: Provider.of<UserProvider>(
                       context,
                       listen: false,
@@ -3239,7 +3247,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     if (restored == true && mounted) await _load();
   }
 
-  Future<void> _openFlightPath(List<FlightStop> stops) async {
+  Future<void> _openFlightPath(
+    List<FlightStop> stops, {
+    String title = 'Flight path',
+    String unavailableMessage = '',
+  }) async {
     if (stops.length < 2) return;
     final token = Provider.of<UserProvider>(context, listen: false).token;
     final plans = Provider.of<PlanProvider>(context, listen: false);
@@ -3248,13 +3260,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(caption.isEmpty ? 'Flight path' : caption),
+        title: Text(caption.isEmpty ? title : caption),
         content: SizedBox(
           width: 420,
           child: FlightPathMap(
             planId: planId,
             stops: stops,
             token: token,
+            unavailableMessage: unavailableMessage,
             load: (next) => plans.fetchPlanFlightMap(
               planId: planId,
               stops: [for (final stop in next) stop.token],
@@ -3295,16 +3308,31 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
-    final bufferHours = await AppConfig.directionsBufferHours(
+    final storedPre = await AppConfig.storedDirectionsBufferHours(
       userProvider.currentUserId,
     );
     if (!mounted) return;
+    final shown = _shownPlan(planProvider);
+    final userPre = storedPre ??
+        userProvider.currentUser?.directionsPreVisitHours ??
+        defaultDirectionsPreVisitHours;
+    final userPost = userProvider.currentUser?.directionsPostVisitHours ??
+        defaultDirectionsPostVisitHours;
+    final bufferHours = effectiveDirectionsHours(
+      planHours: shown.directionsPreVisitHours,
+      userHours: userPre,
+    );
+    final postVisitHours = effectiveDirectionsHours(
+      planHours: shown.directionsPostVisitHours,
+      userHours: userPost,
+    );
     final sorted = activitiesByUtcStart(planProvider.itineraryActivities);
     final prior = _priorDirectionsStop(sorted, activity);
     final fromCurrent = _directionsFromCurrentLocation(
       activity: activity,
       prior: prior,
       bufferHours: bufferHours,
+      postVisitHours: postVisitHours,
       now: DateTime.now(),
     );
     final uri = fromCurrent
@@ -9531,6 +9559,11 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
   late final TextEditingController _destinationController;
   late final TextEditingController _budgetController;
   late final TextEditingController _roomLabelController;
+  late final TextEditingController _preVisitController;
+  late final TextEditingController _postVisitController;
+  late final String _openedPreVisit;
+  late final String _openedPostVisit;
+  int _profilePreHours = defaultDirectionsPreVisitHours;
   late final Listenable _planText;
   late final String _openedName;
   late final String _openedDestination;
@@ -9570,11 +9603,27 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _roomLabelController = TextEditingController(
       text: displayRoomLabel(plan.roomLabel),
     );
+    final storedPreVisit = plan.directionsPreVisitHours;
+    _preVisitController = TextEditingController(
+      text: storedPreVisit == null ? '' : '$storedPreVisit',
+    );
+    _openedPreVisit = _preVisitController.text.trim();
+    final storedPostVisit = plan.directionsPostVisitHours;
+    _postVisitController = TextEditingController(
+      text: storedPostVisit == null ? '' : '$storedPostVisit',
+    );
+    _openedPostVisit = _postVisitController.text.trim();
+    final viewer = Provider.of<UserProvider>(context, listen: false).currentUser;
+    _profilePreHours =
+        viewer?.directionsPreVisitHours ?? defaultDirectionsPreVisitHours;
+    _loadProfilePreHours(viewer?.id);
     _planText = Listenable.merge([
       _nameController,
       _destinationController,
       _budgetController,
       _roomLabelController,
+      _preVisitController,
+      _postVisitController,
     ]);
     _start = plan.startDate;
     _end = plan.endDate;
@@ -9611,6 +9660,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
     _destinationController.dispose();
     _budgetController.dispose();
     _roomLabelController.dispose();
+    _preVisitController.dispose();
+    _postVisitController.dispose();
     super.dispose();
   }
 
@@ -9641,9 +9692,41 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
         _detailsRichText != _openedDetailsRichText ||
         !_sameHidden(_hiddenFields, _openedHidden) ||
         _guestChatMode != _openedGuestChatMode ||
+        _preVisitController.text.trim() != _openedPreVisit ||
+        _postVisitController.text.trim() != _openedPostVisit ||
         _type != _openedType ||
         (isEventPlan(_type) &&
             _roomLabelController.text.trim() != _openedRoomLabel);
+  }
+
+  Future<void> _loadProfilePreHours(String? userId) async {
+    final stored = await AppConfig.storedDirectionsBufferHours(userId);
+    if (!mounted || stored == null) return;
+    setState(() => _profilePreHours = stored);
+  }
+
+  Widget _bufferHoursField({
+    required TextEditingController controller,
+    required String label,
+    required int profileHours,
+  }) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final empty = controller.text.trim().isEmpty;
+        return TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: label,
+            helperText: empty
+                ? 'Empty uses your profile default of $profileHours hours'
+                : 'Overrides your profile default of $profileHours hours',
+          ),
+        );
+      },
+    );
   }
 
   DateTime get _planZoneAnchor => _start ?? _end ?? DateTime.now().toUtc();
@@ -9726,6 +9809,19 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
       setState(() => _error = 'End date must not be before the start date');
       return;
     }
+    final preVisitText = _preVisitController.text.trim();
+    final postVisitText = _postVisitController.text.trim();
+    final int? preVisitHours = preVisitText.isEmpty
+        ? null
+        : int.tryParse(preVisitText);
+    final int? postVisitHours = postVisitText.isEmpty
+        ? null
+        : int.tryParse(postVisitText);
+    if ((preVisitText.isNotEmpty && preVisitHours == null) ||
+        (postVisitText.isNotEmpty && postVisitHours == null)) {
+      setState(() => _error = 'Enter a whole number of hours');
+      return;
+    }
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
@@ -9748,6 +9844,8 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
           if (_hiddenFields.contains(name)) name,
       ],
       roomLabel: eventPlan ? _roomLabelController.text.trim() : null,
+      directionsPreVisitHours: preVisitHours,
+      directionsPostVisitHours: postVisitHours,
       token: userProvider.token,
     );
     if (!mounted) return;
@@ -9997,6 +10095,38 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
                 setState(() => _timeFormat = next.first);
               },
             ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text(
+              'Directions',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _bufferHoursField(
+                  controller: _preVisitController,
+                  label: 'Hours before',
+                  profileHours: _profilePreHours,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _bufferHoursField(
+                  controller: _postVisitController,
+                  label: 'Hours after',
+                  profileHours: context
+                          .watch<UserProvider>()
+                          .currentUser
+                          ?.directionsPostVisitHours ??
+                      defaultDirectionsPostVisitHours,
+                ),
+              ),
+            ],
           ),
           const Padding(
             padding: EdgeInsets.only(top: 12),

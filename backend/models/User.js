@@ -79,6 +79,12 @@ const userSchema = new mongoose.Schema({
   // Welcome dialog on the plan list. False until the person checks
   // "Don't show me this again".
   welcomeDismissed: { type: Boolean, default: false },
+  // Hours before an activity start that map directions use the device.
+  // A plan may override this. Missing values read as 2.
+  directionsPreVisitHours: { type: Number, default: 2, min: 0 },
+  // Hours after an activity start that map directions still use the device.
+  // A plan may override this. Missing values read as 6.
+  directionsPostVisitHours: { type: Number, default: 6, min: 0 },
   // Chart opened from a Boating activity. cmap is the free C-MAP web viewer.
   boatNavigation: {
     type: String,

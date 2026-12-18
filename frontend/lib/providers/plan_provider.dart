@@ -352,6 +352,8 @@ Plan _planWithSourceId(Plan plan, String sourcePlanId) {
     planningState: plan.planningState,
     timeZone: plan.timeZone,
     timeFormat: plan.timeFormat,
+    directionsPreVisitHours: plan.directionsPreVisitHours,
+    directionsPostVisitHours: plan.directionsPostVisitHours,
     roomLabel: plan.roomLabel,
     participants: plan.participants,
     ownerId: plan.ownerId,
@@ -389,6 +391,8 @@ Plan _planWithOwner(Plan plan, String ownerId) {
     planningState: plan.planningState,
     timeZone: plan.timeZone,
     timeFormat: plan.timeFormat,
+    directionsPreVisitHours: plan.directionsPreVisitHours,
+    directionsPostVisitHours: plan.directionsPostVisitHours,
     roomLabel: plan.roomLabel,
     participants: plan.participants,
     ownerId: ownerId,
@@ -441,6 +445,8 @@ Plan _planKeepingActivitySpan(
     planningState: updated.planningState,
     timeZone: updated.timeZone,
     timeFormat: updated.timeFormat,
+    directionsPreVisitHours: updated.directionsPreVisitHours,
+    directionsPostVisitHours: updated.directionsPostVisitHours,
     roomLabel: updated.roomLabel,
     participants: updated.participants,
     ownerId: updated.ownerId,
@@ -2824,6 +2830,8 @@ class PlanProvider extends ChangeNotifier {
   /// PUT /api/plans/:planId with name, type, destination, location, budget,
   /// dates, time zone, the auto-calculate flags, Details lists, and the fields hidden from guests.
   /// A null budget clears the stored amount.
+  /// [directionsPreVisitHours] and [directionsPostVisitHours] null clear a plan
+  /// override so the viewer's profile applies.
   /// [destination] and [location] carry the same place text.
   /// [roomLabel] is sent only for an event plan. Null leaves a trip unchanged.
   /// On 200 that plan is replaced, then reloaded from GET /api/plans.
@@ -2844,6 +2852,8 @@ class PlanProvider extends ChangeNotifier {
     required bool detailsRichText,
     required List<String> hiddenFields,
     String? roomLabel,
+    required int? directionsPreVisitHours,
+    required int? directionsPostVisitHours,
     required String? token,
   }) async {
     try {
@@ -2870,6 +2880,8 @@ class PlanProvider extends ChangeNotifier {
           'autoCalculateEndDate': autoCalculateEndDate,
           'detailsRichText': detailsRichText,
           'hiddenFields': hiddenFields,
+          'directionsPreVisitHours': directionsPreVisitHours,
+          'directionsPostVisitHours': directionsPostVisitHours,
           if (roomLabel != null) 'roomLabel': roomLabel.trim(),
         }),
       );

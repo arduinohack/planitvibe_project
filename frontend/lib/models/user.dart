@@ -1,4 +1,5 @@
 import '../utils/boat_navigation.dart';
+import '../utils/directions_window.dart';
 
 enum UserRole { vibeCoordinator, vibePlanner, wanderer }
 
@@ -117,6 +118,14 @@ class User {
   /// True after the person checks "Don't show me this again" on the welcome dialog.
   final bool welcomeDismissed;
 
+  /// Hours before an activity start that directions use the device.
+  /// Missing values are 2. A plan may override this.
+  final int directionsPreVisitHours;
+
+  /// Hours after an activity start that directions still use the device.
+  /// Missing values are 6. A plan may override this.
+  final int directionsPostVisitHours;
+
   User({
     required this.id,
     required this.firstName,
@@ -131,6 +140,8 @@ class User {
     this.timeFormat = '12',
     this.boatNavigation = 'cmap',
     this.welcomeDismissed = false,
+    this.directionsPreVisitHours = defaultDirectionsPreVisitHours,
+    this.directionsPostVisitHours = defaultDirectionsPostVisitHours,
   });
 
   // From JSON (for API responses)
@@ -152,6 +163,12 @@ class User {
       timeFormat: _timeFormat(json['timeFormat']),
       boatNavigation: boatNavigationValue(json['boatNavigation']?.toString()),
       welcomeDismissed: _boolOr(json['welcomeDismissed'], false),
+      directionsPreVisitHours: userDirectionsPreVisitHours(
+        json['directionsPreVisitHours'],
+      ),
+      directionsPostVisitHours: userDirectionsPostVisitHours(
+        json['directionsPostVisitHours'],
+      ),
     );
   }
 
@@ -168,6 +185,8 @@ class User {
       'timeFormat': timeFormat,
       'boatNavigation': boatNavigation,
       'welcomeDismissed': welcomeDismissed,
+      'directionsPreVisitHours': directionsPreVisitHours,
+      'directionsPostVisitHours': directionsPostVisitHours,
     };
   }
 
@@ -186,6 +205,8 @@ class User {
     String? timeFormat,
     String? boatNavigation,
     bool? welcomeDismissed,
+    int? directionsPreVisitHours,
+    int? directionsPostVisitHours,
   }) {
     return User(
       id: id ?? this.id,
@@ -202,6 +223,10 @@ class User {
       timeFormat: timeFormat ?? this.timeFormat,
       boatNavigation: boatNavigation ?? this.boatNavigation,
       welcomeDismissed: welcomeDismissed ?? this.welcomeDismissed,
+      directionsPreVisitHours:
+          directionsPreVisitHours ?? this.directionsPreVisitHours,
+      directionsPostVisitHours:
+          directionsPostVisitHours ?? this.directionsPostVisitHours,
     );
   }
 }

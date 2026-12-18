@@ -764,6 +764,12 @@ class UserProvider extends ChangeNotifier {
           welcomeDismissed: updates['welcomeDismissed'] is bool
               ? updates['welcomeDismissed'] as bool
               : _currentUser!.welcomeDismissed,
+          directionsPreVisitHours: updates['directionsPreVisitHours'] is int
+              ? updates['directionsPreVisitHours'] as int
+              : _currentUser!.directionsPreVisitHours,
+          directionsPostVisitHours: updates['directionsPostVisitHours'] is int
+              ? updates['directionsPostVisitHours'] as int
+              : _currentUser!.directionsPostVisitHours,
         );
         notifyListeners();
       }
