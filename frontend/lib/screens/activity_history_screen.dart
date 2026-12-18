@@ -4,6 +4,7 @@ import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/activity_time.dart';
 import '../utils/clock_format.dart';
+import '../widgets/logout_action.dart';
 import 'login_screen.dart';
 
 class ActivityHistoryScreen extends StatefulWidget {
@@ -130,6 +131,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('History'),
+        actions: const [LogoutAction()],
       ),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())

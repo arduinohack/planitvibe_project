@@ -7,6 +7,7 @@ import '../models/plan_role_label.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/distribution_list.dart';
+import '../widgets/logout_action.dart';
 import 'login_screen.dart';
 
 class PlanPeopleScreen extends StatefulWidget {
@@ -551,6 +552,7 @@ class _PlanPeopleScreenState extends State<PlanPeopleScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('People'),
+        actions: const [LogoutAction()],
       ),
       body: _body(
         members: members,

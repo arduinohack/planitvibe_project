@@ -7,6 +7,7 @@ import '../providers/user_provider.dart'; // For update
 import '../models/user.dart'; // User model with Address/Preferences
 import '../utils/boat_navigation.dart';
 import '../widgets/header_stencil.dart';
+import '../widgets/logout_action.dart';
 
 class UserProfileScreen extends StatefulWidget {
   const UserProfileScreen({super.key});
@@ -175,6 +176,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   : null, // Disable until changes
               tooltip: 'Save Profile',
             ),
+            const LogoutAction(),
           ],
         ),
         body: SingleChildScrollView(

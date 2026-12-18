@@ -6,6 +6,7 @@ import '../models/published_template.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/plus_upgrade.dart';
+import '../widgets/logout_action.dart';
 import 'login_screen.dart';
 
 class PublishTemplateScreen extends StatefulWidget {
@@ -262,6 +263,7 @@ class _PublishTemplateScreenState extends State<PublishTemplateScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_editing ? 'Edit template' : 'Publish as template'),
+        actions: const [LogoutAction()],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),

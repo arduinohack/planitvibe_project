@@ -6,6 +6,7 @@ import '../models/published_template.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/plus_upgrade.dart';
+import '../widgets/logout_action.dart';
 import 'login_screen.dart';
 import 'plan_detail_screen.dart';
 import 'publish_template_screen.dart';
@@ -175,7 +176,10 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Templates')),
+      appBar: AppBar(
+        title: const Text('Templates'),
+        actions: const [LogoutAction()],
+      ),
       body: Consumer<PlanProvider>(
         builder: (context, planProvider, _) {
           if (planProvider.templatesLoading && planProvider.templates.isEmpty) {

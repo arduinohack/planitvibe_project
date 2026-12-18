@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../presence/plan_presence.dart';
+import '../widgets/logout_action.dart';
 import '../utils/activity_time.dart';
 import '../utils/clock_format.dart';
 
@@ -106,14 +107,20 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     if (widget.unavailable) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Chat')),
+        appBar: AppBar(
+          title: const Text('Chat'),
+          actions: const [LogoutAction()],
+        ),
         body: const Center(child: Text('Chat is not available.')),
       );
     }
     final scheme = Theme.of(context).colorScheme;
     final draft = _messageController.text.trim();
     return Scaffold(
-      appBar: AppBar(title: const Text('Chat')),
+      appBar: AppBar(
+        title: const Text('Chat'),
+        actions: const [LogoutAction()],
+      ),
       body: Column(
         children: [
           Expanded(

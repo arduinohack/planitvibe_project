@@ -51,6 +51,7 @@ import '../widgets/activity_weather_line.dart';
 import '../widgets/flight_path_map.dart';
 import '../widgets/itinerary_ad_banner.dart';
 import '../widgets/plan_title_image.dart';
+import '../widgets/logout_action.dart';
 import 'activity_history_screen.dart';
 import 'chat_screen.dart';
 import 'login_screen.dart';
@@ -3608,6 +3609,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               style: TextStyle(color: Colors.white),
             ),
           ),
+          const LogoutAction(),
         ],
       ),
       body: Consumer<PlanProvider>(
@@ -9265,6 +9267,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
               icon: const Icon(Icons.delete),
               onPressed: _delete,
             ),
+          const LogoutAction(),
         ],
       ),
       body: Align(
@@ -9897,6 +9900,7 @@ class _PlanEditScreenState extends State<_PlanEditScreen> {
               icon: const Icon(Icons.delete),
               onPressed: _delete,
             ),
+          const LogoutAction(),
         ],
       ),
       body: ListView(

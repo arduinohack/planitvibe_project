@@ -5,6 +5,7 @@ import '../models/published_template.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/plus_upgrade.dart';
+import '../widgets/logout_action.dart';
 import 'login_screen.dart';
 import 'plan_detail_screen.dart';
 import 'publish_template_screen.dart';
@@ -151,7 +152,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Library')),
+      appBar: AppBar(
+        title: const Text('Library'),
+        actions: const [LogoutAction()],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -421,7 +425,10 @@ class _PublishedTemplateScreenState extends State<PublishedTemplateScreen> {
   Widget build(BuildContext context) {
     final template = _template;
     return Scaffold(
-      appBar: AppBar(title: Text(template?.title ?? 'Template')),
+      appBar: AppBar(
+        title: Text(template?.title ?? 'Template'),
+        actions: const [LogoutAction()],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : template == null

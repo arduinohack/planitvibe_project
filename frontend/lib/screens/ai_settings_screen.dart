@@ -11,6 +11,7 @@ import '../models/membership_tier.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/clock_format.dart';
+import '../widgets/logout_action.dart';
 import 'login_screen.dart';
 
 /// Whole balances stay whole. Any fraction shows one decimal, such as 2.5.
@@ -495,7 +496,10 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     final status = _status;
     final tier = status.subscriptionTier;
     return Scaffold(
-      appBar: AppBar(title: const Text('Subscription and AI Settings')),
+      appBar: AppBar(
+        title: const Text('Subscription and AI Settings'),
+        actions: const [LogoutAction()],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

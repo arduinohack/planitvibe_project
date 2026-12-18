@@ -19,6 +19,7 @@ import 'settings_screen.dart';
 import 'library_screen.dart';
 import 'templates_screen.dart';
 import '../models/user.dart'; // For UserRole enum
+import '../widgets/logout_action.dart';
 
 const String userGuidePdfUrl =
     'https://staging.planitvibe.com/PlanItVibe-User-Guide.pdf';
@@ -238,13 +239,6 @@ class _HomeScreenState extends State<HomeScreen> {
     messenger.showSnackBar(SnackBar(content: Text(note)));
   }
 
-  Future<void> _logOut() async {
-    final userProvider = Provider.of<UserProvider>(context, listen: false);
-    final planProvider = Provider.of<PlanProvider>(context, listen: false);
-    final navigator = Navigator.of(context);
-    await _endSession(userProvider, planProvider, navigator);
-  }
-
   Future<void> _openUserGuide() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -328,11 +322,7 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             tooltip: 'App Settings',
           ),
-          IconButton(
-            icon: const Icon(Icons.door_front_door),
-            tooltip: 'Log out',
-            onPressed: _logOut,
-          ),
+          const LogoutAction(),
           PopupMenuButton<String>(
             tooltip: 'App menu',
             onSelected: (choice) {
@@ -350,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 return;
               }
               if (choice != 'logout') return;
-              _logOut();
+              logOutToLogin(context);
             },
             itemBuilder: (context) => const [
               PopupMenuItem<String>(

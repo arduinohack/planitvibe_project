@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/user_provider.dart'; // For preferences
 import '../utils/clock_format.dart';
 import '../utils/logger.dart';
+import '../widgets/logout_action.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -57,6 +58,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifications'),
+        actions: const [LogoutAction()],
       ),
       body: Column(
         children: [

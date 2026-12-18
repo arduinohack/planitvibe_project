@@ -5,6 +5,7 @@ import '../models/plan_role_label.dart';
 import '../providers/invitation_provider.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
+import '../widgets/logout_action.dart';
 import 'login_screen.dart';
 
 class InvitationsScreen extends StatefulWidget {
@@ -82,6 +83,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Invitations'),
+        actions: const [LogoutAction()],
       ),
       body: Consumer<InvitationProvider>(
         builder: (context, invitationProvider, child) {

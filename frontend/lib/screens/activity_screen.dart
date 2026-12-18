@@ -7,6 +7,7 @@ import '../models/activity_type.dart';
 import '../providers/plan_provider.dart';
 import '../providers/user_provider.dart';
 import '../utils/logger.dart';
+import '../widgets/logout_action.dart';
 
 String _costBoxText(double? cost) {
   if (cost == null) return '';
@@ -489,6 +490,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.activity == null ? 'Add Activity' : 'Edit Activity'),
+        actions: const [LogoutAction()],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
