@@ -39,6 +39,32 @@ bool isSignupLocation(Uri uri) {
   return path == '/signup' || path.endsWith('/signup');
 }
 
+const _turnstileFallbackBaseUrl = 'https://planitvibe.com';
+
+/// Origin of an http(s) API base. Null when [value] is not a usable URL.
+String? turnstileApiOrigin(String value) {
+  final uri = Uri.tryParse(value.trim());
+  if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    return null;
+  }
+  if (uri.host.isEmpty) return null;
+  try {
+    return uri.origin;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Web keeps the page origin. Mobile uses the API origin, then the fallback.
+String resolveTurnstileBaseUrl({
+  required bool web,
+  required String apiBase,
+  required String webOrigin,
+}) {
+  if (web) return webOrigin;
+  return turnstileApiOrigin(apiBase) ?? _turnstileFallbackBaseUrl;
+}
+
 class SignupScreen extends StatefulWidget {
   final String? email;
 
@@ -77,6 +103,12 @@ class _SignupScreenState extends State<SignupScreen> {
       !_isLoading &&
       _termsAccepted &&
       (!widget.showTurnstile || _hasTurnstileToken);
+
+  String get _turnstileBaseUrl => resolveTurnstileBaseUrl(
+        web: kIsWeb,
+        apiBase: backendBaseUrl,
+        webOrigin: Uri.base.origin,
+      );
 
   @override
   void initState() {
@@ -373,7 +405,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     height: 70,
                     child: CloudflareTurnstile(
                       siteKey: turnstileSiteKey,
-                      baseUrl: 'https://planitvibe.com',
+                      baseUrl: _turnstileBaseUrl,
                       options: TurnstileOptions(
                         size: TurnstileSize.normal,
                         theme: TurnstileTheme.auto,

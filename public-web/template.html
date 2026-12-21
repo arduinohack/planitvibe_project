@@ -32,6 +32,165 @@
     const root = document.getElementById('template');
     const id = new URLSearchParams(location.search).get('id') || '';
     const sessionKey = 'planitvibe_token';
+    const refreshKey = 'planitvibe_refresh_token';
+    let refreshInFlight = null;
+    let loggingOut = false;
+    let sessionEnded = function () {};
+
+    function accessToken() {
+      return sessionStorage.getItem(sessionKey) || '';
+    }
+
+    function storedRefresh() {
+      return sessionStorage.getItem(refreshKey) || '';
+    }
+
+    function clearTokens() {
+      sessionStorage.removeItem(sessionKey);
+      sessionStorage.removeItem(refreshKey);
+    }
+
+    function saveSession(data) {
+      sessionStorage.setItem(sessionKey, data.token);
+      if (typeof data.refreshToken === 'string' && data.refreshToken) {
+        sessionStorage.setItem(refreshKey, data.refreshToken);
+      } else {
+        sessionStorage.removeItem(refreshKey);
+      }
+    }
+
+    function accessTokenExpired(access) {
+      const parts = String(access || '').split('.');
+      if (parts.length !== 3) return true;
+      try {
+        const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const pad = padded.length % 4 === 0 ? '' : '='.repeat(4 - (padded.length % 4));
+        const payload = JSON.parse(atob(padded + pad));
+        if (!payload || typeof payload.exp !== 'number') return true;
+        return Date.now() >= payload.exp * 1000;
+      } catch (err) {
+        return true;
+      }
+    }
+
+    // The public template read treats an expired access token as logged out
+    // instead of returning 401. Refresh once in that case.
+    async function restoreExpiredAccess() {
+      const access = accessToken();
+      if (!access || !accessTokenExpired(access)) return;
+      const ok = await refreshSession();
+      if (!ok) clearTokens();
+    }
+
+    function noteExpired() {
+      if (loggingOut) return false;
+      const had = Boolean(accessToken() || storedRefresh());
+      if (!had) return false;
+      clearTokens();
+      sessionEnded();
+      return true;
+    }
+
+    function refreshSession() {
+      if (refreshInFlight) return refreshInFlight;
+      const run = refreshOnce().finally(() => {
+        if (refreshInFlight === run) refreshInFlight = null;
+      });
+      refreshInFlight = run;
+      return run;
+    }
+
+    async function refreshOnce() {
+      const current = storedRefresh();
+      if (!current) return false;
+      let response;
+      try {
+        response = await fetch(`${apiBase}/api/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: current }),
+        });
+      } catch (err) {
+        return false;
+      }
+      if (!response.ok) return false;
+      const body = await response.json().catch(() => ({}));
+      const nextAccess = typeof body.token === 'string' ? body.token : '';
+      const nextRefresh = typeof body.refreshToken === 'string' ? body.refreshToken : '';
+      if (!nextAccess || !nextRefresh) return false;
+      sessionStorage.setItem(sessionKey, nextAccess);
+      sessionStorage.setItem(refreshKey, nextRefresh);
+      return true;
+    }
+
+    async function apiFetch(url, options) {
+      const base = options || {};
+      const send = () => fetch(url, {
+        ...base,
+        headers: { ...(base.headers || {}), Authorization: `Bearer ${accessToken()}` },
+      });
+      let response = await send();
+      if (response.status !== 401 || loggingOut) return response;
+      const refreshed = await refreshSession();
+      if (loggingOut) return response;
+      if (!refreshed) {
+        noteExpired();
+        return response;
+      }
+      response = await send();
+      if (response.status === 401 && !loggingOut) noteExpired();
+      return response;
+    }
+
+    async function postLogout(access, refresh) {
+      const body = {};
+      if (refresh) body.refreshToken = refresh;
+      return fetch(`${apiBase}/api/auth/logout`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${access}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    }
+
+    async function logoutSession() {
+      if (loggingOut) return;
+      loggingOut = true;
+      try {
+        let didRefresh = false;
+        if (refreshInFlight) {
+          didRefresh = true;
+          await refreshInFlight;
+        }
+        let access = accessToken();
+        let refresh = storedRefresh();
+        if (!didRefresh && access && refresh && accessTokenExpired(access)) {
+          didRefresh = true;
+          const ok = await refreshSession();
+          if (ok) {
+            access = accessToken();
+            refresh = storedRefresh();
+          }
+        }
+        if (access) {
+          try {
+            const response = await postLogout(access, refresh);
+            if (response.status === 401 && refresh && !didRefresh) {
+              const ok = await refreshSession();
+              if (ok) await postLogout(accessToken(), storedRefresh());
+            }
+          } catch (err) {
+            // Local sign-out still proceeds.
+          }
+        }
+      } finally {
+        clearTokens();
+        sessionEnded();
+        loggingOut = false;
+      }
+    }
 
     function statLine(template) {
       const count = Number(template.feedbackCount) || 0;
@@ -55,6 +214,7 @@
         return;
       }
       try {
+        await restoreExpiredAccess();
         const token = sessionStorage.getItem(sessionKey) || '';
         const headers = token ? { Authorization: `Bearer ${token}` } : {};
         const response = await fetch(
@@ -189,17 +349,22 @@
           requestForm.hidden = on;
           copyForm.hidden = !on;
         }
+        sessionEnded = function () {
+          showSignedIn(false);
+          reviews.replaceChildren();
+          banner.hidden = false;
+          copyStatus.textContent = 'Sign in to copy this plan.';
+        };
         async function loadReviews() {
           reviews.replaceChildren();
-          const reviewToken = sessionStorage.getItem(sessionKey) || '';
+          const reviewToken = accessToken();
           if (!reviewToken) {
             banner.hidden = false;
             return;
           }
           try {
-            const response = await fetch(
+            const response = await apiFetch(
               `${apiBase}/api/published-templates/${encodeURIComponent(id)}/feedback`,
-              { headers: { Authorization: `Bearer ${reviewToken}` } },
             );
             if (!response.ok) {
               banner.hidden = false;
@@ -221,15 +386,11 @@
             banner.hidden = false;
           }
         }
-        showSignedIn(Boolean(sessionStorage.getItem(sessionKey)));
+        showSignedIn(Boolean(accessToken()));
         loadReviews();
 
         signOut.addEventListener('click', () => {
-          sessionStorage.removeItem(sessionKey);
-          showSignedIn(false);
-          reviews.replaceChildren();
-          banner.hidden = false;
-          copyStatus.textContent = 'Sign in to copy this plan.';
+          logoutSession();
         });
 
         signIn.addEventListener('submit', async (event) => {
@@ -247,7 +408,7 @@
             });
             const data = await response.json().catch(() => ({}));
             if (response.ok && data.token) {
-              sessionStorage.setItem(sessionKey, data.token);
+              saveSession(data);
               showSignedIn(true);
               loadReviews();
               copyStatus.textContent = 'You are signed in. Copy this plan below.';
@@ -278,7 +439,7 @@
             });
             const data = await response.json().catch(() => ({}));
             if (response.status === 201 && data.token) {
-              sessionStorage.setItem(sessionKey, data.token);
+              saveSession(data);
               showSignedIn(true);
               loadReviews();
               copyStatus.textContent = 'Your account is ready. You are back on this template. Copy this plan below.';
@@ -303,15 +464,11 @@
           copyStatus.textContent = '';
           copyButton.disabled = true;
           try {
-            const token = sessionStorage.getItem(sessionKey) || '';
-            const response = await fetch(
+            const response = await apiFetch(
               `${apiBase}/api/public/templates/${encodeURIComponent(id)}/copy`,
               {
                 method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`,
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   name: copyName.value.trim(),
                   startDate: copyStart.value,
@@ -325,8 +482,7 @@
               return;
             }
             if (response.status === 401) {
-              sessionStorage.removeItem(sessionKey);
-              showSignedIn(false);
+              noteExpired();
               copyStatus.textContent = 'Sign in again to copy this plan.';
               return;
             }
