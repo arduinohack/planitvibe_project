@@ -1,5 +1,6 @@
 const API = 'https://admin-staging.planitvibe.com';
 const TOKEN_KEY = 'planitvibeAdminToken';
+const REFRESH_KEY = 'planitvibeAdminRefreshToken';
 const USER_KEY = 'planitvibeAdminUser';
 const ZONE_KEY = 'planitvibe.admin.timeZone';
 const DELAY_KEY = 'planitvibe.admin.searchDelaySec';
@@ -111,6 +112,9 @@ const zoneSelect = document.getElementById('display-time-zone');
 const searchDelayInput = document.getElementById('search-delay');
 const loginBanner = document.getElementById('login-banner');
 
+let sessionEpoch = 0;
+let refreshInFlight = null;
+let loggingOut = false;
 let loadedLogs = [];
 let logUserId = '';
 let explorerUserId = '';
@@ -138,8 +142,14 @@ function token() {
   return sessionStorage.getItem(TOKEN_KEY) || '';
 }
 
+function refreshToken() {
+  return sessionStorage.getItem(REFRESH_KEY) || '';
+}
+
 function clearToken() {
+  sessionEpoch += 1;
   sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(REFRESH_KEY);
   sessionStorage.removeItem(USER_KEY);
 }
 
@@ -522,6 +532,11 @@ document.getElementById('login-form').addEventListener('submit', async (event) =
     return;
   }
   sessionStorage.setItem(TOKEN_KEY, body.token);
+  if (typeof body.refreshToken === 'string' && body.refreshToken.trim()) {
+    sessionStorage.setItem(REFRESH_KEY, body.refreshToken.trim());
+  } else {
+    sessionStorage.removeItem(REFRESH_KEY);
+  }
   saveSessionUser(body.user);
   showLoggedIn(true);
   document.getElementById('password').value = '';
@@ -588,7 +603,7 @@ async function searchUsers(input, q) {
   const seq = ++userSearchSeq;
   let response;
   try {
-    response = await fetch(`${API}/api/admin/users?q=${encodeURIComponent(q)}`, {
+    response = await apiFetch(`${API}/api/admin/users?q=${encodeURIComponent(q)}`, {
       headers: authHeaders(),
     });
   } catch (err) {
@@ -599,6 +614,7 @@ async function searchUsers(input, q) {
   if (seq !== userSearchSeq) return;
   const body = await readBody(response);
   if (seq !== userSearchSeq) return;
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -776,7 +792,7 @@ async function loadUsers(q) {
   }
   let response;
   try {
-    response = await fetch(`${API}/api/admin/users?q=${encodeURIComponent(requestQuery)}`, {
+    response = await apiFetch(`${API}/api/admin/users?q=${encodeURIComponent(requestQuery)}`, {
       headers: authHeaders(),
     });
   } catch (err) {
@@ -790,6 +806,7 @@ async function loadUsers(q) {
   if (seq !== usersSeq) return;
   const body = await readBody(response);
   if (seq !== usersSeq) return;
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -1186,7 +1203,7 @@ async function openActivityExplorer(activityId) {
   revisionsBody.replaceChildren();
   let response;
   try {
-    response = await fetch(`${API}/api/admin/activities/${encodeURIComponent(id)}`, {
+    response = await apiFetch(`${API}/api/admin/activities/${encodeURIComponent(id)}`, {
       headers: authHeaders(),
     });
   } catch (err) {
@@ -1197,6 +1214,7 @@ async function openActivityExplorer(activityId) {
   if (seq !== activityExplorerSeq) return;
   const body = await readBody(response);
   if (seq !== activityExplorerSeq) return;
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -1238,7 +1256,7 @@ async function openPlanExplorer(planId) {
   activitiesBody.replaceChildren();
   let response;
   try {
-    response = await fetch(`${API}/api/admin/plans/${encodeURIComponent(id)}`, {
+    response = await apiFetch(`${API}/api/admin/plans/${encodeURIComponent(id)}`, {
       headers: authHeaders(),
     });
   } catch (err) {
@@ -1249,6 +1267,7 @@ async function openPlanExplorer(planId) {
   if (seq !== planExplorerSeq) return;
   const body = await readBody(response);
   if (seq !== planExplorerSeq) return;
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -1294,7 +1313,7 @@ async function openExplorer(userId, email) {
   plansBody.replaceChildren();
   let response;
   try {
-    response = await fetch(`${API}/api/admin/users/${encodeURIComponent(id)}`, {
+    response = await apiFetch(`${API}/api/admin/users/${encodeURIComponent(id)}`, {
       headers: authHeaders(),
     });
   } catch (err) {
@@ -1305,6 +1324,7 @@ async function openExplorer(userId, email) {
   if (seq !== explorerSeq) return;
   const body = await readBody(response);
   if (seq !== explorerSeq) return;
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -1323,6 +1343,7 @@ async function openExplorer(userId, email) {
 }
 
 logoutButton.addEventListener('click', () => {
+  loggingOut = true;
   clearToken();
   clearSelectedUser();
   clearExplorer();
@@ -1330,7 +1351,9 @@ logoutButton.addEventListener('click', () => {
   logsBody.replaceChildren();
   logsStatus.textContent = '';
   clearUsersList();
+  loginError.textContent = '';
   showLoggedIn(false);
+  loggingOut = false;
 });
 
 document.getElementById('settings-form').addEventListener('submit', (event) => {
@@ -1487,13 +1510,14 @@ async function loadAirportImports() {
   airportsBody.replaceChildren();
   let response;
   try {
-    response = await fetch(`${API}/api/admin/airport-imports`, { headers: authHeaders() });
+    response = await apiFetch(`${API}/api/admin/airport-imports`, { headers: authHeaders() });
   } catch (err) {
     airportsStatus.classList.add('is-error');
     airportsStatus.textContent = 'Could not reach the API.';
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -1556,13 +1580,14 @@ async function loadAirlineImports() {
   airlinesBody.replaceChildren();
   let response;
   try {
-    response = await fetch(`${API}/api/admin/airline-imports`, { headers: authHeaders() });
+    response = await apiFetch(`${API}/api/admin/airline-imports`, { headers: authHeaders() });
   } catch (err) {
     airlinesStatus.classList.add('is-error');
     airlinesStatus.textContent = 'Could not reach the API.';
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -1587,13 +1612,14 @@ async function loadAllowedEmails(options) {
   }
   let response;
   try {
-    response = await fetch(`${API}/api/admin/allowed-emails`, { headers: authHeaders() });
+    response = await apiFetch(`${API}/api/admin/allowed-emails`, { headers: authHeaders() });
   } catch (err) {
     allowedStatus.classList.add('is-error');
     allowedStatus.textContent = 'Could not reach the API.';
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (!response.ok) {
     allowedStatus.classList.add('is-error');
     allowedStatus.textContent = messageFrom(body, 'Could not load allowed emails.');
@@ -1610,7 +1636,7 @@ async function deleteAllowedEmail(email) {
   allowedStatus.textContent = '';
   let response;
   try {
-    response = await fetch(`${API}/api/admin/allowed-emails/${encodeURIComponent(email)}`, {
+    response = await apiFetch(`${API}/api/admin/allowed-emails/${encodeURIComponent(email)}`, {
       method: 'DELETE',
       headers: authHeaders(),
     });
@@ -1620,6 +1646,7 @@ async function deleteAllowedEmail(email) {
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (!response.ok) {
     allowedStatus.classList.add('is-error');
     allowedStatus.textContent = messageFrom(body, 'Could not remove that email.');
@@ -1636,7 +1663,7 @@ async function resendAllowedInvite(email) {
   allowedStatus.textContent = '';
   let response;
   try {
-    response = await fetch(`${API}/api/admin/allowed-emails/${encodeURIComponent(email)}/invite`, {
+    response = await apiFetch(`${API}/api/admin/allowed-emails/${encodeURIComponent(email)}/invite`, {
       method: 'POST',
       headers: authHeaders(),
     });
@@ -1646,6 +1673,7 @@ async function resendAllowedInvite(email) {
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (!response.ok) {
     allowedStatus.classList.add('is-error');
     allowedStatus.textContent = messageFrom(body, 'Invitation email failed.');
@@ -1672,7 +1700,7 @@ if (inviteModeSelect) {
     allowedStatus.textContent = '';
     let response;
     try {
-      response = await fetch(`${API}/api/admin/allowed-emails/mode`, {
+      response = await apiFetch(`${API}/api/admin/allowed-emails/mode`, {
         method: 'PUT',
         headers: authHeaders(),
         body: JSON.stringify({ mode }),
@@ -1686,6 +1714,7 @@ if (inviteModeSelect) {
     }
     const body = await readBody(response);
     inviteModeSelect.disabled = false;
+    if (recoveredUnauthorized(response)) return;
     if (!response.ok) {
       inviteModeSelect.value = previous;
       allowedStatus.classList.add('is-error');
@@ -1712,7 +1741,7 @@ if (sendInvitesButton) {
     allowedStatus.textContent = '';
     let response;
     try {
-      response = await fetch(`${API}/api/admin/allowed-emails/send-invites`, {
+      response = await apiFetch(`${API}/api/admin/allowed-emails/send-invites`, {
         method: 'POST',
         headers: authHeaders(),
       });
@@ -1723,6 +1752,10 @@ if (sendInvitesButton) {
       return;
     }
     const body = await readBody(response);
+    if (recoveredUnauthorized(response)) {
+      sendInvitesButton.disabled = lastInviteMode !== 'manual' || lastUnsent < 1;
+      return;
+    }
     if (!response.ok) {
       sendInvitesButton.disabled = lastInviteMode !== 'manual' || lastUnsent < 1;
       allowedStatus.classList.add('is-error');
@@ -1746,7 +1779,7 @@ document.getElementById('allowed-email-form').addEventListener('submit', async (
   const note = document.getElementById('allowed-note').value.trim();
   let response;
   try {
-    response = await fetch(`${API}/api/admin/allowed-emails`, {
+    response = await apiFetch(`${API}/api/admin/allowed-emails`, {
       method: 'POST',
       headers: authHeaders(),
       body: JSON.stringify({ email, note }),
@@ -1757,6 +1790,7 @@ document.getElementById('allowed-email-form').addEventListener('submit', async (
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (!response.ok) {
     allowedStatus.classList.add('is-error');
     allowedStatus.textContent = messageFrom(body, 'Could not add that email.');
@@ -1780,6 +1814,100 @@ function authHeaders() {
     Authorization: `Bearer ${token()}`,
     'Content-Type': 'application/json',
   };
+}
+
+function requestBearer(options) {
+  const headers = options && options.headers;
+  if (!headers) return '';
+  const value = headers.Authorization || headers.authorization || '';
+  if (typeof value !== 'string') return '';
+  const prefix = 'Bearer ';
+  if (!value.startsWith(prefix)) return '';
+  return value.slice(prefix.length).trim();
+}
+
+function skipsRefresh(url) {
+  const path = String(url || '');
+  return path.includes('/api/auth/login') || path.includes('/api/auth/refresh');
+}
+
+function withBearer(options) {
+  const next = { ...(options || {}) };
+  const headers = { ...(next.headers || {}) };
+  delete headers.authorization;
+  headers.Authorization = `Bearer ${token()}`;
+  next.headers = headers;
+  return next;
+}
+
+function endSession() {
+  clearToken();
+  clearSelectedUser();
+  clearExplorer();
+  showLoggedIn(false);
+}
+
+// A 401 that apiFetch already recovered must not reach the login alert or a page banner.
+function recoveredUnauthorized(response) {
+  return Boolean(response && response.status === 401 && token() && !loggingOut);
+}
+
+// One refresh at a time. Parallel 401s share it so a refresh token is not rotated twice.
+function refreshSession() {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshSessionOnce().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function refreshSessionOnce() {
+  const epoch = sessionEpoch;
+  const current = refreshToken();
+  if (!current) return false;
+  let response;
+  try {
+    response = await globalThis.fetch(`${API}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: current }),
+    });
+  } catch (err) {
+    return false;
+  }
+  if (epoch !== sessionEpoch || loggingOut || !response.ok) return false;
+  const body = await readBody(response);
+  if (epoch !== sessionEpoch || loggingOut) return false;
+  const nextAccess = body && typeof body.token === 'string' ? body.token : '';
+  const nextRefresh = body && typeof body.refreshToken === 'string' ? body.refreshToken.trim() : '';
+  if (!nextAccess || !nextRefresh) return false;
+  sessionStorage.setItem(TOKEN_KEY, nextAccess);
+  sessionStorage.setItem(REFRESH_KEY, nextRefresh);
+  if (body.user) saveSessionUser(body.user);
+  return true;
+}
+
+async function apiFetch(url, options) {
+  const epoch = sessionEpoch;
+  const bearer = requestBearer(options) || token();
+  const response = await globalThis.fetch(url, withBearer(options));
+  if (response.status !== 401 || loggingOut || skipsRefresh(url) || !bearer) {
+    return response;
+  }
+  if (epoch !== sessionEpoch) return response;
+  const refreshed = await refreshSession();
+  if (loggingOut || epoch !== sessionEpoch) return response;
+  if (!refreshed) {
+    endSession();
+    return response;
+  }
+  // Refresh recovered the session. Return only the retried response so callers
+  // never read the original 401 body or show "token has expired".
+  const retried = await globalThis.fetch(url, withBearer(options));
+  if (loggingOut || epoch !== sessionEpoch) return retried;
+  if (retried.status === 401) endSession();
+  return retried;
 }
 
 function renderEventOptions() {
@@ -1951,13 +2079,14 @@ async function loadLogs() {
   const url = `${API}/api/admin/logs${query ? `?${query}` : ''}`;
   let response;
   try {
-    response = await fetch(url, { headers: authHeaders() });
+    response = await apiFetch(url, { headers: authHeaders() });
   } catch (err) {
     logsStatus.classList.add('is-error');
     logsStatus.textContent = 'Could not reach the API.';
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -2059,7 +2188,7 @@ document.getElementById('explorer-delete').addEventListener('click', async () =>
   if (!window.confirm(`Delete user ${who}?`)) return;
   let response;
   try {
-    response = await fetch(`${API}/api/admin/users/${encodeURIComponent(userId)}`, {
+    response = await apiFetch(`${API}/api/admin/users/${encodeURIComponent(userId)}`, {
       method: 'DELETE',
       headers: authHeaders(),
     });
@@ -2069,6 +2198,7 @@ document.getElementById('explorer-delete').addEventListener('click', async () =>
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -2108,7 +2238,7 @@ document.getElementById('plan-delete').addEventListener('click', async () => {
   if (!window.confirm(`Delete plan ${name}?`)) return;
   let response;
   try {
-    response = await fetch(`${API}/api/admin/plans/${encodeURIComponent(planId)}`, {
+    response = await apiFetch(`${API}/api/admin/plans/${encodeURIComponent(planId)}`, {
       method: 'DELETE',
       headers: authHeaders(),
     });
@@ -2118,6 +2248,7 @@ document.getElementById('plan-delete').addEventListener('click', async () => {
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
@@ -2157,7 +2288,7 @@ document.getElementById('activity-delete').addEventListener('click', async () =>
   if (!window.confirm(`Delete activity ${name}?`)) return;
   let response;
   try {
-    response = await fetch(`${API}/api/admin/activities/${encodeURIComponent(activityId)}`, {
+    response = await apiFetch(`${API}/api/admin/activities/${encodeURIComponent(activityId)}`, {
       method: 'DELETE',
       headers: authHeaders(),
     });
@@ -2167,6 +2298,7 @@ document.getElementById('activity-delete').addEventListener('click', async () =>
     return;
   }
   const body = await readBody(response);
+  if (recoveredUnauthorized(response)) return;
   if (response.status === 401) {
     clearToken();
     clearSelectedUser();
