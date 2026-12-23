@@ -3822,6 +3822,13 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: PlanAttachmentsSection(planId: shown.id),
+                ),
+              ),
               ItineraryAdBanner(showAds: planProvider.showAds),
                     ],
                   ),

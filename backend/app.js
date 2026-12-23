@@ -76,7 +76,8 @@ app.use('/api/users', authMiddleware, authenticatedLimiter, settingsRouter);
 // Mount plans routes WITH authMiddleware (protects all /api/plans/*)
 const plansRouter = require('./routes/plans');
 const { planInviteRouter, invitesRouter } = require('./routes/invites');
-app.use('/api/plans', authMiddleware, authenticatedLimiter, plansRouter, planInviteRouter);
+const { activityAttachmentRouter, attachmentRouter, planAttachmentRouter } = require('./routes/attachments');
+app.use('/api/plans', authMiddleware, authenticatedLimiter, plansRouter, planAttachmentRouter, planInviteRouter);
 app.use('/api/templates', authMiddleware, authenticatedLimiter, require('./routes/templates'));
 const { publicRouter, ownerRouter } = require('./routes/publishedTemplates');
 app.use('/api/public/templates', publicRouter);
@@ -87,7 +88,6 @@ app.use('/api/published-templates', authMiddleware, authenticatedLimiter, ownerR
 
 // Activity API. The handlers live at /api/activities. /api/events is not mounted.
 const eventRoutes = require('./routes/events');
-const { activityAttachmentRouter, attachmentRouter } = require('./routes/attachments');
 app.use('/api/activities', eventRoutes);
 app.use('/api/activities', activityAttachmentRouter);
 app.use('/api/attachments', attachmentRouter);

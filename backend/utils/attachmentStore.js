@@ -3,6 +3,7 @@ const path = require('path');
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_PER_ACTIVITY = 5;
+const MAX_PER_PLAN = 5;
 const DEFAULT_UPLOAD_DIR = '/opt/wandervibe/uploads';
 
 const EXT_BY_MIME = {
@@ -133,6 +134,7 @@ const ALLOWED_MIMES = Object.keys(EXT_BY_MIME);
 module.exports = {
   MAX_BYTES,
   MAX_PER_ACTIVITY,
+  MAX_PER_PLAN,
   ALLOWED_MIMES,
   DEFAULT_UPLOAD_DIR,
   uploadRoot,

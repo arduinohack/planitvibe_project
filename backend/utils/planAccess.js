@@ -316,6 +316,7 @@ module.exports = {
   VERIFY_EMAIL_MESSAGE,
   IMPORT_CREATE_MESSAGE,
   excessPlanIds,
+  excessPlanGate,
   hasActivePaidSubscription,
   showAdsFor,
   showAdsForUserId,

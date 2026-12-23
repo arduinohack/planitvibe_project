@@ -28,6 +28,7 @@ const String apiUserAiUsage = '/api/users/me/ai-usage';
 const String apiUserAiCreditsCheckout = '/api/users/me/ai-credits/checkout';
 const String apiUserStencil = '/api/users/me/stencil';
 const String apiPlans = '/api/plans';
+const String apiPlanAttachments = '/api/plans/{planId}/attachments';
 const String apiTemplates = '/api/templates';
 const String apiPublicTemplates = '/api/public/templates';
 const String apiPublishedTemplates = '/api/published-templates';

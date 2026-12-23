@@ -3954,6 +3954,143 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  String _planAttachmentsUrl(String planId) {
+    return '$backendBaseUrl${apiPlanAttachments.replaceFirst('{planId}', planId)}';
+  }
+
+  /// GET /api/plans/:planId/attachments. Any plan member.
+  Future<ActivityAttachmentListResult> fetchPlanAttachments({
+    required String planId,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const ActivityAttachmentListResult(status: 401);
+      }
+      final response = await http.get(
+        Uri.parse(_planAttachmentsUrl(planId)),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) {
+        return ActivityAttachmentListResult(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body),
+        );
+      }
+      final data = json.decode(response.body);
+      if (data is! List) {
+        return const ActivityAttachmentListResult(status: 200);
+      }
+      final attachments = <ActivityAttachment>[];
+      for (final item in data) {
+        final parsed = ActivityAttachment.tryParse(item);
+        if (parsed != null) attachments.add(parsed);
+      }
+      return ActivityAttachmentListResult(
+        status: 200,
+        attachments: attachments,
+      );
+    } catch (e) {
+      logger.e('Error loading plan attachments: $e');
+      return const ActivityAttachmentListResult();
+    }
+  }
+
+  /// POST /api/plans/:planId/attachments with multipart field file.
+  Future<ActivityAttachmentWriteResult> uploadPlanAttachment({
+    required String planId,
+    required String filename,
+    required Uint8List bytes,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const ActivityAttachmentWriteResult(status: 401);
+      }
+      final response = await http.postFile(
+        Uri.parse(_planAttachmentsUrl(planId)),
+        headers: {'Authorization': 'Bearer $token'},
+        filename: attachmentUploadName(filename),
+        bytes: bytes,
+      );
+      if (response.statusCode == 201) {
+        return const ActivityAttachmentWriteResult(status: 201);
+      }
+      return ActivityAttachmentWriteResult(
+        status: response.statusCode,
+        error: _apiErrorMessage(response.body),
+      );
+    } catch (e) {
+      logger.e('Error uploading plan attachment: $e');
+      return const ActivityAttachmentWriteResult();
+    }
+  }
+
+  /// GET /api/plans/:planId/attachments/:id. Bytes stay in memory.
+  Future<ActivityAttachmentFileResult> fetchPlanAttachmentFile({
+    required String planId,
+    required String attachmentId,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const ActivityAttachmentFileResult(status: 401);
+      }
+      final response = await http.get(
+        Uri.parse('${_planAttachmentsUrl(planId)}/$attachmentId'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) {
+        return ActivityAttachmentFileResult(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body),
+        );
+      }
+      if (response.bodyBytes.isEmpty) {
+        return const ActivityAttachmentFileResult(
+          status: 404,
+          error: 'File not found',
+        );
+      }
+      final header = response.headers['content-type'] ?? '';
+      return ActivityAttachmentFileResult(
+        status: 200,
+        bytes: response.bodyBytes,
+        mimeType: header.split(';').first.trim(),
+      );
+    } catch (e) {
+      logger.e('Error opening plan attachment: $e');
+      return const ActivityAttachmentFileResult();
+    }
+  }
+
+  /// DELETE /api/plans/:planId/attachments/:id. Owner or Collaborator.
+  Future<ActivityAttachmentWriteResult> deletePlanAttachment({
+    required String planId,
+    required String attachmentId,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const ActivityAttachmentWriteResult(status: 401);
+      }
+      final response = await http.delete(
+        Uri.parse('${_planAttachmentsUrl(planId)}/$attachmentId'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode == 200) {
+        return const ActivityAttachmentWriteResult(status: 200);
+      }
+      return ActivityAttachmentWriteResult(
+        status: response.statusCode,
+        error: _apiErrorMessage(response.body),
+      );
+    } catch (e) {
+      logger.e('Error deleting plan attachment: $e');
+      return const ActivityAttachmentWriteResult();
+    }
+  }
+
   /// DELETE /api/attachments/:id. Uploader or Owner.
   Future<ActivityAttachmentWriteResult> deleteActivityAttachment({
     required String attachmentId,

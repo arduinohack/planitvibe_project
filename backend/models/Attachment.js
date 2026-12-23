@@ -4,7 +4,8 @@ const { ALLOWED_MIMES, MAX_BYTES } = require('../utils/attachmentStore');
 
 const attachmentSchema = new mongoose.Schema({
   _id: { type: String, default: uuidv4 },
-  activityId: { type: String, required: true },
+  // Empty for a plan-level file. Activity attachments keep a real activity id.
+  activityId: { type: String, default: '' },
   planId: { type: String, required: true },
   uploadedBy: { type: String, required: true },
   filename: { type: String, required: true, maxlength: 180 },

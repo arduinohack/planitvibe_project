@@ -64,6 +64,11 @@ bool canDeleteActivityAttachment({
   return me.isNotEmpty && me == author;
 }
 
+bool canDeletePlanAttachment(String? storedRole) {
+  final role = storedRole?.trim();
+  return role == 'Owner' || role == 'Collaborator';
+}
+
 bool attachmentIsPdf(String mimeType, String filename) {
   if (_mime(mimeType) == 'application/pdf') return true;
   return filename.toLowerCase().endsWith('.pdf');

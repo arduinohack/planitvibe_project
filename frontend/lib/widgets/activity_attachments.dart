@@ -62,10 +62,61 @@ class ActivityAttachmentsSection extends StatelessWidget {
   }
 }
 
+/// Loads plan-level attachments and shows add, view, and delete.
+class PlanAttachmentsSection extends StatelessWidget {
+  final String planId;
+
+  const PlanAttachmentsSection({super.key, required this.planId});
+
+  @override
+  Widget build(BuildContext context) {
+    final user = context.watch<UserProvider>();
+    final plans = context.watch<PlanProvider>();
+    var trialReadOnly = false;
+    for (final plan in plans.plans) {
+      if (plan.id == planId) {
+        trialReadOnly = plan.trialReadOnly;
+        break;
+      }
+    }
+    final storedRole = plans.viewerStoredRole(planId, user.currentUserId);
+    return ActivityAttachmentsPanel(
+      title: 'Plan Attachments',
+      allowAdd: !trialReadOnly,
+      storedRole: storedRole,
+      userId: user.currentUserId,
+      canDeleteItem: (_) => canDeletePlanAttachment(storedRole),
+      loadAttachments: () => plans.fetchPlanAttachments(
+        planId: planId,
+        token: context.read<UserProvider>().token,
+      ),
+      uploadAttachment: (filename, bytes) => plans.uploadPlanAttachment(
+        planId: planId,
+        filename: filename,
+        bytes: bytes,
+        token: context.read<UserProvider>().token,
+      ),
+      fetchFile: (attachmentId) => plans.fetchPlanAttachmentFile(
+        planId: planId,
+        attachmentId: attachmentId,
+        token: context.read<UserProvider>().token,
+      ),
+      deleteAttachment: (attachmentId) => plans.deletePlanAttachment(
+        planId: planId,
+        attachmentId: attachmentId,
+        token: context.read<UserProvider>().token,
+      ),
+      fileCache: createAttachmentFileCache(),
+    );
+  }
+}
+
 class ActivityAttachmentsPanel extends StatefulWidget {
+  final String title;
   final String? storedRole;
   final String? userId;
   final bool allowAdd;
+  final bool Function(ActivityAttachment item)? canDeleteItem;
   final Future<ActivityAttachmentListResult> Function() loadAttachments;
   final Future<ActivityAttachmentWriteResult> Function(
     String filename,
@@ -81,9 +132,11 @@ class ActivityAttachmentsPanel extends StatefulWidget {
 
   const ActivityAttachmentsPanel({
     super.key,
+    this.title = 'Attachments',
     required this.storedRole,
     required this.userId,
     this.allowAdd = true,
+    this.canDeleteItem,
     required this.loadAttachments,
     required this.uploadAttachment,
     required this.fetchFile,
@@ -354,7 +407,7 @@ class _ActivityAttachmentsPanelState extends State<ActivityAttachmentsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Attachments',
+          widget.title,
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.bold,
           ),
@@ -401,11 +454,13 @@ class _ActivityAttachmentsPanelState extends State<ActivityAttachmentsPanel> {
   }
 
   Widget _row(ActivityAttachment item) {
-    final canDelete = canDeleteActivityAttachment(
-      storedRole: widget.storedRole,
-      userId: widget.userId,
-      uploadedBy: item.uploadedBy,
-    );
+    final canDelete = widget.canDeleteItem != null
+        ? widget.canDeleteItem!(item)
+        : canDeleteActivityAttachment(
+            storedRole: widget.storedRole,
+            userId: widget.userId,
+            uploadedBy: item.uploadedBy,
+          );
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Row(

@@ -59,6 +59,13 @@ void main() {
     },
   );
 
+  test('plan attachment delete is Owner or Collaborator only', () {
+    expect(canDeletePlanAttachment('Owner'), isTrue);
+    expect(canDeletePlanAttachment('Collaborator'), isTrue);
+    expect(canDeletePlanAttachment('Guest'), isFalse);
+    expect(canDeletePlanAttachment(null), isFalse);
+  });
+
   test('limit, type, auth, and network errors keep a clear message', () {
     expect(attachmentErrorMessage(null, null), attachmentNetworkMessage);
     expect(attachmentErrorMessage(401, ''), 'Sign in again to continue.');
