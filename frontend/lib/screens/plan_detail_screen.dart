@@ -9319,6 +9319,48 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
+  /// The chosen type stays marked while this form is open.
+  Widget _selectedTypeBanner() {
+    final scheme = Theme.of(context).colorScheme;
+    final label = activityTypeLabel(_type);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        key: const ValueKey('activity-type-selected'),
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: widget.readOnly ? null : _openTypeDialog,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  activityTypeIcon(_type),
+                  size: 20,
+                  color: scheme.onPrimaryContainer,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                Icon(Icons.check, size: 18, color: scheme.onPrimaryContainer),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final form = Scaffold(
@@ -9348,6 +9390,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
               ? ListView(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                   children: [
+                    _selectedTypeBanner(),
                     _fieldsColumn(),
                   ],
                 )
@@ -9416,6 +9459,12 @@ class _ActivityTypeDialogState extends State<_ActivityTypeDialog> {
     ];
   }
 
+  bool _typeChoiceSelected(String type) {
+    final selected = _selected;
+    if (selected == null || selected.trim().isEmpty) return false;
+    return _storedTypeKey(type) == _storedTypeKey(selected);
+  }
+
   void _reveal(String? type) {
     final target = type == null ? null : _rowKeys[type]?.currentContext;
     if (target == null) return;
@@ -9474,21 +9523,41 @@ class _ActivityTypeDialogState extends State<_ActivityTypeDialog> {
                   child: Text('No matching types'),
                 )
               : SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      for (final type in visible)
-                        ListTile(
-                          key: _rowKeys[type],
-                          dense: true,
-                          visualDensity: VisualDensity.compact,
-                          selected: type == _selected,
-                          title: Text(
-                            activityTypeLabel(type),
-                            style: const TextStyle(fontSize: 13),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      children: [
+                        for (final type in visible)
+                          ListTile(
+                            key: _rowKeys[type],
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            selected: _typeChoiceSelected(type),
+                            selectedTileColor: Theme.of(
+                              context,
+                            ).colorScheme.primaryContainer,
+                            selectedColor: Theme.of(
+                              context,
+                            ).colorScheme.onPrimaryContainer,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            title: Text(
+                              activityTypeLabel(type),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: _typeChoiceSelected(type)
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                            trailing: _typeChoiceSelected(type)
+                                ? const Icon(Icons.check, size: 18)
+                                : null,
+                            onTap: () => setState(() => _selected = type),
                           ),
-                          onTap: () => setState(() => _selected = type),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
         ),

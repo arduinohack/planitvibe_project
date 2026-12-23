@@ -814,6 +814,290 @@ void main() {
     expect(find.text('Leave this activity?'), findsNothing);
     expect(find.text('Open'), findsOneWidget);
   });
+
+  testWidgets('a tapped type stays highlighted on the picker and the form', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await openCreate(tester);
+
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Dining')).selected,
+      isFalse,
+    );
+
+    final diningTile = find.widgetWithText(ListTile, 'Dining');
+    await tester.ensureVisible(diningTile);
+    await tester.tap(diningTile);
+    await tester.pump();
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Dining')).selected,
+      isTrue,
+    );
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Drive')).selected,
+      isFalse,
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Dining'),
+        matching: find.byIcon(Icons.check),
+      ),
+      findsOneWidget,
+    );
+
+    final driveTile = find.widgetWithText(ListTile, 'Drive');
+    await tester.ensureVisible(driveTile);
+    await tester.tap(driveTile);
+    await tester.pump();
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Drive')).selected,
+      isTrue,
+    );
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Dining')).selected,
+      isFalse,
+    );
+
+    await tester.ensureVisible(find.widgetWithText(ListTile, 'Dining'));
+    await tester.tap(find.widgetWithText(ListTile, 'Dining'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New (Dining)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-type-selected')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.text('Dining'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Dining')).selected,
+      isTrue,
+    );
+    await tester.ensureVisible(find.widgetWithText(ListTile, 'Drive'));
+    await tester.tap(find.widgetWithText(ListTile, 'Drive'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New (Drive)'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.text('Drive'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.text('Dining'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('edit shows the current type as selected', (tester) async {
+    addTearDown(tester.view.reset);
+    await pumpEdit(
+      tester,
+      Activity(
+        planId: 'plan-1',
+        name: 'Lunch',
+        type: ActivityType.dining,
+        typeLabel: 'dining',
+        startTime: DateTime.utc(2026, 6, 1, 12),
+        endTime: DateTime.utc(2026, 6, 1, 13),
+        startTimeZone: 'UTC',
+        endTimeZone: 'UTC',
+      ),
+    );
+
+    expect(find.text('Edit (Dining)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-type-selected')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.text('Dining'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Dining')).selected,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const ValueKey('activity-type-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit (Dining)'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.text('Dining'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('canceling create clears the type selection', (tester) async {
+    addTearDown(tester.view.reset);
+    Object? popped = 'pending';
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  popped = await Navigator.of(context).push<Object?>(
+                    MaterialPageRoute(
+                      builder: (context) => const ActivityFormDialog(
+                        title: 'Edit Activity',
+                        actionLabel: 'Add',
+                        planTimeZone: 'UTC',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Dining'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('activity-type-selected')), findsOneWidget);
+
+    await leaveForm(tester);
+    expect(popped, isNull);
+    expect(find.byKey(const ValueKey('activity-type-selected')), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
+  testWidgets('saving a new activity clears the type selection', (tester) async {
+    addTearDown(tester.view.reset);
+    Object? popped;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => UserProvider()),
+          ChangeNotifierProvider(create: (_) => PlanProvider()),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) {
+              return Scaffold(
+                body: TextButton(
+                  onPressed: () async {
+                    popped = await Navigator.of(context).push<Object?>(
+                      MaterialPageRoute(
+                        builder: (context) => ActivityFormDialog(
+                          title: 'Edit Activity',
+                          actionLabel: 'Add',
+                          planTimeZone: 'UTC',
+                          initialStart: DateTime.utc(2026, 6, 1, 8),
+                          initialEnd: DateTime.utc(2026, 6, 1, 9),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(ListTile, 'Dining'));
+    await tester.tap(find.widgetWithText(ListTile, 'Dining'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('activity-type-selected')), findsOneWidget);
+
+    final name = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == 'Name',
+    );
+    await tester.enterText(name, 'Lunch');
+    await tester.pump();
+    await tester.tap(find.widgetWithIcon(IconButton, Icons.save));
+    await tester.pumpAndSettle();
+
+    expect(popped, isNotNull);
+    expect(find.byKey(const ValueKey('activity-type-selected')), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
+  testWidgets('wide layout keeps the chosen type highlighted', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: TextButton(
+                onPressed: () {
+                  Navigator.of(context).push<Object?>(
+                    MaterialPageRoute(
+                      builder: (context) => const ActivityFormDialog(
+                        title: 'Edit Activity',
+                        actionLabel: 'Add',
+                        planTimeZone: 'UTC',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final dining = find.widgetWithText(ListTile, 'Dining');
+    await tester.ensureVisible(dining);
+    await tester.tap(dining);
+    await tester.pump();
+    expect(tester.widget<ListTile>(dining).selected, isTrue);
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New (Dining)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-type-selected')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.text('Dining'),
+      ),
+      findsOneWidget,
+    );
+  });
 }
 
 Future<void> pushForm(WidgetTester tester, Widget form) async {
