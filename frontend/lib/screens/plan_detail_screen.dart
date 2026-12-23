@@ -9542,6 +9542,7 @@ class _ActivityTypeDialogState extends State<_ActivityTypeDialog> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8),
                             ),
+                            leading: Icon(activityTypeIcon(type), size: 20),
                             title: Text(
                               activityTypeLabel(type),
                               style: TextStyle(

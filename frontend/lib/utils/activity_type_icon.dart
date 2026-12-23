@@ -25,7 +25,9 @@ IconData activityTypeIcon(String type) {
     case 'taxi':
       return Icons.local_taxi;
     case 'boating':
+      return Icons.sailing;
     case 'ferry':
+      return Icons.directions_ferry;
     case 'cruise':
       return Icons.directions_boat;
     case 'lodging':

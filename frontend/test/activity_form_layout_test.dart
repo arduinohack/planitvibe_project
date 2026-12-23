@@ -1098,6 +1098,81 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('the type picker shows distinct Boating and Ferry icons', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await openCreate(tester);
+
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Boating'),
+        matching: find.byIcon(Icons.sailing),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Ferry'),
+        matching: find.byIcon(Icons.directions_ferry),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Train'),
+        matching: find.byIcon(Icons.train),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Cruise'),
+        matching: find.byIcon(Icons.directions_boat),
+      ),
+      findsOneWidget,
+    );
+
+    final boating = find.widgetWithText(ListTile, 'Boating');
+    await tester.ensureVisible(boating);
+    await tester.tap(boating);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.byIcon(Icons.sailing),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    final ferry = find.widgetWithText(ListTile, 'Ferry');
+    await tester.ensureVisible(ferry);
+    await tester.tap(ferry);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.byIcon(Icons.directions_ferry),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.byIcon(Icons.sailing),
+      ),
+      findsNothing,
+    );
+  });
 }
 
 Future<void> pushForm(WidgetTester tester, Widget form) async {

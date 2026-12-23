@@ -4338,7 +4338,7 @@ class PlanProvider extends ChangeNotifier {
       case ActivityType.bus:
         return Icons.directions_bus;
       case ActivityType.ferry:
-        return Icons.directions_boat;
+        return Icons.directions_ferry;
       case ActivityType.shuttle:
         return Icons.airport_shuttle;
       default:

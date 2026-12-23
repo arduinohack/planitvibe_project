@@ -8,7 +8,11 @@ void main() {
     expect(activityTypeIcon('flight'), Icons.flight);
     expect(activityTypeIcon('lodging'), Icons.hotel);
     expect(activityTypeIcon('hotel'), Icons.hotel);
-    expect(activityTypeIcon('boating'), Icons.directions_boat);
+    expect(activityTypeIcon('boating'), Icons.sailing);
+    expect(activityTypeIcon('ferry'), Icons.directions_ferry);
+    expect(activityTypeIcon('cruise'), Icons.directions_boat);
+    expect(activityTypeIcon('train'), Icons.train);
+    expect(activityTypeIcon('train_ferry'), Icons.train);
     expect(activityTypeIcon('public_transport'), Icons.directions_bus);
     expect(activityTypeIcon('walking_or_cycling'), Icons.directions_walk);
     expect(activityTypeIcon('drive'), Icons.directions_car);
@@ -24,7 +28,7 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(800, 600);
+    tester.view.physicalSize = const Size(800, 900);
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
@@ -59,6 +63,22 @@ void main() {
                 icon: activityTypeIcon('tour'),
                 iconTooltip: 'Tour',
               ),
+              ItineraryActivityHeading(
+                key: const ValueKey('boat'),
+                dragIndex: 2,
+                narrow: false,
+                name: 'Harbor sail',
+                icon: activityTypeIcon('boating'),
+                iconTooltip: 'Boating',
+              ),
+              ItineraryActivityHeading(
+                key: const ValueKey('ferry'),
+                dragIndex: 3,
+                narrow: false,
+                name: 'Island ferry',
+                icon: activityTypeIcon('ferry'),
+                iconTooltip: 'Ferry',
+              ),
             ],
           ),
         ),
@@ -80,6 +100,9 @@ void main() {
 
     expectBetween('Outbound', Icons.flight);
     expectBetween('Inn', Icons.hotel);
+    expectBetween('Harbor sail', Icons.sailing);
+    expectBetween('Island ferry', Icons.directions_ferry);
+    expect(activityTypeIcon('boating'), isNot(activityTypeIcon('ferry')));
 
     final linked = find.widgetWithText(ItineraryActivityHeading, 'Linked tour');
     expect(
