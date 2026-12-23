@@ -3364,16 +3364,17 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   }
 
   Future<void> _openPlanEdit(Plan plan, String? storedRole) async {
+    final viewer = Provider.of<UserProvider>(context, listen: false);
     final removed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (context) => _PlanEditScreen(
           plan: plan,
-          canDelete: storedRole?.trim() == 'Owner' &&
-              !(Provider.of<UserProvider>(context, listen: false)
-                      .planAccess
-                      ?.readOnly ??
-                  false) &&
-              !plan.trialReadOnly,
+          canDelete: canShowPlanDelete(
+            plan: plan,
+            storedRole: storedRole,
+            userId: viewer.currentUserId,
+            readOnly: viewer.planAccess?.readOnly ?? false,
+          ),
         ),
       ),
     );
@@ -3614,7 +3615,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                 style: TextStyle(color: Colors.white),
               ),
             ),
-          if (canEditPlan(appBarRole) && !shownPlan.trialReadOnly)
+          if (canShowPlanEdit(
+            plan: shownPlan,
+            storedRole: appBarRole,
+            userId: viewerId,
+          ))
             TextButton(
               onPressed: () => _openPlanEdit(shownPlan, appBarRole),
               child: const Text(

@@ -1393,6 +1393,22 @@ async function callerPlanRole(plan, callerId) {
   return role;
 }
 
+function linkedSourcePlanId(plan) {
+  return plan && typeof plan.sourcePlanId === 'string' ? plan.sourcePlanId.trim() : '';
+}
+
+// The original owner of a personal linked plan. ownerId stays with that user
+// even when the stored membership role is Guest.
+function isLinkedPlanOwner(plan, callerId) {
+  if (!plan || callerId == null || callerId === '') return false;
+  return Boolean(linkedSourcePlanId(plan)) && String(plan.ownerId) === String(callerId);
+}
+
+function canDeleteAsLinkedPlanOwner(plan, callerId, role) {
+  if (!isLinkedPlanOwner(plan, callerId)) return false;
+  return role === 'Owner' || role === 'Guest' || !role;
+}
+
 // Guests follow the plan owner. Everyone else uses their own membership.
 // A missing user is false.
 async function itineraryShowAds(plan, callerId) {
@@ -1996,7 +2012,9 @@ router.put('/:planId', authMiddleware, async (req, res) => {
 
     const callerId = req.user.userId || req.user.id;
     const role = await callerPlanRole(plan, callerId);
-    if (role !== 'Owner' && role !== 'Collaborator') {
+    const linkedOwner = isLinkedPlanOwner(plan, callerId)
+      && (role === 'Owner' || role === 'Guest' || !role);
+    if (role !== 'Owner' && role !== 'Collaborator' && !linkedOwner) {
       return res.status(403).json({ message: 'Only Owner or Collaborator can edit a plan' });
     }
 
@@ -2374,6 +2392,8 @@ router.post('/:planId/recall', authMiddleware, async (req, res) => {
 
 // DELETE /api/plans/:planId
 // The Owner may delete a plan that is not shared. Another member or a pending invite is 409.
+// The original owner of a linked plan may delete it even when the stored role is Guest
+// and even when Plus or an active trial is required for other deletes.
 router.delete('/:planId', authMiddleware, async (req, res) => {
   const planId = String(req.params.planId || '');
   try {
@@ -2384,13 +2404,16 @@ router.delete('/:planId', authMiddleware, async (req, res) => {
 
     const callerId = req.user.userId || req.user.id;
     const role = await callerPlanRole(plan, callerId);
-    if (role !== 'Owner') {
+    const linkedOwner = canDeleteAsLinkedPlanOwner(plan, callerId, role);
+    if (role !== 'Owner' && !linkedOwner) {
       return res.status(403).json({ message: 'Only the Owner can delete a plan' });
     }
 
-    const gate = await preparePlanDelete(callerId, planId);
-    if (gate.status !== 200) {
-      return res.status(gate.status).json({ message: gate.message });
+    if (!linkedOwner) {
+      const gate = await preparePlanDelete(callerId, planId);
+      if (gate.status !== 200) {
+        return res.status(gate.status).json({ message: gate.message });
+      }
     }
 
     const [others, pending] = await Promise.all([

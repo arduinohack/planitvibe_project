@@ -426,6 +426,37 @@ bool storedRoleIsGuest(String? storedRole) {
   }
 }
 
+/// True when [userId] originally owns this linked plan.
+bool isLinkedPlanOwner(Plan plan, String? userId) {
+  final id = userId?.trim() ?? '';
+  if (id.isEmpty) return false;
+  return plan.sourcePlanId.trim().isNotEmpty && plan.ownerId.trim() == id;
+}
+
+/// Edit is available to Owner or Collaborator, and to the original owner of a
+/// linked plan even when the stored role is Guest or the trial has ended.
+bool canShowPlanEdit({
+  required Plan plan,
+  required String? storedRole,
+  required String? userId,
+}) {
+  if (isLinkedPlanOwner(plan, userId)) return true;
+  final role = storedRole?.trim();
+  return (role == 'Owner' || role == 'Collaborator') && !plan.trialReadOnly;
+}
+
+/// Delete is available to the Owner, and to the original owner of a linked
+/// plan even when the stored role is Guest or the trial has ended.
+bool canShowPlanDelete({
+  required Plan plan,
+  required String? storedRole,
+  required String? userId,
+  required bool readOnly,
+}) {
+  if (isLinkedPlanOwner(plan, userId)) return true;
+  return storedRole?.trim() == 'Owner' && !readOnly && !plan.trialReadOnly;
+}
+
 /// Owner and Collaborator can send. A Guest can send only in interact mode.
 bool guestChatAllowsSend(String? storedRole, String? mode) {
   final role = storedRole?.trim();
