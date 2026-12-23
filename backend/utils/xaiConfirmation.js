@@ -339,7 +339,7 @@ function isLodgingType(type) {
 
 function promptFor(text, type) {
   const lodging = isLodgingType(type);
-  const kind = lodging ? 'hotel' : (type === 'train_ferry' ? 'train/ferry' : type);
+  const kind = lodging ? 'hotel' : ((type === 'train' || type === 'train_ferry') ? 'train' : type);
   const fields = lodging
     ? 'booking reference, confirmation, name, start, and end'
     : 'booking reference, confirmation, origin, destination, originCode, destinationCode, flightNumber, start, and end';

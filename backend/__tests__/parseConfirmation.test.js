@@ -486,7 +486,7 @@ describe('parse confirmation', () => {
       end: '2026-07-02T11:40',
     }));
 
-    for (const type of ['train_ferry', 'shuttle', 'cruise']) {
+    for (const type of ['train', 'shuttle', 'cruise']) {
       const parsed = await request(app)
         .post('/api/activities/parse-confirmation')
         .set('Authorization', `Bearer ${ada.token}`)
@@ -524,7 +524,7 @@ describe('parse confirmation', () => {
       .post('/api/activities/parse-confirmation')
       .set('Authorization', `Bearer ${ada.token}`)
       .send({
-        type: 'train_ferry',
+        type: 'train',
         text: [
           'Booking reference: TR441',
           'From: Penn Station',
@@ -540,6 +540,21 @@ describe('parse confirmation', () => {
       start: '2026-07-02T08:15',
       end: '2026-07-02T11:40',
     });
+    const aliased = await request(app)
+      .post('/api/activities/parse-confirmation')
+      .set('Authorization', `Bearer ${ada.token}`)
+      .send({
+        type: 'train_ferry',
+        text: [
+          'Booking reference: TR441',
+          'From: Penn Station',
+          'To: Boston',
+          'Departure: 2026-07-02 08:15',
+          'Arrival: 2026-07-02 11:40',
+        ].join('\n'),
+      });
+    expect(aliased.status).toBe(200);
+    expect(aliased.body).toEqual(parsed.body);
     expect(post).not.toHaveBeenCalled();
     expect(await Event.countDocuments({})).toBe(0);
   });

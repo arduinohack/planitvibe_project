@@ -62,7 +62,7 @@ export '../widgets/activity_form_layout.dart';
 
 const activityTypes = [
   'flight',
-  'train_ferry',
+  'train',
   'drive',
   'boating',
   'ferry',
@@ -83,7 +83,10 @@ const activityTypes = [
 
 const _activityTypeLabels = {
   'flight': 'Flight',
-  'train_ferry': 'Train/Ferry',
+  'train': 'Train',
+  // Stored train_ferry rows still display as Train until migration runs.
+  'train_ferry': 'Train',
+  'trainferry': 'Train',
   'drive': 'Drive',
   'boating': 'Boating',
   'ferry': 'Ferry',
@@ -171,7 +174,7 @@ const _placeIdTypes = {
   'cruise',
   'custom',
   'flight',
-  'train_ferry',
+  'train',
   'ferry',
   'bus',
   'transport',
@@ -181,13 +184,13 @@ const _placeIdTypes = {
 
 const _routePlaceTypes = {'shuttle', 'cruise'};
 
-const _endpointPairTypes = {'train_ferry', 'boating', 'ferry'};
+const _endpointPairTypes = {'train', 'boating', 'ferry'};
 
 const _roomTypes = {'lodging', 'ceremony', 'reception'};
 
 const _serviceProviderTypes = {
   'flight',
-  'train_ferry',
+  'train',
   'carrental',
   'car_rental',
   'car_service',
@@ -199,7 +202,12 @@ const _serviceProviderTypes = {
   'cruise',
 };
 
-String _storedTypeKey(String type) => type.trim().toLowerCase();
+String _storedTypeKey(String type) {
+  final key = type.trim().toLowerCase();
+  // train_ferry is the previous stored value. Reads still treat it as train.
+  if (key == 'train_ferry' || key == 'trainferry') return 'train';
+  return key;
+}
 
 bool _typeUsesLocation(String type) =>
     _locationTypes.contains(_storedTypeKey(type));
@@ -222,7 +230,7 @@ bool _typeKeepsTravelEndpoints(String type) {
 bool _typeKeepsEndpointPlaceIds(String type) {
   final key = _storedTypeKey(type);
   return key == 'shuttle' ||
-      key == 'train_ferry' ||
+      key == 'train' ||
       key == 'cruise' ||
       key == 'boating' ||
       key == 'ferry';
@@ -239,7 +247,7 @@ bool _typeUsesServiceProvider(String type) =>
 
 bool _typeUsesCustomType(String type) => _storedTypeKey(type) == 'custom';
 
-/// Fields the form keeps for [type]. Train/Ferry and Boating add one origin pair.
+/// Fields the form keeps for [type]. Train and Boating add one origin pair.
 Set<String> activityTypeFieldSet(String type) {
   return {
     'name',
@@ -774,6 +782,7 @@ String _readActivityType(String stored) {
   final key = stored.trim().toLowerCase();
   if (key == 'car') return 'drive';
   if (key == 'hotel') return 'lodging';
+  if (key == 'train_ferry' || key == 'trainferry') return 'train';
   return stored;
 }
 
@@ -1084,7 +1093,7 @@ String _endpointMapsText(String? text, String placeId) {
   return placeId.trim();
 }
 
-/// Google Maps search for one Ferry or Train/Ferry endpoint.
+/// Google Maps search for one Ferry or Train endpoint.
 Uri _googleMapsPlaceUri({required String query, required String placeId}) {
   final params = <String, String>{
     'api': '1',
@@ -1095,7 +1104,7 @@ Uri _googleMapsPlaceUri({required String query, required String placeId}) {
   return Uri.https('www.google.com', '/maps/search/', params);
 }
 
-/// Ferry and Train/Ferry open Google Maps. Both endpoints become transit
+/// Ferry and Train open Google Maps. Both endpoints become transit
 /// directions. One endpoint opens that place. Null when neither side has a
 /// usable location.
 Uri? _endpointPairMapsUri(Activity activity) {
@@ -1125,7 +1134,7 @@ Uri? _endpointPairMapsUri(Activity activity) {
   return null;
 }
 
-/// Map icon target. Ferry and Train/Ferry open Google Maps directions or a
+/// Map icon target. Ferry and Train open Google Maps directions or a
 /// place. Other types stay on driving directions. Boating does not use this URI.
 Uri? activityMapIconUri(
   Activity activity, {
@@ -1140,7 +1149,7 @@ Uri? activityMapIconUri(
       location: activity.location ?? '',
     );
   }
-  if (type == 'ferry' || type == 'train_ferry') {
+  if (type == 'ferry' || type == 'train') {
     return _endpointPairMapsUri(activity);
   }
   return _activityDirectionsUri(activity, originStop: originStop);
@@ -2933,7 +2942,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                                 unavailableMessage: 'Could not load the map.',
                               );
                             } else if (storedKey == 'ferry' ||
-                                storedKey == 'train_ferry') {
+                                storedKey == 'train') {
                               _openBoatChart(mapUri!);
                             } else {
                               _openDirections(activity);
@@ -6685,7 +6694,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   }
 
   /// Earliest departure and latest arrival from a flight leg or the
-  /// Train/Ferry and Boating origin and destination pair.
+  /// Train and Boating origin and destination pair.
   ({DateTime? start, DateTime? end}) _endpointSpan() {
     if (_storedTypeKey(_type) == 'flight') {
       DateTime? earliest;
@@ -8206,7 +8215,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _extraLegs.clear();
   }
 
-  /// Flight stores the pair on legs. Train/Ferry and Boating store one pair.
+  /// Flight stores the pair on legs. Train and Boating store one pair.
   void _collapseFlightEndpoints() {
     final destination = _lastDestinationText();
     final destinationCode = _lastDestinationCode();

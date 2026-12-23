@@ -52,7 +52,7 @@ void main() {
     return Activity(
       planId: 'plan-1',
       name: 'Crossing',
-      type: type == 'flight' ? ActivityType.flight : ActivityType.train_ferry,
+      type: type == 'flight' ? ActivityType.flight : ActivityType.train,
       typeLabel: type,
       startTime: DateTime.utc(2026, 6, 1, 10),
       endTime: DateTime.utc(2026, 6, 1, 12),
@@ -313,7 +313,7 @@ void main() {
     tester,
   ) async {
     addTearDown(tester.view.reset);
-    await pumpEdit(tester, timed('train_ferry'));
+    await pumpEdit(tester, timed('train'));
 
     expect(find.byKey(const ValueKey('duration-hours')), findsOneWidget);
     final lockedHours = tester.widget<Text>(find.byKey(const ValueKey('duration-hours')));

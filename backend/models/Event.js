@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
-const { activityTypeWriteError } = require('../utils/activityTypeFields');
+const { activityTypeWriteError, canonicalStoredType } = require('../utils/activityTypeFields');
 
 const flightLegSchema = new mongoose.Schema({
   origin: { type: String, default: '' },
@@ -32,7 +32,10 @@ const eventSchema = new mongoose.Schema({
   longitude: { type: Number },
   type: {
     type: String,
-    required: true, // 'flight', 'drive', 'train_ferry', 'lodging', etc.
+    required: true, // 'flight', 'drive', 'train', 'lodging', etc.
+    set(value) {
+      return canonicalStoredType(value);
+    },
     validate: {
       validator(value) {
         return activityTypeWriteError(value) == null;

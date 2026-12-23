@@ -104,6 +104,7 @@ const _legCalendarTypes = <String>{
   'flight',
   'train',
   'trainferry',
+  'train_ferry',
   'shuttle',
   'cruise',
 };

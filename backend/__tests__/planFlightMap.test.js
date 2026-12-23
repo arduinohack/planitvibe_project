@@ -202,7 +202,7 @@ describe('GET /api/plans/:planId/flight-map', () => {
       },
       {
         planId,
-        type: 'train_ferry',
+        type: 'train',
         name: 'Rail',
         ownerId: ada.userId,
         legs: [{ originCode: 'ATL', destinationCode: 'DEN' }],
@@ -242,7 +242,7 @@ describe('GET /api/plans/:planId/flight-map', () => {
       },
       {
         planId,
-        type: 'train_ferry',
+        type: 'train',
         name: 'Rail',
         ownerId: ada.userId,
         originGooglePlaceId: 'place-rail-a',

@@ -21,13 +21,13 @@ const SHARED_FIELDS = [
 ];
 
 // Known stored types. drive, public_transport, and walking_or_cycling are shared fields only.
-// train_ferry, boating, and ferry also keep one origin, one destination, and their time zones.
+// train, boating, and ferry also keep one origin, one destination, and their time zones.
 // originGooglePlaceId and destinationGooglePlaceId stay on every type that
 // keeps origin and destination. Drive and types without that pair clear them.
 // flight keeps those zones on the activity and the place names on its legs.
 const ACTIVITY_TYPES = [
   'flight',
-  'train_ferry',
+  'train',
   'drive',
   'boating',
   'ferry',
@@ -48,36 +48,44 @@ const ACTIVITY_TYPES = [
 // Field → activity types that keep it. Schema default is '' only for customType.
 // drive, public_transport, and walking_or_cycling are omitted: shared fields only.
 const FIELD_TYPES = {
-  originTimeZone: ['flight', 'train_ferry', 'boating', 'ferry'],
-  destinationTimeZone: ['flight', 'train_ferry', 'boating', 'ferry'],
+  originTimeZone: ['flight', 'train', 'boating', 'ferry'],
+  destinationTimeZone: ['flight', 'train', 'boating', 'ferry'],
   gate: ['flight'],
   baggageClaim: ['flight'],
   roomNumber: ['lodging', 'ceremony', 'reception'],
   customType: ['custom'],
-  origin: ['shuttle', 'train_ferry', 'cruise', 'boating', 'ferry'],
-  originGooglePlaceId: ['shuttle', 'train_ferry', 'cruise', 'boating', 'ferry'],
+  origin: ['shuttle', 'train', 'cruise', 'boating', 'ferry'],
+  originGooglePlaceId: ['shuttle', 'train', 'cruise', 'boating', 'ferry'],
   originCountry: ['shuttle'],
-  destination: ['shuttle', 'train_ferry', 'cruise', 'boating', 'ferry'],
-  destinationGooglePlaceId: ['shuttle', 'train_ferry', 'cruise', 'boating', 'ferry'],
-  confirmation: ['shuttle', 'flight', 'train_ferry', 'cruise', 'lodging'],
+  destination: ['shuttle', 'train', 'cruise', 'boating', 'ferry'],
+  destinationGooglePlaceId: ['shuttle', 'train', 'cruise', 'boating', 'ferry'],
+  confirmation: ['shuttle', 'flight', 'train', 'cruise', 'lodging'],
 };
 
 const CLEARED_VALUE = {
   customType: '',
 };
 
-// Flight, Train/Ferry, Boating, and Ferry share one origin and destination pair.
-const TRAVEL_ENDPOINT_TYPES = new Set(['flight', 'train_ferry', 'boating', 'ferry']);
+// Flight, Train, Boating, and Ferry share one origin and destination pair.
+const TRAVEL_ENDPOINT_TYPES = new Set(['flight', 'train', 'boating', 'ferry']);
 
 function normalizeType(type) {
-  return typeof type === 'string' ? type.trim().toLowerCase() : '';
+  const normalized = typeof type === 'string' ? type.trim().toLowerCase() : '';
+  // train_ferry is the previous stored value. Reads still treat it as train.
+  if (normalized === 'train_ferry' || normalized === 'trainferry') return 'train';
+  return normalized;
 }
 
-// Retired stored values. drive is Drive. train_ferry is Train/Ferry. lodging is Hotel/Lodging.
+// New writes store train. train_ferry is accepted and rewritten to train.
+function canonicalStoredType(type) {
+  if (normalizeType(type) === 'train') return 'train';
+  return type;
+}
+
+// Retired stored values. drive is Drive. lodging is Hotel/Lodging.
 function activityTypeWriteError(type) {
   const normalized = normalizeType(type);
   if (normalized === 'car') return 'Activity type car is no longer valid';
-  if (normalized === 'train') return 'Activity type train is no longer valid';
   if (normalized === 'hotel') return 'Activity type hotel is no longer valid';
   return null;
 }
@@ -108,7 +116,7 @@ function applyTypeChange(existingActivity, newType, body) {
     : (hasOwn(incoming, 'type') ? incoming.type : existing.type);
   const typeChanged = normalizeType(nextType) !== normalizeType(existing.type);
   const owned = new Set(specificFieldsFor(nextType));
-  const result = { type: nextType };
+  const result = { type: canonicalStoredType(nextType) };
 
   for (const field of SHARED_FIELDS) {
     if (hasOwn(incoming, field)) {
@@ -163,7 +171,7 @@ function legEndpointText(activity) {
 }
 
 // A blank activity field is filled from the flight legs when the type stays
-// flight, train_ferry, boating, or ferry. An explicit incoming value wins.
+// flight, train, boating, or ferry. An explicit incoming value wins.
 function keepTravelEndpoints(existing, incoming, nextType, typeChanged, owned, result) {
   if (!typeChanged) return;
   const previous = normalizeType(existing.type);
@@ -186,8 +194,8 @@ function zonePresent(value) {
 function assertTypeRequirements(type, fields) {
   const normalized = normalizeType(type);
   const source = fields || {};
-  // One Train/Ferry, Boating, or Ferry zone without the other is rejected. Neither is allowed.
-  if (normalized === 'boating' || normalized === 'train_ferry' || normalized === 'ferry') {
+  // One Train, Boating, or Ferry zone without the other is rejected. Neither is allowed.
+  if (normalized === 'boating' || normalized === 'train' || normalized === 'ferry') {
     const origin = zonePresent(source.originTimeZone);
     const destination = zonePresent(source.destinationTimeZone);
     if (origin !== destination) {
@@ -211,4 +219,5 @@ module.exports = {
   applyTypeChange,
   assertTypeRequirements,
   activityTypeWriteError,
+  canonicalStoredType,
 };

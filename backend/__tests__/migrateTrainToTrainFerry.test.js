@@ -37,22 +37,23 @@ describe('migrate train to train_ferry', () => {
     expect(await migrateTrainToTrainFerry(mongoose.connection.db)).toBe(0);
   });
 
-  test('train_ferry can be saved and train cannot', async () => {
+  test('train can be saved and train_ferry is stored as train', async () => {
     const saved = await Event.create({
+      _id: 'saved-train',
+      name: 'Train',
+      type: 'train',
+      planId: 'p',
+      ownerId: 'u',
+    });
+    expect(saved.type).toBe('train');
+
+    const aliased = await Event.create({
       _id: 'saved-train-ferry',
-      name: 'Train/Ferry',
+      name: 'Old',
       type: 'train_ferry',
       planId: 'p',
       ownerId: 'u',
     });
-    expect(saved.type).toBe('train_ferry');
-
-    await expect(Event.create({
-      _id: 'saved-train',
-      name: 'Old',
-      type: 'train',
-      planId: 'p',
-      ownerId: 'u',
-    })).rejects.toThrow(/train is no longer valid/);
+    expect(aliased.type).toBe('train');
   });
 });

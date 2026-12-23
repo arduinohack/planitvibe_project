@@ -70,11 +70,11 @@ void main() {
     expect(destination, lessThan(destinationZone));
   });
 
-  testWidgets('train ferry shows the same origin pair without flight pieces', (
+  testWidgets('train shows the same origin pair without flight pieces', (
     tester,
   ) async {
     addTearDown(tester.view.reset);
-    await pumpForm(tester, 'train_ferry');
+    await pumpForm(tester, 'train');
 
     expect(find.text('Location'), findsNothing);
     expect(find.text('Origin'), findsOneWidget);
@@ -121,7 +121,7 @@ void main() {
     tester,
   ) async {
     addTearDown(tester.view.reset);
-    for (final type in ['drive', 'train_ferry', 'boating']) {
+    for (final type in ['drive', 'train', 'boating']) {
       await pumpForm(tester, type);
       for (final label in [
         'Identity',
@@ -195,7 +195,7 @@ void main() {
     expect(find.text('New York'), findsOneWidget);
     expect(find.text('London'), findsOneWidget);
 
-    await chooseActivityType(tester, 'Train/Ferry');
+    await chooseActivityType(tester, 'Train');
     expect(find.text('New York'), findsOneWidget);
     expect(find.text('London'), findsOneWidget);
     expect(find.text('Chicago'), findsNothing);
@@ -237,7 +237,7 @@ void main() {
     expect(find.text('London'), findsNothing);
     expect(find.text('Flight number'), findsNothing);
 
-    await chooseActivityType(tester, 'Train/Ferry');
+    await chooseActivityType(tester, 'Train');
     expect(find.text('Origin'), findsOneWidget);
     expect(find.text('Destination'), findsOneWidget);
     expect(find.text('Origin time zone'), findsOneWidget);

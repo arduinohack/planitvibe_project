@@ -3,9 +3,7 @@ import 'package:flutter/material.dart'; // For IconData in extension
 // Enum for activity types (categories for flights, hotels, etc.)
 enum ActivityType {
   flight,
-  // Stored activity type. The name has to stay train_ferry.
-  // ignore: constant_identifier_names
-  train_ferry,
+  train,
   carRental,
   carService,
   drive,
@@ -53,10 +51,10 @@ extension ActivityTypeExtension on ActivityType {
       serviceProviderLabel: 'Airline',
       bookingReferenceLabel: 'PNR (reservation)',
     ),
-    ActivityType.train_ferry: (
+    ActivityType.train: (
       icon: Icons.train,
       spPresence: true,
-      activityLabel: 'Train/Ferry',
+      activityLabel: 'Train',
       serviceProviderLabel: 'Rail Operator',
       bookingReferenceLabel: 'PNR (reservation)',
     ),

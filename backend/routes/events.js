@@ -6,7 +6,7 @@ const Plan = require('../models/Plan');
 const PlanUser = require('../models/PlanUser');
 const authMiddleware = require('../middleware/auth');
 const { canonicalMembershipRole } = require('../middleware/roleCheck');
-const { applyTypeChange, assertTypeRequirements, activityTypeWriteError } = require('../utils/activityTypeFields');
+const { applyTypeChange, assertTypeRequirements, activityTypeWriteError, canonicalStoredType } = require('../utils/activityTypeFields');
 const { recordActivityRevision } = require('../utils/recordActivityRevision');
 const { syncPlanDates } = require('../utils/syncPlanDates');
 const { resolveActivitySchedule, resolveActivityZones, compareStoredOrder } = require('../utils/activityTimes');
@@ -255,7 +255,7 @@ async function createActivity(callerId, body) {
     if (schedule.error) {
       return { status: 400, body: { message: schedule.error } };
     }
-    const payload = { ...source, ownerId: callerId };
+    const payload = { ...source, ownerId: callerId, type: canonicalStoredType(source && source.type) };
     delete payload.insertAfter;
     delete payload.insertBefore;
     applySchedule(payload, schedule);
@@ -346,11 +346,12 @@ router.post('/parse-confirmation', authMiddleware, async (req, res) => {
         message: 'Only Owner or Collaborator can parse a confirmation',
       });
     }
-    const type = typeof req.body?.type === 'string' ? req.body.type.trim().toLowerCase() : '';
-    const confirmationTypes = ['flight', 'train_ferry', 'shuttle', 'cruise', 'lodging'];
+    const rawType = typeof req.body?.type === 'string' ? req.body.type.trim().toLowerCase() : '';
+    const type = rawType === 'train_ferry' || rawType === 'trainferry' ? 'train' : rawType;
+    const confirmationTypes = ['flight', 'train', 'shuttle', 'cruise', 'lodging'];
     if (!confirmationTypes.includes(type)) {
       return res.status(400).json({
-        message: 'Type must be flight, train_ferry, shuttle, cruise, or lodging',
+        message: 'Type must be flight, train, shuttle, cruise, or lodging',
       });
     }
     if (typeof req.body?.text !== 'string') {

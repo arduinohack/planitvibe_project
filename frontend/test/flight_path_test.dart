@@ -94,7 +94,7 @@ void main() {
     );
   });
 
-  test('ferry and train_ferry do not get a geodesic place pair', () {
+  test('ferry and train do not get a geodesic place pair', () {
     expect(
       placePairPathStops(
         _activity(
@@ -111,8 +111,8 @@ void main() {
     expect(
       placePairPathStops(
         _activity(
-          type: ActivityType.train_ferry,
-          typeLabel: 'train_ferry',
+          type: ActivityType.train,
+          typeLabel: 'train',
           originGooglePlaceId: 'place-pier',
           destinationGooglePlaceId: 'place-island',
         ),
@@ -183,13 +183,13 @@ void main() {
     expect(stops.map((stop) => stop.token), ['ATL', 'DEN', 'LAX', 'SEA']);
   });
 
-  test('dining and train_ferry do not get a flight path', () {
+  test('dining and train do not get a flight path', () {
     expect(
       flightPathStops(_activity(type: ActivityType.dining)),
       isEmpty,
     );
     expect(
-      flightPathStops(_activity(type: ActivityType.train_ferry)),
+      flightPathStops(_activity(type: ActivityType.train)),
       isEmpty,
     );
   });

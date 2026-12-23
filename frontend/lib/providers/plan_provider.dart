@@ -163,6 +163,7 @@ Map<String, dynamic> _activityWriteBody({
     body['confirmation'] = confirmation.trim();
   }
   if (type == 'shuttle' ||
+      type == 'train' ||
       type == 'train_ferry' ||
       type == 'cruise' ||
       type == 'boating' ||
@@ -178,7 +179,7 @@ Map<String, dynamic> _activityWriteBody({
       body['confirmation'] = confirmation.trim();
     }
   }
-  if (type == 'train_ferry' || type == 'boating' || type == 'ferry') {
+  if (type == 'train' || type == 'train_ferry' || type == 'boating' || type == 'ferry') {
     if (originTimeZone != null) body['originTimeZone'] = originTimeZone.trim();
     if (destinationTimeZone != null) {
       body['destinationTimeZone'] = destinationTimeZone.trim();
@@ -4320,7 +4321,7 @@ class PlanProvider extends ChangeNotifier {
         return Icons.flight;
       case ActivityType.lodging:
         return Icons.hotel;
-      case ActivityType.train_ferry:
+      case ActivityType.train:
         return Icons.train;
       case ActivityType.carRental:
       case ActivityType.carService:

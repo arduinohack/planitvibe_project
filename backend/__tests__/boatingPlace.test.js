@@ -125,7 +125,7 @@ describe('boating create times and endpoint place ids', () => {
     const riding = await request(app)
       .put(`/api/activities/${created.body._id}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ type: 'train_ferry' });
+      .send({ type: 'train' });
     expect(riding.status).toBe(200);
     expect(riding.body.originGooglePlaceId).toBe('');
     expect(riding.body.destinationGooglePlaceId).toBe('place-nassau');

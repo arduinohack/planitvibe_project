@@ -114,42 +114,45 @@ describe('activityTypeFields', () => {
     expect(dining.name).toBe('Stay');
   });
 
-  test('train_ferry requires both time zones and other types do not', () => {
-    expect(ACTIVITY_TYPES).toContain('train_ferry');
-    expect(ACTIVITY_TYPES).not.toContain('train');
-    expect(activityTypeWriteError('train')).toBe('Activity type train is no longer valid');
-    expect(activityTypeWriteError(' Train ')).toBe('Activity type train is no longer valid');
+  test('train requires both time zones and other types do not', () => {
+    expect(ACTIVITY_TYPES).toContain('train');
+    expect(ACTIVITY_TYPES).not.toContain('train_ferry');
+    expect(activityTypeWriteError('train')).toBeNull();
+    expect(activityTypeWriteError(' Train ')).toBeNull();
     expect(activityTypeWriteError('train_ferry')).toBeNull();
-    expect(specificFieldsFor('train_ferry')).toEqual(expect.arrayContaining([
+    expect(specificFieldsFor('train')).toEqual(expect.arrayContaining([
       'originTimeZone',
       'destinationTimeZone',
       'origin',
       'destination',
       'confirmation',
     ]));
-    expect(specificFieldsFor('train_ferry')).not.toContain('roomNumber');
-    expect(specificFieldsFor('train_ferry')).not.toContain('gate');
-    expect(specificFieldsFor('train_ferry')).not.toContain('originCountry');
-    expect(assertTypeRequirements('train_ferry', {})).toBeNull();
-    expect(assertTypeRequirements('train_ferry', { originTimeZone: 'UTC' })).toBeTruthy();
-    expect(assertTypeRequirements('train_ferry', { destinationTimeZone: 'UTC' })).toBeTruthy();
-    expect(assertTypeRequirements('train_ferry', {
+    expect(specificFieldsFor('train_ferry')).toEqual(specificFieldsFor('train'));
+    expect(specificFieldsFor('train')).not.toContain('roomNumber');
+    expect(specificFieldsFor('train')).not.toContain('gate');
+    expect(specificFieldsFor('train')).not.toContain('originCountry');
+    expect(assertTypeRequirements('train', {})).toBeNull();
+    expect(assertTypeRequirements('train', { originTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('train', { destinationTimeZone: 'UTC' })).toBeTruthy();
+    expect(assertTypeRequirements('train', {
       originTimeZone: ' ',
       destinationTimeZone: ' ',
     })).toBeNull();
-    expect(assertTypeRequirements('train_ferry', {
+    expect(assertTypeRequirements('train', {
       originTimeZone: 'UTC',
       destinationTimeZone: 'Europe/Paris',
     })).toBeNull();
-    expect(assertTypeRequirements('train_ferry', {
+    expect(assertTypeRequirements('train', {
       startTimeZone: 'UTC',
       endTimeZone: 'Europe/Paris',
     })).toBeNull();
-    expect(assertTypeRequirements('train', {})).toBeNull();
+    expect(assertTypeRequirements('train_ferry', { originTimeZone: 'UTC' })).toBeTruthy();
     expect(assertTypeRequirements('flight', {})).toBeTruthy();
 
-    const riding = applyTypeChange(flight, 'train_ferry', {});
-    expect(riding.type).toBe('train_ferry');
+    const riding = applyTypeChange(flight, 'train', {});
+    expect(riding.type).toBe('train');
+    const fromAlias = applyTypeChange(flight, 'train_ferry', {});
+    expect(fromAlias.type).toBe('train');
     expect(riding.name).toBe('AA 100');
     expect(riding.startTime).toBe(flight.startTime);
     expect(riding.endTime).toBe(flight.endTime);
@@ -179,7 +182,7 @@ describe('activityTypeFields', () => {
         },
       ],
     };
-    const fromLegs = applyTypeChange(withLegs, 'train_ferry', {});
+    const fromLegs = applyTypeChange(withLegs, 'train', {});
     expect(fromLegs.origin).toBe('New York');
     expect(fromLegs.destination).toBe('London');
     expect(fromLegs.originTimeZone).toBe('America/New_York');
@@ -323,7 +326,7 @@ describe('activityTypeFields', () => {
     expect(boating.gate).toBeUndefined();
     expect(boating.baggageClaim).toBeUndefined();
 
-    const riding = applyTypeChange(boating, 'train_ferry', {});
+    const riding = applyTypeChange(boating, 'train', {});
     expect(riding.origin).toBe('Miami');
     expect(riding.destination).toBe('Nassau');
     expect(riding.originTimeZone).toBe('America/New_York');
@@ -430,7 +433,7 @@ describe('activityTypeFields', () => {
     expect(fromHotel.roomNumber).toBeUndefined();
   });
 
-  test('endpoint place ids stay on train_ferry and clear on drive', () => {
+  test('endpoint place ids stay on train and clear on drive', () => {
     const boating = {
       type: 'boating',
       name: 'Harbor',
@@ -439,7 +442,7 @@ describe('activityTypeFields', () => {
       originGooglePlaceId: 'place-miami',
       destinationGooglePlaceId: 'place-nassau',
     };
-    const riding = applyTypeChange(boating, 'train_ferry', {});
+    const riding = applyTypeChange(boating, 'train', {});
     expect(riding.origin).toBe('Miami');
     expect(riding.originGooglePlaceId).toBe('place-miami');
     expect(riding.destinationGooglePlaceId).toBe('place-nassau');
@@ -492,7 +495,7 @@ describe('activityTypeFields', () => {
       originGooglePlaceId: 'place-pier',
       destinationGooglePlaceId: 'place-island',
     };
-    for (const type of ['train_ferry', 'shuttle', 'cruise', 'boating']) {
+    for (const type of ['train', 'shuttle', 'cruise', 'boating']) {
       const next = applyTypeChange(ferry, type, {});
       expect(next.originGooglePlaceId).toBe('place-pier');
       expect(next.destinationGooglePlaceId).toBe('place-island');

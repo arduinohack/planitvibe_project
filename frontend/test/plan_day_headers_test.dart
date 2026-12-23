@@ -494,7 +494,7 @@ void main() {
         _located(
           name: 'Train ferry',
           start: start,
-          type: ActivityType.train_ferry,
+          type: ActivityType.train,
           legs: legs,
         ),
         'UTC',

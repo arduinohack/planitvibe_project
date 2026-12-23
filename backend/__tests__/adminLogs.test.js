@@ -692,7 +692,7 @@ describe('admin plan explorer', () => {
     await Event.create({
       _id: 'act-early',
       name: 'Train',
-      type: 'train_ferry',
+      type: 'train',
       planId: 'plan-paris',
       ownerId: ada.userId,
       startTime: new Date('2026-06-01T08:00:00.000Z'),
@@ -772,7 +772,7 @@ describe('admin plan explorer', () => {
     expect(found.body.activities[0]).toMatchObject({
       _id: 'act-early',
       name: 'Train',
-      type: 'train_ferry',
+      type: 'train',
       startTime: '2026-06-01T08:00:00.000Z',
     });
     expect(found.body.activities[1]).toMatchObject({
