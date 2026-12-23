@@ -94,26 +94,16 @@ void main() {
     );
   });
 
-  test('ferry uses the same place pair and omits a matching pair', () {
-    final stops = placePairPathStops(
-      _activity(
-        type: ActivityType.ferry,
-        typeLabel: 'ferry',
-        origin: 'Pier 52',
-        destination: 'Island',
-        originGooglePlaceId: 'place-pier',
-        destinationGooglePlaceId: 'place-island',
-      ),
-    );
-    expect(stops.map((stop) => stop.token), ['place:place-pier', 'place:place-island']);
-    expect(flightPathCaption(stops), 'Pier 52 – Island');
+  test('ferry and train_ferry do not get a geodesic place pair', () {
     expect(
       placePairPathStops(
         _activity(
           type: ActivityType.ferry,
           typeLabel: 'ferry',
+          origin: 'Pier 52',
+          destination: 'Island',
           originGooglePlaceId: 'place-pier',
-          destinationGooglePlaceId: 'place-pier',
+          destinationGooglePlaceId: 'place-island',
         ),
       ),
       isEmpty,
@@ -129,6 +119,20 @@ void main() {
       ),
       isEmpty,
     );
+    final boating = placePairPathStops(
+      _activity(
+        type: ActivityType.boating,
+        typeLabel: 'boating',
+        origin: 'Miami',
+        destination: 'Nassau',
+        originGooglePlaceId: 'place-miami',
+        destinationGooglePlaceId: 'place-nassau',
+      ),
+    );
+    expect(boating.map((stop) => stop.token), [
+      'place:place-miami',
+      'place:place-nassau',
+    ]);
   });
 
   test('a one-leg flight is origin then destination', () {

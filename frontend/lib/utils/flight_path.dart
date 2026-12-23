@@ -25,12 +25,6 @@ bool activityIsBoating(Activity activity) {
   return stored.trim().toLowerCase() == 'boating';
 }
 
-bool activityIsFerry(Activity activity) {
-  final label = activity.typeLabel.trim();
-  final stored = label.isNotEmpty ? label : activity.type.name;
-  return stored.trim().toLowerCase() == 'ferry';
-}
-
 List<FlightStop> _endpointPlaceStops(Activity activity) {
   final originId = activity.originGooglePlaceId.trim();
   final destinationId = activity.destinationGooglePlaceId.trim();
@@ -58,9 +52,10 @@ List<FlightStop> boatingPathStops(Activity activity) {
   return _endpointPlaceStops(activity);
 }
 
-/// Geodesic path for Boating or Ferry when the two Place IDs differ.
+/// Geodesic path for Boating when the two Place IDs differ.
+/// Ferry does not use this path; its map action opens Google Maps.
 List<FlightStop> placePairPathStops(Activity activity) {
-  if (!activityIsBoating(activity) && !activityIsFerry(activity)) return const [];
+  if (!activityIsBoating(activity)) return const [];
   return _endpointPlaceStops(activity);
 }
 

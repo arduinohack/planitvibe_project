@@ -95,18 +95,50 @@ void main() {
     expect(uri.queryParameters['destination_place_id'], 'place-island');
     expect(uri.queryParameters['origin'], 'Pier 52');
     expect(uri.queryParameters['destination'], 'Island');
+  });
 
-    final same = activityMapIconUri(
+  test('Ferry with only one end opens that place in Google Maps', () {
+    final destinationOnly = activityMapIconUri(
       Activity(
         planId: 'plan',
         name: 'Crossing',
         type: ActivityType.ferry,
         typeLabel: 'ferry',
-        originGooglePlaceId: 'place-pier',
-        destinationGooglePlaceId: 'place-pier',
+        destination: 'Island',
+        destinationGooglePlaceId: 'place-island',
       ),
     );
-    expect(same, isNull);
+    expect(destinationOnly!.path, '/maps/search/');
+    expect(destinationOnly.queryParameters['query'], 'Island');
+    expect(destinationOnly.queryParameters['query_place_id'], 'place-island');
+
+    final originOnly = activityMapIconUri(
+      Activity(
+        planId: 'plan',
+        name: 'Crossing',
+        type: ActivityType.ferry,
+        typeLabel: 'ferry',
+        origin: 'Pier 52',
+        originGooglePlaceId: 'place-pier',
+      ),
+    );
+    expect(originOnly!.path, '/maps/search/');
+    expect(originOnly.queryParameters['query'], 'Pier 52');
+    expect(originOnly.queryParameters['query_place_id'], 'place-pier');
+  });
+
+  test('Ferry with no usable location has no Directions target', () {
+    expect(
+      activityMapIconUri(
+        Activity(
+          planId: 'plan',
+          name: 'Crossing',
+          type: ActivityType.ferry,
+          typeLabel: 'ferry',
+        ),
+      ),
+      isNull,
+    );
   });
 
   test('Boating with no destination has no Directions target', () {

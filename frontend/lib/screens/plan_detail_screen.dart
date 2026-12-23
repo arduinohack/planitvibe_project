@@ -1078,32 +1078,13 @@ Uri? _activityDirectionsUri(Activity activity, {Activity? originStop}) {
   return Uri.https('www.google.com', '/maps/dir/', query);
 }
 
-/// Transit directions between a Ferry's two Place IDs.
-Uri? _ferryTransitUri(Activity activity) {
-  final originId = activity.originGooglePlaceId.trim();
-  final destinationId = activity.destinationGooglePlaceId.trim();
-  if (originId.isEmpty || destinationId.isEmpty || originId == destinationId) {
-    return null;
-  }
-  final origin = (activity.origin ?? '').trim();
-  final destination = (activity.destination ?? '').trim();
-  return Uri.https('www.google.com', '/maps/dir/', {
-    'api': '1',
-    'origin': origin.isEmpty ? originId : origin,
-    'origin_place_id': originId,
-    'destination': destination.isEmpty ? destinationId : destination,
-    'destination_place_id': destinationId,
-    'travelmode': 'transit',
-  });
-}
-
 String _endpointMapsText(String? text, String placeId) {
   final name = (text ?? '').trim();
   if (name.isNotEmpty) return name;
   return placeId.trim();
 }
 
-/// Google Maps search for one Train/Ferry endpoint.
+/// Google Maps search for one Ferry or Train/Ferry endpoint.
 Uri _googleMapsPlaceUri({required String query, required String placeId}) {
   final params = <String, String>{
     'api': '1',
@@ -1114,9 +1095,10 @@ Uri _googleMapsPlaceUri({required String query, required String placeId}) {
   return Uri.https('www.google.com', '/maps/search/', params);
 }
 
-/// Train/Ferry opens Google Maps. Both endpoints become transit directions.
-/// One endpoint opens that place. Null when neither side has a usable location.
-Uri? _trainFerryMapsUri(Activity activity) {
+/// Ferry and Train/Ferry open Google Maps. Both endpoints become transit
+/// directions. One endpoint opens that place. Null when neither side has a
+/// usable location.
+Uri? _endpointPairMapsUri(Activity activity) {
   final originId = activity.originGooglePlaceId.trim();
   final destinationId = activity.destinationGooglePlaceId.trim();
   final origin = _endpointMapsText(activity.origin, originId);
@@ -1143,9 +1125,8 @@ Uri? _trainFerryMapsUri(Activity activity) {
   return null;
 }
 
-/// Map icon target. Ferry opens transit directions for its two Place IDs.
-/// Train/Ferry opens Google Maps directions or a place. Other types stay on
-/// driving directions. Boating does not use this URI.
+/// Map icon target. Ferry and Train/Ferry open Google Maps directions or a
+/// place. Other types stay on driving directions. Boating does not use this URI.
 Uri? activityMapIconUri(
   Activity activity, {
   String boatNavigation = boatNavigationDefault,
@@ -1159,8 +1140,9 @@ Uri? activityMapIconUri(
       location: activity.location ?? '',
     );
   }
-  if (type == 'ferry') return _ferryTransitUri(activity);
-  if (type == 'train_ferry') return _trainFerryMapsUri(activity);
+  if (type == 'ferry' || type == 'train_ferry') {
+    return _endpointPairMapsUri(activity);
+  }
   return _activityDirectionsUri(activity, originStop: originStop);
 }
 
@@ -2878,7 +2860,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     final pathStops = flightPathStops(activity);
     final boatPath = boatingPathStops(activity);
     final showBoatMap = boatPath.length >= 2;
-    final ferryStops = storedKey == 'ferry' ? placePairPathStops(activity) : const <FlightStop>[];
     final mapUri = storedKey == 'boating' ? null : activityMapIconUri(activity);
     final cardLines = _activityCardContent(
       activity,
@@ -3075,15 +3056,6 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     spacing: 8,
                     runSpacing: 4,
                     children: cardLines.below,
-                  ),
-                if (ferryStops.length >= 2)
-                  FlightPathMap(
-                    planId: widget.plan.id,
-                    stops: ferryStops,
-                    token: Provider.of<UserProvider>(
-                      context,
-                      listen: false,
-                    ).token,
                   ),
               ],
             ),
