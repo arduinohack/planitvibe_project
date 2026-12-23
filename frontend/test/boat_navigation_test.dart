@@ -115,4 +115,79 @@ void main() {
       isNull,
     );
   });
+
+  Activity trainFerry({
+    String origin = 'Penn Station',
+    String destination = 'Union Station',
+    String originPlaceId = 'place-penn',
+    String destinationPlaceId = 'place-union',
+  }) {
+    return Activity(
+      planId: 'plan',
+      name: 'Northeast Regional',
+      type: ActivityType.train_ferry,
+      typeLabel: 'train_ferry',
+      origin: origin,
+      destination: destination,
+      originGooglePlaceId: originPlaceId,
+      destinationGooglePlaceId: destinationPlaceId,
+    );
+  }
+
+  test('Train/Ferry with both endpoints opens Google Maps transit directions', () {
+    final uri = activityMapIconUri(trainFerry());
+    expect(uri, isNotNull);
+    expect(uri!.host, 'www.google.com');
+    expect(uri.path, '/maps/dir/');
+    expect(uri.queryParameters['travelmode'], 'transit');
+    expect(uri.queryParameters['origin'], 'Penn Station');
+    expect(uri.queryParameters['destination'], 'Union Station');
+    expect(uri.queryParameters['origin_place_id'], 'place-penn');
+    expect(uri.queryParameters['destination_place_id'], 'place-union');
+  });
+
+  test('Train/Ferry directions still work from origin and destination text', () {
+    final uri = activityMapIconUri(
+      trainFerry(originPlaceId: '', destinationPlaceId: ''),
+    );
+    expect(uri!.path, '/maps/dir/');
+    expect(uri.queryParameters['origin'], 'Penn Station');
+    expect(uri.queryParameters['destination'], 'Union Station');
+    expect(uri.queryParameters['origin_place_id'], isNull);
+    expect(uri.queryParameters['destination_place_id'], isNull);
+  });
+
+  test('Train/Ferry with only a destination opens that place in Google Maps', () {
+    final uri = activityMapIconUri(
+      trainFerry(origin: '', originPlaceId: ''),
+    );
+    expect(uri!.host, 'www.google.com');
+    expect(uri.path, '/maps/search/');
+    expect(uri.queryParameters['query'], 'Union Station');
+    expect(uri.queryParameters['query_place_id'], 'place-union');
+    expect(uri.queryParameters['travelmode'], isNull);
+  });
+
+  test('Train/Ferry with only an origin opens that place in Google Maps', () {
+    final uri = activityMapIconUri(
+      trainFerry(destination: '  ', destinationPlaceId: ''),
+    );
+    expect(uri!.path, '/maps/search/');
+    expect(uri.queryParameters['query'], 'Penn Station');
+    expect(uri.queryParameters['query_place_id'], 'place-penn');
+  });
+
+  test('Train/Ferry with no usable location has no Directions target', () {
+    expect(
+      activityMapIconUri(
+        trainFerry(
+          origin: '  ',
+          destination: '',
+          originPlaceId: '',
+          destinationPlaceId: '  ',
+        ),
+      ),
+      isNull,
+    );
+  });
 }

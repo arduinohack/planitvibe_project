@@ -1097,8 +1097,55 @@ Uri? _ferryTransitUri(Activity activity) {
   });
 }
 
+String _endpointMapsText(String? text, String placeId) {
+  final name = (text ?? '').trim();
+  if (name.isNotEmpty) return name;
+  return placeId.trim();
+}
+
+/// Google Maps search for one Train/Ferry endpoint.
+Uri _googleMapsPlaceUri({required String query, required String placeId}) {
+  final params = <String, String>{
+    'api': '1',
+    'query': query,
+  };
+  final id = placeId.trim();
+  if (id.isNotEmpty) params['query_place_id'] = id;
+  return Uri.https('www.google.com', '/maps/search/', params);
+}
+
+/// Train/Ferry opens Google Maps. Both endpoints become transit directions.
+/// One endpoint opens that place. Null when neither side has a usable location.
+Uri? _trainFerryMapsUri(Activity activity) {
+  final originId = activity.originGooglePlaceId.trim();
+  final destinationId = activity.destinationGooglePlaceId.trim();
+  final origin = _endpointMapsText(activity.origin, originId);
+  final destination = _endpointMapsText(activity.destination, destinationId);
+  if (origin.isNotEmpty && destination.isNotEmpty) {
+    final query = <String, String>{
+      'api': '1',
+      'origin': origin,
+      'destination': destination,
+      'travelmode': 'transit',
+    };
+    if (originId.isNotEmpty) query['origin_place_id'] = originId;
+    if (destinationId.isNotEmpty) {
+      query['destination_place_id'] = destinationId;
+    }
+    return Uri.https('www.google.com', '/maps/dir/', query);
+  }
+  if (destination.isNotEmpty) {
+    return _googleMapsPlaceUri(query: destination, placeId: destinationId);
+  }
+  if (origin.isNotEmpty) {
+    return _googleMapsPlaceUri(query: origin, placeId: originId);
+  }
+  return null;
+}
+
 /// Map icon target. Ferry opens transit directions for its two Place IDs.
-/// Other types stay on driving directions. Boating does not use this URI.
+/// Train/Ferry opens Google Maps directions or a place. Other types stay on
+/// driving directions. Boating does not use this URI.
 Uri? activityMapIconUri(
   Activity activity, {
   String boatNavigation = boatNavigationDefault,
@@ -1113,6 +1160,7 @@ Uri? activityMapIconUri(
     );
   }
   if (type == 'ferry') return _ferryTransitUri(activity);
+  if (type == 'train_ferry') return _trainFerryMapsUri(activity);
   return _activityDirectionsUri(activity, originStop: originStop);
 }
 
@@ -2903,7 +2951,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                                 title: 'Map',
                                 unavailableMessage: 'Could not load the map.',
                               );
-                            } else if (storedKey == 'ferry') {
+                            } else if (storedKey == 'ferry' ||
+                                storedKey == 'train_ferry') {
                               _openBoatChart(mapUri!);
                             } else {
                               _openDirections(activity);
