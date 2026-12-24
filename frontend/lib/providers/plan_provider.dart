@@ -1702,7 +1702,7 @@ class PlanProvider extends ChangeNotifier {
   }
 
   /// GET /api/templates. Does not replace the plan list or its loading flag.
-  Future<int?> fetchTemplates(String? token) async {
+  Future<int?> fetchTemplates(String? token, {String query = ''}) async {
     _templatesLoading = true;
     _templatesError = null;
     notifyListeners();
@@ -1711,8 +1711,11 @@ class PlanProvider extends ChangeNotifier {
         _templates = [];
         return 401;
       }
+      final uri = Uri.parse('$backendBaseUrl$apiTemplates').replace(
+        queryParameters: query.trim().isEmpty ? null : {'q': query.trim()},
+      );
       final response = await http.get(
-        Uri.parse('$backendBaseUrl$apiTemplates'),
+        uri,
         headers: {'Authorization': 'Bearer $token'},
       );
       if (response.statusCode != 200) {
@@ -1740,12 +1743,41 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  /// GET /api/plans/:planId/save-as-template. Owner review list.
+  Future<TemplateSaveReview?> fetchTemplateSaveReview({
+    required String planId,
+    required String? token,
+  }) async {
+    try {
+      _writeMessage = null;
+      if (token == null || token.isEmpty) return null;
+      final response = await http.get(
+        Uri.parse('$backendBaseUrl$apiPlans/$planId/save-as-template'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) {
+        _writeMessage = _apiErrorMessage(response.body);
+        return null;
+      }
+      final data = json.decode(response.body);
+      if (data is! Map) return null;
+      return TemplateSaveReview.fromJson(Map<String, dynamic>.from(data));
+    } catch (e) {
+      logger.e('Error loading template review: $e');
+      return null;
+    }
+  }
+
   /// POST /api/plans/:planId/save-as-template. Owner only. Does not change the plan.
   Future<int?> saveAsTemplate({
     required String planId,
     required String name,
     required String description,
     required String? token,
+    bool keepHeaderImage = false,
+    List<String> keepLinkIds = const [],
+    List<String> keepAttachmentIds = const [],
+    bool overwrite = false,
   }) async {
     try {
       _writeMessage = null;
@@ -1761,13 +1793,17 @@ class PlanProvider extends ChangeNotifier {
         body: json.encode({
           'name': name,
           'description': description,
+          'keepHeaderImage': keepHeaderImage,
+          'keepLinkIds': keepLinkIds,
+          'keepAttachmentIds': keepAttachmentIds,
+          'overwrite': overwrite,
         }),
       );
-      if (response.statusCode != 201) {
+      if (response.statusCode != 201 && response.statusCode != 200) {
         _writeMessage = _apiErrorMessage(response.body);
         return response.statusCode;
       }
-      return 201;
+      return response.statusCode;
     } catch (e) {
       logger.e('Error saving template: $e');
       return null;
@@ -1780,6 +1816,9 @@ class PlanProvider extends ChangeNotifier {
     required String name,
     required String startDate,
     required String? token,
+    String? type,
+    String? timeZone,
+    String? destination,
   }) async {
     try {
       _writeMessage = null;
@@ -1797,6 +1836,11 @@ class PlanProvider extends ChangeNotifier {
         body: json.encode({
           'name': name,
           'startDate': startDate,
+          if (type != null && type.trim().isNotEmpty) 'type': type.trim(),
+          if (timeZone != null && timeZone.trim().isNotEmpty)
+            'timeZone': timeZone.trim(),
+          if (destination != null && destination.trim().isNotEmpty)
+            'destination': destination.trim(),
         }),
       );
       if (response.statusCode != 201) {

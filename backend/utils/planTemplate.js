@@ -19,14 +19,40 @@ function readTemplateName(body) {
   return { name };
 }
 
-function readTemplateDescription(body) {
-  if (!body || body.description == null) return { text: '' };
+function readTemplateDescription(body, { required = false } = {}) {
+  if (!body || body.description == null || body.description === '') {
+    return required ? { error: 'Description is required.' } : { text: '' };
+  }
   if (typeof body.description !== 'string') {
     return { error: 'Description must be text.' };
   }
   const text = body.description.trim();
+  if (!text) return required ? { error: 'Description is required.' } : { text: '' };
   if (text.length > DESCRIPTION_MAX) return { error: 'Description is too long.' };
   return { text };
+}
+
+function readTemplatePrice(body) {
+  if (!body || body.price == null || body.price === '') return { price: 0 };
+  const value = typeof body.price === 'number' ? body.price : Number(body.price);
+  if (!Number.isFinite(value) || value < 0) {
+    return { error: 'Price must be zero or more.' };
+  }
+  return { price: Math.round(value * 100) / 100 };
+}
+
+function readIdList(value) {
+  if (value == null) return { ids: [] };
+  if (!Array.isArray(value)) return { error: 'Kept items must be a list.' };
+  const ids = [];
+  for (const item of value) {
+    if (typeof item !== 'string' && typeof item !== 'number') {
+      return { error: 'Kept items must be a list.' };
+    }
+    const id = String(item).trim();
+    if (id) ids.push(id);
+  }
+  return { ids };
 }
 
 function readTemplateStart(body) {
@@ -139,13 +165,103 @@ function templateFieldsFromPlan(source) {
     destination: source.destination || '',
     location: source.location || '',
     timeZone: source.timeZone || '',
-    budget: typeof source.budget === 'number' ? source.budget : 0,
+    budget: 0,
     hiddenFields: Array.isArray(source.hiddenFields) ? [...source.hiddenFields] : [],
-    planningState: source.planningState || 'initial',
+    planningState: 'initial',
     autoCalculateStartDate: source.autoCalculateStartDate === true,
     autoCalculateEndDate: source.autoCalculateEndDate === true,
-    startDate: source.startDate || null,
-    endDate: source.endDate || null,
+    startDate: null,
+    endDate: null,
+  };
+}
+
+function offsetMs(value, anchorMs) {
+  const date = asDate(value);
+  if (!date || anchorMs == null) return null;
+  return date.getTime() - anchorMs;
+}
+
+function keptLinks(links, activityId, keepLinkIds) {
+  if (!Array.isArray(links) || !keepLinkIds || keepLinkIds.size === 0) return [];
+  const kept = [];
+  links.forEach((link, index) => {
+    if (!link || typeof link !== 'object') return;
+    const id = `${activityId}:${index}`;
+    if (!keepLinkIds.has(id)) return;
+    kept.push({
+      linkName: typeof link.linkName === 'string' ? link.linkName : '',
+      linkUrl: typeof link.linkUrl === 'string' ? link.linkUrl : '',
+      linkTitle: typeof link.linkTitle === 'string' ? link.linkTitle : '',
+    });
+  });
+  return kept.filter((link) => link.linkUrl);
+}
+
+function normalizeInstant(value, anchorMs) {
+  const date = asDate(value);
+  if (!date || anchorMs == null) return null;
+  const day = utcDayStart(new Date(anchorMs));
+  if (day == null) return null;
+  return new Date(date.getTime() - day);
+}
+
+// Library snapshot: shared fields, $0 cost, relative offsets, no live ids.
+function libraryActivitySnapshot(source, anchorMs, keepLinkIds) {
+  const snap = activitySnapshot(source);
+  const activityId = source && source._id != null ? String(source._id) : '';
+  snap.snapshotKey = activityId;
+  snap.cost = 0;
+  snap.startOffsetMs = offsetMs(source && source.startTime, anchorMs);
+  snap.endOffsetMs = offsetMs(source && source.endTime, anchorMs);
+  snap.startTime = normalizeInstant(source && source.startTime, anchorMs);
+  snap.endTime = normalizeInstant(source && source.endTime, anchorMs);
+  snap.urlLinks = keptLinks(source && source.urlLinks, activityId, keepLinkIds);
+  if (Array.isArray(snap.legs)) {
+    snap.legs = snap.legs.map((leg, index) => {
+      const raw = Array.isArray(source && source.legs) ? source.legs[index] : leg;
+      const copy = snapshotValue(leg);
+      copy.departureOffsetMs = offsetMs(raw && raw.departure, anchorMs);
+      copy.arrivalOffsetMs = offsetMs(raw && raw.arrival, anchorMs);
+      copy.departure = normalizeInstant(raw && raw.departure, anchorMs);
+      copy.arrival = normalizeInstant(raw && raw.arrival, anchorMs);
+      return copy;
+    });
+  }
+  if (Array.isArray(snap.subEvents)) {
+    snap.subEvents = (source.subEvents || []).map((sub) => (
+      libraryActivitySnapshot(sub, anchorMs, keepLinkIds)
+    ));
+  }
+  return snap;
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function librarySearchFilter(query) {
+  const q = typeof query === 'string' ? query.trim() : '';
+  if (!q) return {};
+  const pattern = new RegExp(escapeRegExp(q), 'i');
+  return { $or: [{ name: pattern }, { description: pattern }] };
+}
+
+function libraryCard(doc) {
+  return {
+    _id: String(doc._id),
+    id: String(doc._id),
+    ownerId: doc.ownerId || '',
+    ownerName: doc.creatorName || 'A PlanItVibe member',
+    creatorName: doc.creatorName || 'A PlanItVibe member',
+    name: doc.name || '',
+    description: doc.description || '',
+    sourcePlanId: doc.sourcePlanId || '',
+    type: doc.type || 'trip',
+    destination: doc.destination || '',
+    location: doc.location || '',
+    timeZone: doc.timeZone || '',
+    price: typeof doc.price === 'number' ? doc.price : 0,
+    keepHeaderImage: doc.keepHeaderImage === true,
   };
 }
 
@@ -156,15 +272,38 @@ function shiftedTemplatePlan(template, targetDate) {
   const anchor = earliestActivityStart(activities) || template.startDate || null;
   const delta = anchor ? dayShiftMs(anchor, targetDate) : 0;
   let startDate = template.startDate ? shiftInstant(template.startDate, delta) : null;
-  const endDate = template.endDate ? shiftInstant(template.endDate, delta) : null;
+  let endDate = template.endDate ? shiftInstant(template.endDate, delta) : null;
   if (!startDate) {
     const day = utcDayStart(targetDate);
     startDate = day == null ? null : new Date(day);
   }
+  const shifted = activities.map((activity) => {
+    const next = shiftSnapshot(activity, delta);
+    next.cost = 0;
+    delete next.startOffsetMs;
+    delete next.endOffsetMs;
+    if (Array.isArray(next.legs)) {
+      next.legs = next.legs.map((leg) => {
+        const copy = { ...leg };
+        delete copy.departureOffsetMs;
+        delete copy.arrivalOffsetMs;
+        return copy;
+      });
+    }
+    return next;
+  });
+  if (!endDate && shifted.length) {
+    let latest = null;
+    for (const activity of shifted) {
+      const end = asDate(activity.endTime) || asDate(activity.startTime);
+      if (end && (!latest || end > latest)) latest = end;
+    }
+    endDate = latest;
+  }
   return {
     startDate,
     endDate,
-    activities: activities.map((activity) => shiftSnapshot(activity, delta)),
+    activities: shifted,
   };
 }
 
@@ -172,8 +311,14 @@ module.exports = {
   DESCRIPTION_MAX,
   readTemplateName,
   readTemplateDescription,
+  readTemplatePrice,
   readTemplateStart,
+  readIdList,
   activitySnapshot,
+  libraryActivitySnapshot,
   templateFieldsFromPlan,
   shiftedTemplatePlan,
+  librarySearchFilter,
+  libraryCard,
+  earliestActivityStart,
 };

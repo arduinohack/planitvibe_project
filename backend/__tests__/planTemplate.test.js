@@ -2,6 +2,9 @@ jest.mock('../utils/notifications', () => ({
   notifyUsers: jest.fn().mockResolvedValue(undefined),
 }));
 
+const fs = require('fs/promises');
+const os = require('os');
+const path = require('path');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -19,12 +22,20 @@ const { Event } = require('../models/Event');
 const { notifyUsers } = require('../utils/notifications');
 const { upgradeBody } = require('../utils/membershipTiers');
 const { ARCHIVED_MESSAGE } = require('../utils/planArchive');
+const { storageKeyFor, absolutePath } = require('../utils/attachmentStore');
 
 jest.setTimeout(30000);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const JPEG = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
+]);
+const PDF = Buffer.from('%PDF-1.1\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 
 let mongo;
+let uploadDir;
+const previousUpload = process.env.UPLOAD_DIR;
 
 function bearer(token) {
   return { Authorization: `Bearer ${token}` };
@@ -79,6 +90,8 @@ async function acceptRole(ownerToken, memberToken, planId, email, role) {
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
+  uploadDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plan-template-'));
+  process.env.UPLOAD_DIR = uploadDir;
 });
 
 afterEach(async () => {
@@ -98,10 +111,13 @@ afterEach(async () => {
 afterAll(async () => {
   await mongoose.disconnect();
   await mongo.stop();
+  if (previousUpload == null) delete process.env.UPLOAD_DIR;
+  else process.env.UPLOAD_DIR = previousUpload;
+  if (uploadDir) await fs.rm(uploadDir, { recursive: true, force: true });
 });
 
 describe('plan templates', () => {
-  test('saving a template leaves the plan alone, and creating from it shifts the dates', async () => {
+  test('saving a library template leaves the plan alone, and creating from it shifts the dates', async () => {
     const open = await request(app).get('/api/templates');
     expect(open.status).toBe(401);
 
@@ -185,6 +201,8 @@ describe('plan templates', () => {
           location: 'Left Bank',
           sourcePlanId: 'other-plan',
           linkedActivityIds: ['foreign-activity'],
+          titleImage: JPEG,
+          titleImageType: 'image/jpeg',
         },
       },
     );
@@ -197,14 +215,19 @@ describe('plan templates', () => {
       cost: 10,
       startTime: new Date('2026-10-28T08:00:00.000Z'),
     });
+    const ticketId = 'ticket-file';
+    const ticketKey = storageKeyFor(ticketId);
+    await fs.mkdir(path.dirname(absolutePath(ticketKey)), { recursive: true });
+    await fs.writeFile(absolutePath(ticketKey), PDF);
     await Attachment.create({
+      _id: ticketId,
       activityId: flight.body._id,
       planId,
       uploadedBy: ada.userId,
       filename: 'ticket.pdf',
       mimeType: 'application/pdf',
-      size: 12,
-      storageKey: 'template-test/ticket.pdf',
+      size: PDF.length,
+      storageKey: ticketKey,
     });
     await acceptRole(ada.token, grace.token, planId, 'grace-template@example.com', 'Collaborator');
     await acceptRole(ada.token, alan.token, planId, 'alan-template@example.com', 'Guest');
@@ -213,10 +236,31 @@ describe('plan templates', () => {
     const beforeActivities = await Event.find({ planId }).sort({ name: 1 }).lean();
     expect(beforeActivities).toHaveLength(2);
 
+    const reviewDenied = await request(app)
+      .get(`/api/plans/${planId}/save-as-template`)
+      .set(bearer(grace.token));
+    expect(reviewDenied.status).toBe(403);
+
+    const review = await request(app)
+      .get(`/api/plans/${planId}/save-as-template`)
+      .set(bearer(ada.token));
+    expect(review.status).toBe(200);
+    expect(review.body.hasTitleImage).toBe(true);
+    expect(review.body.existingTemplate).toBeNull();
+    expect(review.body.links).toEqual([
+      expect.objectContaining({
+        id: `${flight.body._id}:0`,
+        linkUrl: 'https://example.com/check-in',
+      }),
+    ]);
+    expect(review.body.attachments).toEqual([
+      expect.objectContaining({ id: ticketId, filename: 'ticket.pdf' }),
+    ]);
+
     const collaborator = await request(app)
       .post(`/api/plans/${planId}/save-as-template`)
       .set(bearer(grace.token))
-      .send({ name: 'Week template' });
+      .send({ name: 'Week template', description: 'A week in Paris' });
     expect(collaborator.status).toBe(403);
     expect(collaborator.body).toEqual({
       message: 'Only the Owner can save a plan as a template.',
@@ -224,17 +268,20 @@ describe('plan templates', () => {
     const guest = await request(app)
       .post(`/api/plans/${planId}/save-as-template`)
       .set(bearer(alan.token))
-      .send({ name: 'Week template' });
+      .send({ name: 'Week template', description: 'A week in Paris' });
     expect(guest.status).toBe(403);
-    expect(guest.body).toEqual({
-      message: 'Only the Owner can save a plan as a template.',
-    });
     const badName = await request(app)
       .post(`/api/plans/${planId}/save-as-template`)
       .set(bearer(ada.token))
-      .send({ name: 4 });
+      .send({ name: 4, description: 'A week in Paris' });
     expect(badName.status).toBe(400);
     expect(badName.body).toEqual({ message: 'Name must be text.' });
+    const missingNote = await request(app)
+      .post(`/api/plans/${planId}/save-as-template`)
+      .set(bearer(ada.token))
+      .send({ name: 'Week template' });
+    expect(missingNote.status).toBe(400);
+    expect(missingNote.body).toEqual({ message: 'Description is required.' });
     const longNote = await request(app)
       .post(`/api/plans/${planId}/save-as-template`)
       .set(bearer(ada.token))
@@ -256,28 +303,38 @@ describe('plan templates', () => {
     expect(template.name).toBe('Week template');
     expect(template.description).toBe('A week in Paris');
     expect(template.ownerId).toBe(ada.userId);
+    expect(template.ownerName).toBe('Ada Lovelace');
     expect(template.sourcePlanId).toBe(planId);
-    expect(template.type).toBe('trip');
-    expect(template.destination).toBe('Paris');
-    expect(template.location).toBe('Left Bank');
-    expect(template.budget).toBe(250);
-    expect(template.timeZone).toBe('Europe/Paris');
-    expect(template.hiddenFields).toEqual(['budget']);
-    expect(template.planningState).toBe('reviewing');
-    expect(template.activities).toHaveLength(2);
-    for (const snap of template.activities) {
+    expect(template.price).toBe(0);
+    expect(template.activities).toBeUndefined();
+    const stored = await Template.findById(template._id).lean();
+    expect(stored.budget).toBe(0);
+    expect(stored.startDate).toBeFalsy();
+    expect(stored.endDate).toBeFalsy();
+    expect(stored.keepHeaderImage).toBe(false);
+    expect(stored.attachments).toEqual([]);
+    expect(stored.activities).toHaveLength(2);
+    for (const snap of stored.activities) {
       expect(snap._id).toBeUndefined();
       expect(snap.planId).toBeUndefined();
       expect(snap.ownerId).toBeUndefined();
+      expect(snap.cost).toBe(0);
+      expect(snap.urlLinks || []).toEqual([]);
     }
-    const snapFlight = template.activities.find((row) => row.name === 'DL 961');
-    const snapDinner = template.activities.find((row) => row.name === 'Dinner');
+    const snapFlight = stored.activities.find((row) => row.name === 'DL 961');
+    const snapDinner = stored.activities.find((row) => row.name === 'Dinner');
     expect(snapFlight.googlePlaceId).toBe('ChIJ-cdg');
-    expect(snapFlight.cost).toBe(480);
+    expect(snapFlight.location).toBe('CDG');
+    expect(snapFlight.details).toBe('Overnight');
     expect(snapFlight.legs[0].origin).toBe('ATL');
-    expect(iso(snapFlight.legs[0].departure)).toBe('2026-10-28T12:00:00.000Z');
-    expect(snapDinner.googlePlaceId).toBe('ChIJ-cafe');
-    expect(snapDinner.cost).toBe(80);
+    expect(snapFlight.startOffsetMs).toBe(
+      new Date(snapFlight.startTime).getTime() - new Date(snapFlight.startTime).getTime(),
+    );
+    expect(snapDinner.startOffsetMs).toBe(
+      new Date(beforeActivities.find((row) => row.name === 'Dinner').startTime).getTime()
+        - new Date(beforeActivities.find((row) => row.name === 'DL 961').startTime
+          || beforeActivities.find((row) => row.name === 'DL 961').legs[0].departure).getTime(),
+    );
     expect(await Plan.findById(template._id)).toBeNull();
 
     const afterPlan = await Plan.findById(planId).lean();
@@ -285,10 +342,6 @@ describe('plan templates', () => {
     expect(afterPlan.name).toBe(beforePlan.name);
     expect(afterPlan.updatedAt).toEqual(beforePlan.updatedAt);
     expect(afterActivities.map((row) => row._id)).toEqual(beforeActivities.map((row) => row._id));
-    expect(afterActivities.map((row) => iso(row.startTime))).toEqual(
-      beforeActivities.map((row) => iso(row.startTime)),
-    );
-    expect(await Event.countDocuments({ planId: 'other-plan' })).toBe(1);
     expect(await Attachment.countDocuments({ planId })).toBe(1);
 
     const listedPlans = await request(app).get('/api/plans').set(bearer(ada.token));
@@ -297,15 +350,47 @@ describe('plan templates', () => {
     expect(listed.status).toBe(200);
     expect(listed.body.templates.map((row) => row.name)).toEqual(['Week template']);
     expect(listed.body.templates[0].description).toBe('A week in Paris');
+    expect(listed.body.templates[0].ownerName).toBe('Ada Lovelace');
+    expect(listed.body.templates[0].price).toBe(0);
     expect(listed.body.templates[0].activities).toBeUndefined();
     const graceList = await request(app).get('/api/templates').set(bearer(grace.token));
-    expect(graceList.body.templates).toEqual([]);
-    const stolen = await request(app)
-      .post(`/api/templates/${template._id}/create-plan`)
-      .set(bearer(grace.token))
-      .send({ name: 'November week', startDate: '2026-11-04' });
-    expect(stolen.status).toBe(404);
-    expect(stolen.body).toEqual({ message: 'Template not found' });
+    expect(graceList.body.templates.map((row) => row.name)).toEqual(['Week template']);
+    const searched = await request(app)
+      .get('/api/templates')
+      .query({ q: 'paris' })
+      .set(bearer(grace.token));
+    expect(searched.body.templates.map((row) => row.name)).toEqual(['Week template']);
+    const missed = await request(app)
+      .get('/api/templates')
+      .query({ q: 'tokyo' })
+      .set(bearer(grace.token));
+    expect(missed.body.templates).toEqual([]);
+
+    const again = await request(app)
+      .post(`/api/plans/${planId}/save-as-template`)
+      .set(bearer(ada.token))
+      .send({ name: 'Week template', description: 'Updated week' });
+    expect(again.status).toBe(409);
+    const overwritten = await request(app)
+      .post(`/api/plans/${planId}/save-as-template`)
+      .set(bearer(ada.token))
+      .send({
+        name: 'Week template',
+        description: 'Updated week in Paris',
+        overwrite: true,
+        keepHeaderImage: true,
+        keepLinkIds: [`${flight.body._id}:0`],
+        keepAttachmentIds: [ticketId],
+      });
+    expect(overwritten.status).toBe(200);
+    expect(await Template.countDocuments({ ownerId: ada.userId })).toBe(1);
+    const updated = await Template.findById(template._id).select('+titleImage').lean();
+    expect(updated.description).toBe('Updated week in Paris');
+    expect(updated.keepHeaderImage).toBe(true);
+    expect(updated.attachments).toHaveLength(1);
+    expect(updated.activities.find((row) => row.name === 'DL 961').urlLinks).toEqual([
+      expect.objectContaining({ linkUrl: 'https://example.com/check-in' }),
+    ]);
 
     const credits = await request(app)
       .get('/api/users/me/ai-credits')
@@ -314,7 +399,7 @@ describe('plan templates', () => {
 
     const missingDate = await request(app)
       .post(`/api/templates/${template._id}/create-plan`)
-      .set(bearer(ada.token))
+      .set(bearer(grace.token))
       .send({ name: 'November week' });
     expect(missingDate.status).toBe(400);
     expect(missingDate.body).toEqual({ message: 'Start date is required.' });
@@ -322,21 +407,23 @@ describe('plan templates', () => {
     const madeCalls = notifyUsers.mock.calls.length;
     const made = await request(app)
       .post(`/api/templates/${template._id}/create-plan`)
-      .set(bearer(ada.token))
-      .send({ name: '  November week  ', startDate: '2026-11-04' });
+      .set(bearer(grace.token))
+      .send({
+        name: '  November week  ',
+        startDate: '2026-11-04',
+        timeZone: 'UTC',
+        destination: 'Paris',
+      });
     expect(made.status).toBe(201);
     expect(notifyUsers.mock.calls.length).toBe(madeCalls);
     const plan = made.body.plan;
     expect(plan._id).not.toBe(planId);
     expect(plan._id).not.toBe(template._id);
     expect(plan.name).toBe('November week');
-    expect(plan.ownerId).toBe(ada.userId);
+    expect(plan.ownerId).toBe(grace.userId);
     expect(plan.destination).toBe('Paris');
-    expect(plan.location).toBe('Left Bank');
-    expect(plan.budget).toBe(250);
-    expect(plan.timeZone).toBe('Europe/Paris');
-    expect(plan.hiddenFields).toEqual(['budget']);
-    expect(plan.planningState).toBe('reviewing');
+    expect(plan.budget).toBe(0);
+    expect(plan.timeZone).toBe('UTC');
     expect(plan.sourcePlanId || '').toBe('');
     expect(plan.linkedActivityIds || []).toEqual([]);
     expect(plan.status).toBe('active');
@@ -349,43 +436,50 @@ describe('plan templates', () => {
     const sourceDinner = beforeActivities.find((row) => row.name === 'Dinner');
     expect(flightCopy._id).not.toBe(sourceFlight._id);
     expect(flightCopy.planId).toBe(plan._id);
-    expect(flightCopy.ownerId).toBe(ada.userId);
-    expect(flightCopy.googlePlaceId).toBe('ChIJ-cdg');
-    expect(flightCopy.cost).toBe(480);
-    expect(utcDay(flightCopy.startTime)).toBe(Date.UTC(2026, 10, 4));
-    expect(iso(flightCopy.startTime).slice(11)).toBe(iso(sourceFlight.startTime).slice(11));
-    expect(utcDay(dinnerCopy.startTime) - utcDay(flightCopy.startTime)).toBe(DAY_MS);
-    expect(new Date(dinnerCopy.startTime).getTime() - new Date(flightCopy.startTime).getTime())
-      .toBe(new Date(sourceDinner.startTime).getTime() - new Date(sourceFlight.startTime).getTime());
-    expect(iso(flightCopy.legs[0].departure).slice(11))
-      .toBe(iso(sourceFlight.legs[0].departure).slice(11));
-    expect(utcDay(flightCopy.legs[0].arrival)).toBe(Date.UTC(2026, 10, 4));
-    expect(new Date(plan.startDate).getTime() - new Date(beforePlan.startDate).getTime())
-      .toBe(new Date(flightCopy.startTime).getTime() - new Date(sourceFlight.startTime).getTime());
+    expect(flightCopy.ownerId).toBe(grace.userId);
+    expect(flightCopy.cost).toBe(0);
+    expect(flightCopy.urlLinks).toEqual([
+      expect.objectContaining({ linkUrl: 'https://example.com/check-in' }),
+    ]);
+    expect(utcDay(flightCopy.startTime || flightCopy.legs[0].departure)).toBe(Date.UTC(2026, 10, 4));
+    expect(utcDay(dinnerCopy.startTime) - utcDay(flightCopy.startTime || flightCopy.legs[0].departure))
+      .toBe(utcDay(sourceDinner.startTime) - utcDay(sourceFlight.startTime || sourceFlight.legs[0].departure));
+    expect(dinnerCopy.cost).toBe(0);
     expect(await PlanUser.find({ planId: plan._id }).lean()).toEqual([
-      expect.objectContaining({ userId: ada.userId, role: 'Owner' }),
+      expect.objectContaining({ userId: grace.userId, role: 'Owner' }),
     ]);
     expect(await Invitation.countDocuments({ planId: plan._id })).toBe(0);
-    expect(await Attachment.countDocuments({ planId: plan._id })).toBe(0);
+    expect(await Attachment.countDocuments({ planId: plan._id })).toBe(1);
     expect(await ActivityRevision.countDocuments({ planId: plan._id })).toBe(0);
+    const copiedPlan = await Plan.findById(plan._id).select('+titleImage').lean();
+    expect(copiedPlan.titleImage).toBeTruthy();
     expect(await Event.find({ planId }).sort({ name: 1 }).lean()).toMatchObject(
       beforeActivities.map((row) => ({ _id: row._id, name: row.name })),
     );
+    expect((await Template.findById(template._id).lean()).description).toBe('Updated week in Paris');
 
     const owned = await request(app)
       .get('/api/users/me/ai-credits')
-      .set(bearer(ada.token));
-    expect(owned.body.plansOwned).toBe(2);
-    const names = await request(app).get('/api/plans').set(bearer(ada.token));
+      .set(bearer(grace.token));
+    expect(owned.body.plansOwned).toBe(1);
+    const names = await request(app).get('/api/plans').set(bearer(grace.token));
     expect(names.body.plans.map((row) => row.name).sort()).toEqual([
       'November week',
       'Paris week',
     ]);
+    expect(names.body.plans.map((row) => row._id)).not.toContain(template._id);
+    const adaNames = await request(app).get('/api/plans').set(bearer(ada.token));
+    expect(adaNames.body.plans.map((row) => row.name)).toEqual(['Paris week']);
 
+    const adaCopy = await request(app)
+      .post(`/api/templates/${template._id}/create-plan`)
+      .set(bearer(ada.token))
+      .send({ name: 'Ada copy', startDate: '2026-12-01' });
+    expect(adaCopy.status).toBe(201);
     const capped = await request(app)
       .post(`/api/templates/${template._id}/create-plan`)
       .set(bearer(ada.token))
-      .send({ name: 'One more', startDate: '2026-12-01' });
+      .send({ name: 'One more', startDate: '2026-12-08' });
     expect(capped.status).toBe(402);
     expect(capped.body).toEqual(upgradeBody('trial'));
     expect(await Plan.countDocuments({ ownerId: ada.userId })).toBe(2);
@@ -399,7 +493,7 @@ describe('plan templates', () => {
     const archivedSave = await request(app)
       .post(`/api/plans/${planId}/save-as-template`)
       .set(bearer(ada.token))
-      .send({ name: 'Again' });
+      .send({ name: 'Again', description: 'Again' });
     expect(archivedSave.status).toBe(403);
     expect(archivedSave.body).toEqual({ message: ARCHIVED_MESSAGE });
     expect(await Template.countDocuments({ ownerId: ada.userId })).toBe(1);

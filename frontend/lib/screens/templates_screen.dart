@@ -19,6 +19,7 @@ class TemplatesScreen extends StatefulWidget {
 }
 
 class _TemplatesScreenState extends State<TemplatesScreen> {
+  final _query = TextEditingController();
   List<PublishedTemplateCard> _published = const [];
 
   @override
@@ -27,11 +28,20 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     final navigator = Navigator.of(context);
-    final status = await planProvider.fetchTemplates(userProvider.token);
+    final status = await planProvider.fetchTemplates(
+      userProvider.token,
+      query: _query.text,
+    );
     final owned = status == 401
         ? null
         : await planProvider.fetchOwnedPublishedTemplates(userProvider.token);
@@ -128,7 +138,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
   Future<void> _newFromTemplate(PlanTemplate template) async {
     final request = await showDialog<_NewPlanRequest>(
       context: context,
-      builder: (dialogContext) => _NewFromTemplateDialog(templateName: template.name),
+      builder: (dialogContext) => _NewFromTemplateDialog(template: template),
     );
     if (request == null || !mounted) return;
     final userProvider = Provider.of<UserProvider>(context, listen: false);
@@ -140,6 +150,9 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       name: request.name,
       startDate: request.startDate,
       token: userProvider.token,
+      type: request.type,
+      timeZone: request.timeZone,
+      destination: request.destination,
     );
     if (!mounted) return;
     if (result.status == 401) {
@@ -180,53 +193,91 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         title: const Text('Templates'),
         actions: const [LogoutAction()],
       ),
-      body: Consumer<PlanProvider>(
-        builder: (context, planProvider, _) {
-          if (planProvider.templatesLoading && planProvider.templates.isEmpty) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (planProvider.templatesError != null && planProvider.templates.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  planProvider.templatesError!,
-                  textAlign: TextAlign.center,
-                ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: TextField(
+              controller: _query,
+              decoration: const InputDecoration(
+                labelText: 'Search name or description',
               ),
-            );
-          }
-          if (planProvider.templates.isEmpty) {
-            return const Center(
-              child: Text(
-                'No templates yet',
-                style: TextStyle(fontSize: 20),
-                textAlign: TextAlign.center,
-              ),
-            );
-          }
-          return ListView(
-            children: [
-              for (final template in planProvider.templates)
-                _templateCard(template),
-            ],
-          );
-        },
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _load(),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _load,
+              child: const Text('Search'),
+            ),
+          ),
+          Expanded(
+            child: Consumer<PlanProvider>(
+              builder: (context, planProvider, _) {
+                if (planProvider.templatesLoading &&
+                    planProvider.templates.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (planProvider.templatesError != null &&
+                    planProvider.templates.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        planProvider.templatesError!,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
+                if (planProvider.templates.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'No templates yet',
+                      style: TextStyle(fontSize: 20),
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                }
+                return ListView(
+                  children: [
+                    for (final template in planProvider.templates)
+                      _templateCard(template),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _templateCard(PlanTemplate template) {
     final published = _publishedFor(template);
+    final userId = Provider.of<UserProvider>(context, listen: false).currentUserId;
+    final owned = template.ownerId.isNotEmpty && template.ownerId == userId;
+    final price = template.price <= 0
+        ? 'Price: not charged yet'
+        : 'Price: \$${template.price.toStringAsFixed(2)}';
     return Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ListTile(
             title: Text(template.name),
-            subtitle: template.description.trim().isEmpty
-                ? null
-                : Text(template.description.trim()),
+            subtitle: Text(
+              [
+                if (template.ownerName.trim().isNotEmpty)
+                  'Owner: ${template.ownerName.trim()}',
+                if (template.description.trim().isNotEmpty)
+                  template.description.trim(),
+                price,
+              ].join('\n'),
+            ),
+            isThreeLine: true,
           ),
           Align(
             alignment: Alignment.centerLeft,
@@ -236,7 +287,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                   onPressed: () => _newFromTemplate(template),
                   child: const Text('New from template'),
                 ),
-                if (template.sourcePlanId.trim().isNotEmpty)
+                if (owned && template.sourcePlanId.trim().isNotEmpty)
                   TextButton(
                     onPressed: () => _publish(template),
                     child: const Text('Publish'),
@@ -258,14 +309,23 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
 class _NewPlanRequest {
   final String name;
   final String startDate;
+  final String type;
+  final String timeZone;
+  final String destination;
 
-  const _NewPlanRequest({required this.name, required this.startDate});
+  const _NewPlanRequest({
+    required this.name,
+    required this.startDate,
+    this.type = '',
+    this.timeZone = '',
+    this.destination = '',
+  });
 }
 
 class _NewFromTemplateDialog extends StatefulWidget {
-  final String templateName;
+  final PlanTemplate template;
 
-  const _NewFromTemplateDialog({required this.templateName});
+  const _NewFromTemplateDialog({required this.template});
 
   @override
   State<_NewFromTemplateDialog> createState() => _NewFromTemplateDialogState();
@@ -273,18 +333,26 @@ class _NewFromTemplateDialog extends StatefulWidget {
 
 class _NewFromTemplateDialogState extends State<_NewFromTemplateDialog> {
   late final TextEditingController _nameController;
+  late final TextEditingController _zoneController;
+  late final TextEditingController _placeController;
+  late String _type;
   DateTime? _start;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.templateName);
+    _nameController = TextEditingController(text: widget.template.name);
+    _zoneController = TextEditingController(text: widget.template.timeZone);
+    _placeController = TextEditingController(text: widget.template.destination);
+    _type = widget.template.type == 'plan' ? 'plan' : 'trip';
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _zoneController.dispose();
+    _placeController.dispose();
     super.dispose();
   }
 
@@ -322,7 +390,13 @@ class _NewFromTemplateDialogState extends State<_NewFromTemplateDialog> {
     }
     Navigator.pop(
       context,
-      _NewPlanRequest(name: name, startDate: _dayLabel(start)),
+      _NewPlanRequest(
+        name: name,
+        startDate: _dayLabel(start),
+        type: _type,
+        timeZone: _zoneController.text.trim(),
+        destination: _placeController.text.trim(),
+      ),
     );
   }
 
@@ -339,6 +413,29 @@ class _NewFromTemplateDialogState extends State<_NewFromTemplateDialog> {
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(labelText: 'Plan name'),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'trip', label: Text('Trip')),
+                ButtonSegment(value: 'plan', label: Text('Event')),
+              ],
+              selected: {_type},
+              onSelectionChanged: (next) {
+                if (next.isEmpty) return;
+                setState(() => _type = next.first);
+              },
+            ),
+            TextField(
+              controller: _placeController,
+              decoration: InputDecoration(
+                labelText: _type == 'plan' ? 'Location' : 'Destination',
+              ),
+            ),
+            TextField(
+              controller: _zoneController,
+              decoration: const InputDecoration(labelText: 'Time zone'),
             ),
             const SizedBox(height: 12),
             const Text(

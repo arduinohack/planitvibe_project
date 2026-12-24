@@ -83,9 +83,20 @@ const Template = require('../models/Template');
 const {
   readTemplateName,
   readTemplateDescription,
-  activitySnapshot,
+  readTemplatePrice,
+  readIdList,
   templateFieldsFromPlan,
+  libraryCard,
 } = require('../utils/planTemplate');
+const {
+  creatorNameOf,
+  planHasTitleImage,
+  loadPlanTitleImage,
+  reviewItems,
+  snapshotKeptAttachments,
+  libraryActivities,
+  removeTemplateFiles,
+} = require('../utils/templateLibrary');
 const router = express.Router();
 router.use('/:planId', archivedPlanGuard);
 const csvUpload = multer({
@@ -2278,49 +2289,134 @@ router.post('/:planId/copy', authMiddleware, async (req, res) => {
   }
 });
 
-// POST /api/plans/:planId/save-as-template { name, description? }
+async function ownedActivePlan(planId, callerId) {
+  const source = await Plan.findById(planId).lean();
+  if (!source) return { status: 404, body: { message: 'Plan not found' } };
+  const role = await callerPlanRole(source, callerId);
+  if (role !== 'Owner') {
+    return { status: 403, body: { message: 'Only the Owner can save a plan as a template.' } };
+  }
+  if (isArchivedStatus(source)) {
+    return { status: 403, body: { message: 'This plan is archived.' } };
+  }
+  return { status: 200, plan: source };
+}
+
+// GET /api/plans/:planId/save-as-template
+// Owner only. Review list for the library save. Every link and file starts unchecked.
+router.get('/:planId/save-as-template', authMiddleware, async (req, res) => {
+  const planId = String(req.params.planId || '');
+  try {
+    const callerId = req.user.userId || req.user.id;
+    const loaded = await ownedActivePlan(planId, callerId);
+    if (loaded.status !== 200) return res.status(loaded.status).json(loaded.body);
+    const existing = await Template.findOne({
+      ownerId: String(callerId),
+      sourcePlanId: planId,
+    }).sort({ updatedAt: -1 }).lean();
+    const items = await reviewItems(planId);
+    return res.json({
+      hasTitleImage: await planHasTitleImage(planId),
+      existingTemplate: existing
+        ? { id: String(existing._id), name: existing.name || '' }
+        : null,
+      links: items.links,
+      attachments: items.attachments,
+    });
+  } catch (err) {
+    console.error('Template review error:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// POST /api/plans/:planId/save-as-template
 // Owner only. The source must be active. The template is not a plan.
 router.post('/:planId/save-as-template', authMiddleware, async (req, res) => {
   const planId = String(req.params.planId || '');
   try {
-    const source = await Plan.findById(planId).lean();
-    if (!source) return res.status(404).json({ message: 'Plan not found' });
     const callerId = req.user.userId || req.user.id;
-    const role = await callerPlanRole(source, callerId);
-    if (role !== 'Owner') {
-      return res.status(403).json({ message: 'Only the Owner can save a plan as a template.' });
-    }
-    if (isArchivedStatus(source)) {
-      return res.status(403).json({ message: 'This plan is archived.' });
-    }
+    const loaded = await ownedActivePlan(planId, callerId);
+    if (loaded.status !== 200) return res.status(loaded.status).json(loaded.body);
     const named = readTemplateName(req.body);
     if (named.error) return res.status(400).json({ message: named.error });
-    const described = readTemplateDescription(req.body);
+    const described = readTemplateDescription(req.body, { required: true });
     if (described.error) return res.status(400).json({ message: described.error });
+    const priced = readTemplatePrice(req.body);
+    if (priced.error) return res.status(400).json({ message: priced.error });
+    const keepLinks = readIdList(req.body && req.body.keepLinkIds);
+    if (keepLinks.error) return res.status(400).json({ message: keepLinks.error });
+    const keepFiles = readIdList(req.body && req.body.keepAttachmentIds);
+    if (keepFiles.error) return res.status(400).json({ message: keepFiles.error });
 
-    const activities = await Event.find({ planId }).lean();
-    activities.sort(compareStoredOrder);
-    const template = new Template({
-      _id: uuidv4(),
-      ownerId: String(callerId),
+    const ownerId = String(callerId);
+    const existing = await Template.findOne({ ownerId, sourcePlanId: planId })
+      .sort({ updatedAt: -1 });
+    const overwrite = req.body && req.body.overwrite === true;
+    if (existing && !overwrite) {
+      return res.status(409).json({
+        message: 'A template for this plan already exists.',
+        template: { id: String(existing._id), name: existing.name || '' },
+      });
+    }
+
+    const user = await User.findById(callerId).select('firstName lastName').lean();
+    const keepHeaderImage = req.body && req.body.keepHeaderImage === true;
+    const header = keepHeaderImage ? await loadPlanTitleImage(planId) : null;
+    const activities = await libraryActivities(planId, new Set(keepLinks.ids));
+    const previousFiles = existing && Array.isArray(existing.attachments)
+      ? existing.attachments
+      : [];
+    const attachments = await snapshotKeptAttachments(planId, new Set(keepFiles.ids));
+    const fields = {
+      ownerId,
+      creatorName: creatorNameOf(user),
       name: named.name,
       description: described.text,
       sourcePlanId: planId,
-      ...templateFieldsFromPlan(source),
-      activities: activities.map(activitySnapshot),
-    });
+      price: priced.price,
+      keepHeaderImage: Boolean(header),
+      ...templateFieldsFromPlan(loaded.plan),
+      activities,
+      attachments,
+    };
+
+    let template = existing;
+    let created = false;
+    if (!template) {
+      template = new Template({ _id: uuidv4(), ...fields });
+      created = true;
+    } else {
+      Object.assign(template, fields);
+      template.markModified('activities');
+      template.markModified('attachments');
+    }
+    if (header) {
+      template.titleImage = header.bytes;
+      template.titleImageType = header.type;
+    } else {
+      template.titleImage = undefined;
+      template.titleImageType = '';
+    }
     await template.save();
+    if (!header) {
+      await Template.updateOne(
+        { _id: template._id },
+        { $unset: { titleImage: '', titleImageType: '' } },
+      );
+    }
+    if (existing) await removeTemplateFiles(previousFiles);
 
     await logSupport({
       level: 'info',
-      event: 'TemplateSaved',
+      event: created ? 'TemplateSaved' : 'TemplateUpdated',
       actorUserId: callerId,
       planId,
-      message: 'Plan saved as template',
+      message: created ? 'Plan saved as template' : 'Template updated from plan',
       extra: { templateId: template._id, name: named.name },
     });
 
-    return res.status(201).json({ template });
+    const saved = await Template.findById(template._id).lean();
+    return res.status(created ? 201 : 200).json({ template: libraryCard(saved) });
   } catch (err) {
     console.error('Save template error:', err);
     return res.status(500).json({ message: 'Server error' });
