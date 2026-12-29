@@ -44,9 +44,9 @@ void main() {
       edited: ActivityTimeEdit.end,
       end: DateTime.utc(2026, 11, 4, 16, 24),
     );
-    expect(movedEnd.start, movedStart.start);
+    expect(movedEnd.start, DateTime.utc(2026, 11, 4, 15, 13));
     expect(movedEnd.end, DateTime.utc(2026, 11, 4, 16, 24));
-    expect(movedEnd.durationMinutes, 120);
+    expect(movedEnd.durationMinutes, 71);
 
     final movedDuration = recalculateActivityTimes(
       current: movedEnd,
@@ -55,7 +55,7 @@ void main() {
     );
     expect(movedDuration.start, movedEnd.start);
     expect(movedDuration.durationMinutes, 30);
-    expect(movedDuration.end, DateTime.utc(2026, 11, 4, 14, 54));
+    expect(movedDuration.end, DateTime.utc(2026, 11, 4, 15, 43));
   });
 
   test('editing the start keeps a known duration and moves the end', () {
@@ -84,8 +84,42 @@ void main() {
       start: start.add(const Duration(hours: 1)),
     );
     expect(next.start, DateTime.utc(2026, 11, 4, 14, 24));
-    expect(next.end, DateTime.utc(2026, 11, 4, 14, 24));
-    expect(next.durationMinutes, 0);
+    expect(next.end, end);
+    expect(next.durationMinutes, isNull);
+  });
+
+  test('duration 0 lets start and end move, then duration follows both clocks', () {
+    final current = ActivityTimeDraft(
+      start: start,
+      end: start,
+      durationMinutes: 0,
+    );
+    final movedEnd = recalculateActivityTimes(
+      current: current,
+      edited: ActivityTimeEdit.end,
+      end: start.add(const Duration(minutes: 45)),
+    );
+    expect(movedEnd.start, start);
+    expect(movedEnd.end, start.add(const Duration(minutes: 45)));
+    expect(movedEnd.durationMinutes, 45);
+
+    final zeroAgain = recalculateActivityTimes(
+      current: movedEnd,
+      edited: ActivityTimeEdit.duration,
+      durationMinutes: 0,
+    );
+    expect(zeroAgain.start, start);
+    expect(zeroAgain.end, start);
+    expect(zeroAgain.durationMinutes, 0);
+
+    final movedStart = recalculateActivityTimes(
+      current: zeroAgain,
+      edited: ActivityTimeEdit.start,
+      start: start.add(const Duration(minutes: 10)),
+    );
+    expect(movedStart.start, start.add(const Duration(minutes: 10)));
+    expect(movedStart.end, start);
+    expect(movedStart.durationMinutes, 0);
   });
 
   test('editing the start sets the end when only a duration is known', () {
@@ -100,7 +134,7 @@ void main() {
     expect(next.end, DateTime.utc(2026, 11, 4, 15, 35));
   });
 
-  test('editing the end keeps the start and duration stays non-negative', () {
+  test('editing the end keeps a positive duration and moves the start', () {
     final current = ActivityTimeDraft(
       start: start,
       end: start.add(const Duration(hours: 1)),
@@ -111,9 +145,9 @@ void main() {
       edited: ActivityTimeEdit.end,
       end: start.subtract(const Duration(minutes: 15)),
     );
-    expect(next.start, start);
     expect(next.end, start.subtract(const Duration(minutes: 15)));
-    expect(next.durationMinutes, 0);
+    expect(next.start, start.subtract(const Duration(minutes: 75)));
+    expect(next.durationMinutes, 60);
   });
 
   test('editing duration still moves the end and rejects a negative value', () {

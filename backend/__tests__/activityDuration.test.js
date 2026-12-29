@@ -496,4 +496,38 @@ describe('activity start, end, and duration', () => {
     expect(iso(stored.endTime)).toBe('2026-07-01T13:30:00.000Z');
     expect(stored.durationMinutes).toBe(90);
   });
+
+  test('an end before the start is rejected and the stored times stay', async () => {
+    const token = await registerAndLogin('end-before-start@example.com');
+    const planId = await createPlan(token);
+
+    const created = await request(app)
+      .post('/api/activities')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Walk',
+        type: 'tour',
+        planId,
+        startTime: '2026-07-01T10:00:00.000Z',
+        endTime: '2026-07-01T11:30:00.000Z',
+        durationMinutes: 90,
+      });
+    expect(created.status).toBe(201);
+
+    const rejected = await request(app)
+      .put(`/api/activities/${created.body._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        startTime: '2026-07-01T12:00:00.000Z',
+        endTime: '2026-07-01T11:00:00.000Z',
+        durationMinutes: 0,
+      });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.message).toBe('End must be after start');
+
+    const stored = await Event.findById(created.body._id).lean();
+    expect(iso(stored.startTime)).toBe('2026-07-01T10:00:00.000Z');
+    expect(iso(stored.endTime)).toBe('2026-07-01T11:30:00.000Z');
+    expect(stored.durationMinutes).toBe(90);
+  });
 });

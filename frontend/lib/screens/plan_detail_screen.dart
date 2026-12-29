@@ -6708,12 +6708,12 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     setState(() {
       _start = next.start;
       _startChanged = true;
-      _error = null;
       if (!_sameUtcMinute(next.end, _end)) {
         _end = next.end;
         _endChanged = true;
       }
       _setDurationFields(next.durationMinutes);
+      _error = _endBeforeStartError(next.start, next.end);
     });
   }
 
@@ -6737,9 +6737,20 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     setState(() {
       _end = next.end;
       _endChanged = true;
-      _error = null;
+      if (!_sameUtcMinute(next.start, _start)) {
+        _start = next.start;
+        _startChanged = true;
+      }
       _setDurationFields(next.durationMinutes);
+      _error = _endBeforeStartError(next.start, next.end);
     });
+  }
+
+  String? _endBeforeStartError(DateTime? start, DateTime? end) {
+    if (start != null && end != null && end.isBefore(start)) {
+      return 'End must be after start';
+    }
+    return null;
   }
 
   void _clearStart() {
@@ -7090,8 +7101,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       setState(() => _error = 'Enter a name, a start, and an end');
       return null;
     }
-    if (start != null && end != null && end.isBefore(start)) {
-      setState(() => _error = 'End time must not be before the start time');
+    if (!_usesFlightFields && start != null && end != null && end.isBefore(start)) {
+      setState(() => _error = 'End must be after start');
       return null;
     }
     final costText = _costController.text.trim();

@@ -255,6 +255,15 @@ async function createActivity(callerId, body) {
     if (schedule.error) {
       return { status: 400, body: { message: schedule.error } };
     }
+    const createType = String(canonicalStoredType(source && source.type) || '').trim().toLowerCase();
+    if (
+      createType !== 'flight'
+      && schedule.startTime
+      && schedule.endTime
+      && schedule.endTime.getTime() < schedule.startTime.getTime()
+    ) {
+      return { status: 400, body: { message: 'End must be after start' } };
+    }
     const payload = { ...source, ownerId: callerId, type: canonicalStoredType(source && source.type) };
     payload.ignoreOverlaps = stayIgnoreValue(payload.type, payload.ignoreOverlaps);
     delete payload.insertAfter;
@@ -745,6 +754,15 @@ async function updateActivity(callerId, activityId, body) {
     });
     if (schedule.error) {
       return { status: 400, body: { message: schedule.error } };
+    }
+    const updateType = String(fields.type || nextType || '').trim().toLowerCase();
+    if (
+      updateType !== 'flight'
+      && schedule.startTime
+      && schedule.endTime
+      && schedule.endTime.getTime() < schedule.startTime.getTime()
+    ) {
+      return { status: 400, body: { message: 'End must be after start' } };
     }
     applySchedule(fields, schedule);
 
