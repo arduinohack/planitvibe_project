@@ -93,6 +93,7 @@ Map<String, dynamic> _activityWriteBody({
   String? gate,
   String? baggageClaim,
   String? roomNumber,
+  bool ignoreOverlaps = false,
   String? origin,
   String originGooglePlaceId = '',
   String? originCountry,
@@ -158,6 +159,9 @@ Map<String, dynamic> _activityWriteBody({
   }
   if (type == 'lodging' || type == 'ceremony' || type == 'reception') {
     body['roomNumber'] = roomNumber ?? '';
+  }
+  if (type == 'lodging' || type == 'cruise') {
+    body['ignoreOverlaps'] = ignoreOverlaps == true;
   }
   if (type == 'lodging' && confirmation != null) {
     body['confirmation'] = confirmation.trim();
@@ -2653,6 +2657,7 @@ class PlanProvider extends ChangeNotifier {
     String? gate,
     String? baggageClaim,
     String? roomNumber,
+    bool ignoreOverlaps = false,
     String? origin,
     String originGooglePlaceId = '',
     String? originCountry,
@@ -2698,6 +2703,7 @@ class PlanProvider extends ChangeNotifier {
             gate: gate,
             baggageClaim: baggageClaim,
             roomNumber: roomNumber,
+            ignoreOverlaps: ignoreOverlaps,
             origin: origin,
             originGooglePlaceId: originGooglePlaceId,
             originCountry: originCountry,
@@ -2773,6 +2779,7 @@ class PlanProvider extends ChangeNotifier {
     String? gate,
     String? baggageClaim,
     String? roomNumber,
+    bool ignoreOverlaps = false,
     String? origin,
     String originGooglePlaceId = '',
     String? originCountry,
@@ -2819,6 +2826,7 @@ class PlanProvider extends ChangeNotifier {
             gate: gate,
             baggageClaim: baggageClaim,
             roomNumber: roomNumber,
+            ignoreOverlaps: ignoreOverlaps,
             origin: origin,
             originGooglePlaceId: originGooglePlaceId,
             originCountry: originCountry,

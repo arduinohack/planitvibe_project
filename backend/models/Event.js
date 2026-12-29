@@ -78,6 +78,8 @@ const eventSchema = new mongoose.Schema({
   gate: { type: String },  // For departure
   baggageClaim: { type: String },  // For arrival
   roomNumber: { type: String },  // For lodging check-in
+  // Hotel/Lodging and Cruise can hide overlaps with activities inside the stay.
+  ignoreOverlaps: { type: Boolean, default: false },
   // Breakout room on an event plan. Trip plans leave this unset.
   roomName: { type: String },
   origin: { type: String },

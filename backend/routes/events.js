@@ -6,7 +6,7 @@ const Plan = require('../models/Plan');
 const PlanUser = require('../models/PlanUser');
 const authMiddleware = require('../middleware/auth');
 const { canonicalMembershipRole } = require('../middleware/roleCheck');
-const { applyTypeChange, assertTypeRequirements, activityTypeWriteError, canonicalStoredType } = require('../utils/activityTypeFields');
+const { applyTypeChange, assertTypeRequirements, activityTypeWriteError, canonicalStoredType, stayIgnoreValue } = require('../utils/activityTypeFields');
 const { recordActivityRevision } = require('../utils/recordActivityRevision');
 const { syncPlanDates } = require('../utils/syncPlanDates');
 const { resolveActivitySchedule, resolveActivityZones, compareStoredOrder } = require('../utils/activityTimes');
@@ -256,6 +256,7 @@ async function createActivity(callerId, body) {
       return { status: 400, body: { message: schedule.error } };
     }
     const payload = { ...source, ownerId: callerId, type: canonicalStoredType(source && source.type) };
+    payload.ignoreOverlaps = stayIgnoreValue(payload.type, payload.ignoreOverlaps);
     delete payload.insertAfter;
     delete payload.insertBefore;
     applySchedule(payload, schedule);

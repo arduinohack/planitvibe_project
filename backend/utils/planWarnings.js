@@ -20,6 +20,29 @@ function placeId(activity) {
   return String(activity && activity.googlePlaceId || '').trim();
 }
 
+function stayType(activity) {
+  const type = String(activity && activity.type || '').trim().toLowerCase();
+  return type === 'lodging' || type === 'hotel' || type === 'cruise';
+}
+
+function ignoresStayOverlaps(activity) {
+  return stayType(activity) && activity && activity.ignoreOverlaps === true;
+}
+
+// The other activity's times sit inside the stay, including the stay bounds.
+function containedIn(inner, outer) {
+  return inner.start >= outer.start && inner.end <= outer.end;
+}
+
+// A checked stay hides warnings against a non-stay activity inside it.
+// Two stays, or two non-stay activities, still warn.
+function ignoreStayWarning(left, right) {
+  if (stayType(left) && stayType(right)) return false;
+  if (ignoresStayOverlaps(left) && !stayType(right) && containedIn(right, left)) return true;
+  if (ignoresStayOverlaps(right) && !stayType(left) && containedIn(left, right)) return true;
+  return false;
+}
+
 // Activities with a real [start, end) range. Missing times are skipped.
 function timedActivities(activities) {
   const list = Array.isArray(activities) ? activities : [];
@@ -35,6 +58,8 @@ function timedActivities(activities) {
       start,
       end,
       placeId: placeId(activity),
+      type: String(activity && activity.type || '').trim().toLowerCase(),
+      ignoreOverlaps: activity && activity.ignoreOverlaps === true,
     });
   }
   timed.sort((left, right) => {
@@ -69,6 +94,7 @@ function buildPlanWarnings(activities) {
       const earlier = left.start <= right.start ? left : right;
       const other = earlier === left ? right : left;
       if (earlier.start < other.end && other.start < earlier.end) {
+        if (ignoreStayWarning(left, right)) continue;
         warnings.push(warningRow(
           'overlap',
           left,
@@ -93,6 +119,7 @@ function buildPlanWarnings(activities) {
     const next = placed[index + 1];
     const gap = next.start - previous.end;
     if (gap < 0 || gap >= MIN_CONNECTION_MS) continue;
+    if (ignoreStayWarning(previous, next)) continue;
     const minutes = Math.floor(gap / 60000);
     warnings.push(warningRow(
       'tight_connection',

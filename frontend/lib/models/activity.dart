@@ -245,6 +245,7 @@ class Activity {
   final String? gate;
   final String? baggageClaim;
   final String? roomNumber;
+  final bool ignoreOverlaps;
   final String? roomName;
   final String? originTimeZone;
   final String? destinationTimeZone;
@@ -291,6 +292,7 @@ class Activity {
     this.gate,
     this.baggageClaim,
     this.roomNumber,
+    this.ignoreOverlaps = false,
     this.roomName,
     this.originTimeZone,
     this.destinationTimeZone,
@@ -401,6 +403,7 @@ class Activity {
       gate: _optionalActivityText(json['gate']),
       baggageClaim: _optionalActivityText(json['baggageClaim']),
       roomNumber: _optionalActivityText(json['roomNumber']),
+      ignoreOverlaps: json['ignoreOverlaps'] == true,
       roomName: _optionalActivityText(json['roomName']),
       originTimeZone: _optionalActivityText(json['originTimeZone']),
       destinationTimeZone: _optionalActivityText(json['destinationTimeZone']),
@@ -462,6 +465,7 @@ class Activity {
       if (gate != null) 'gate': gate,
       if (baggageClaim != null) 'baggageClaim': baggageClaim,
       if (roomNumber != null) 'roomNumber': roomNumber,
+      'ignoreOverlaps': ignoreOverlaps,
       'roomName': roomName,
       if (originTimeZone != null) 'originTimeZone': originTimeZone,
       if (destinationTimeZone != null) 'destinationTimeZone': destinationTimeZone,

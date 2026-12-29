@@ -27,6 +27,47 @@ function byUtcStart(events) {
     .map((item) => item.event);
 }
 
+function stayType(event) {
+  const type = String(event && event.type || '').trim().toLowerCase();
+  return type === 'lodging' || type === 'hotel' || type === 'cruise';
+}
+
+function ignoresStayOverlaps(event) {
+  return stayType(event) && event && event.ignoreOverlaps === true;
+}
+
+function containedIn(innerStart, innerEnd, outerStart, outerEnd) {
+  return innerStart >= outerStart && innerEnd <= outerEnd;
+}
+
+// Same stay rule as plan warnings: a checked stay does not flag a non-stay
+// activity whose times fall inside it. Two stays still flag.
+function ignoreStayOverlap(previous, next) {
+  const previousStart = instantMs(previous && previous.startTime);
+  const previousEnd = instantMs(previous && previous.endTime);
+  const nextStart = instantMs(next && next.startTime);
+  const nextEnd = instantMs(next && next.endTime);
+  if (previousStart == null || previousEnd == null || nextStart == null || nextEnd == null) {
+    return false;
+  }
+  if (stayType(previous) && stayType(next)) return false;
+  if (
+    ignoresStayOverlaps(previous)
+    && !stayType(next)
+    && containedIn(nextStart, nextEnd, previousStart, previousEnd)
+  ) {
+    return true;
+  }
+  if (
+    ignoresStayOverlaps(next)
+    && !stayType(previous)
+    && containedIn(previousStart, previousEnd, nextStart, nextEnd)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function placePoint(event) {
   let id = String(event && event.googlePlaceId || '').trim();
   if (id.startsWith('places/')) id = id.slice('places/'.length);
@@ -103,7 +144,7 @@ async function attachItineraryWarnings(events, deps) {
     const end = instantMs(previous.endTime);
     const start = instantMs(next.startTime);
     if (end == null || start == null) continue;
-    if (end > start) {
+    if (end > start && !ignoreStayOverlap(previous, next)) {
       previous.overlap = true;
       next.overlap = true;
     }

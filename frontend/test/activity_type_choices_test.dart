@@ -68,6 +68,9 @@ void main() {
     expect(activityTypeFieldSet('walking_or_cycling'), isNot(contains('origin')));
     expect(activityTypeFieldSet('dining'), isNot(contains('origin')));
     expect(activityTypeFieldSet('lodging'), isNot(contains('originTimeZone')));
+    expect(activityTypeFieldSet('lodging'), contains('ignoreOverlaps'));
+    expect(activityTypeFieldSet('cruise'), contains('ignoreOverlaps'));
+    expect(activityTypeFieldSet('dining'), isNot(contains('ignoreOverlaps')));
     expect(activityTypeFieldSet('activity'), containsAll(['location', 'googlePlaceId']));
     expect(activityTypeFieldSet('activity'), isNot(contains('links')));
     expect(activityTypeFieldSet('dining'), containsAll(['location', 'googlePlaceId']));

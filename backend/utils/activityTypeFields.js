@@ -53,6 +53,7 @@ const FIELD_TYPES = {
   gate: ['flight'],
   baggageClaim: ['flight'],
   roomNumber: ['lodging', 'ceremony', 'reception'],
+  ignoreOverlaps: ['lodging', 'cruise'],
   customType: ['custom'],
   origin: ['shuttle', 'train', 'cruise', 'boating', 'ferry'],
   originGooglePlaceId: ['shuttle', 'train', 'cruise', 'boating', 'ferry'],
@@ -64,10 +65,18 @@ const FIELD_TYPES = {
 
 const CLEARED_VALUE = {
   customType: '',
+  ignoreOverlaps: false,
 };
 
 // Flight, Train, Boating, and Ferry share one origin and destination pair.
 const TRAVEL_ENDPOINT_TYPES = new Set(['flight', 'train', 'boating', 'ferry']);
+
+// Only Hotel/Lodging and Cruise keep a checked ignore-overlaps flag.
+function stayIgnoreValue(type, value) {
+  const normalized = normalizeType(type);
+  if (normalized !== 'lodging' && normalized !== 'cruise') return false;
+  return value === true;
+}
 
 function normalizeType(type) {
   const normalized = typeof type === 'string' ? type.trim().toLowerCase() : '';
@@ -146,6 +155,7 @@ function applyTypeChange(existingActivity, newType, body) {
   }
 
   keepTravelEndpoints(existing, incoming, nextType, typeChanged, owned, result);
+  result.ignoreOverlaps = stayIgnoreValue(result.type, result.ignoreOverlaps);
   return result;
 }
 
@@ -220,4 +230,5 @@ module.exports = {
   assertTypeRequirements,
   activityTypeWriteError,
   canonicalStoredType,
+  stayIgnoreValue,
 };

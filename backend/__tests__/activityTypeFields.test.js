@@ -63,6 +63,27 @@ describe('activityTypeFields', () => {
     expect(assertTypeRequirements(withZones.type, withZones)).toBeNull();
   });
 
+  test('lodging and cruise keep ignoreOverlaps and other types clear it', () => {
+    expect(specificFieldsFor('lodging')).toContain('ignoreOverlaps');
+    expect(specificFieldsFor('cruise')).toContain('ignoreOverlaps');
+    expect(specificFieldsFor('dining')).not.toContain('ignoreOverlaps');
+
+    const stay = {
+      type: 'lodging',
+      name: 'Inn',
+      ignoreOverlaps: true,
+      roomNumber: '12',
+    };
+    const kept = applyTypeChange(stay, 'lodging', { ignoreOverlaps: true });
+    expect(kept.ignoreOverlaps).toBe(true);
+
+    const cruise = applyTypeChange(stay, 'cruise', {});
+    expect(cruise.ignoreOverlaps).toBe(true);
+
+    const dining = applyTypeChange(stay, 'dining', { ignoreOverlaps: true });
+    expect(dining.ignoreOverlaps).toBe(false);
+  });
+
   test('dining to tour does not clear shared fields', () => {
     const dining = {
       type: 'dining',

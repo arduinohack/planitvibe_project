@@ -243,6 +243,11 @@ bool _typeKeepsEndpointPlaceIds(String type) {
 
 bool _typeUsesRoom(String type) => _roomTypes.contains(_storedTypeKey(type));
 
+bool _typeUsesStayOverlapIgnore(String type) {
+  final key = _storedTypeKey(type);
+  return key == 'lodging' || key == 'cruise';
+}
+
 bool _typeUsesFlightFields(String type) => _storedTypeKey(type) == 'flight';
 
 bool _typeUsesShuttleFields(String type) => _storedTypeKey(type) == 'shuttle';
@@ -266,6 +271,7 @@ Set<String> activityTypeFieldSet(String type) {
     if (_typeUsesLocation(type)) 'location',
     if (_typeUsesPlaceId(type)) 'googlePlaceId',
     if (_typeUsesRoom(type)) 'roomNumber',
+    if (_typeUsesStayOverlapIgnore(type)) 'ignoreOverlaps',
     if (_typeUsesRoutePlaces(type)) 'route',
     if (_typeUsesEndpointPair(type)) ...{
       'origin',
@@ -1964,6 +1970,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       gate: draft.gate,
       baggageClaim: draft.baggageClaim,
       roomNumber: draft.roomNumber,
+      ignoreOverlaps: draft.ignoreOverlaps,
       origin: draft.origin,
       originGooglePlaceId: draft.originGooglePlaceId,
       originCountry: draft.originCountry,
@@ -4218,6 +4225,7 @@ class _ActivityFields {
   final String? gate;
   final String? baggageClaim;
   final String? roomNumber;
+  final bool ignoreOverlaps;
   final String? origin;
   final String originGooglePlaceId;
   final String? originCountry;
@@ -4251,6 +4259,7 @@ class _ActivityFields {
     this.gate,
     this.baggageClaim,
     this.roomNumber,
+    this.ignoreOverlaps = false,
     this.origin,
     this.originGooglePlaceId = '',
     this.originCountry,
@@ -5969,6 +5978,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   late final TextEditingController _gateController;
   late final TextEditingController _baggageController;
   late final TextEditingController _roomController;
+  late bool _ignoreOverlaps;
   late final TextEditingController _breakoutRoomController;
   late String _type;
   late String _startZone;
@@ -6093,6 +6103,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _gateController = TextEditingController(text: activity?.gate ?? '');
     _baggageController = TextEditingController(text: activity?.baggageClaim ?? '');
     _roomController = TextEditingController(text: activity?.roomNumber ?? '');
+    _ignoreOverlaps = activity?.ignoreOverlaps == true;
     _breakoutRoomController = TextEditingController(
       text: activity?.roomName ?? '',
     );
@@ -6300,6 +6311,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _formToken(_gateController.text),
       _formToken(_baggageController.text),
       _formToken(_roomController.text),
+      _formToken(_ignoreOverlaps ? '1' : '0'),
       _formToken(_breakoutRoomController.text),
       _formToken(_type),
       _formToken(_startZone),
@@ -6823,6 +6835,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   bool get _usesRoom =>
       _type == 'lodging' || _type == 'ceremony' || _type == 'reception';
 
+  bool get _usesStayOverlapIgnore => _typeUsesStayOverlapIgnore(_type);
+
   List<FlightLeg> _collectedLegs() {
     return [
       FlightLeg(
@@ -7081,6 +7095,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       gate: _usesFlightFields ? _gateController.text.trim() : null,
       baggageClaim: _usesFlightFields ? _baggageController.text.trim() : null,
       roomNumber: _usesRoom ? _roomController.text.trim() : null,
+      ignoreOverlaps: _usesStayOverlapIgnore && _ignoreOverlaps,
       origin: _usesRoutePlaces || _usesEndpointPair
           ? _shuttleOriginController.text.trim()
           : null,
@@ -7173,6 +7188,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       gate: fields.gate,
       baggageClaim: fields.baggageClaim,
       roomNumber: fields.roomNumber,
+      ignoreOverlaps: fields.ignoreOverlaps,
       origin: fields.origin,
       originGooglePlaceId: fields.originGooglePlaceId,
       originCountry: fields.originCountry,
@@ -9095,6 +9111,21 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     }
   }
 
+  Widget _ignoreOverlapsControl() {
+    return CheckboxListTile(
+      key: const ValueKey('ignore-overlaps-stay'),
+      value: _ignoreOverlaps,
+      onChanged: widget.readOnly
+          ? null
+          : (value) {
+              setState(() => _ignoreOverlaps = value ?? false);
+            },
+      title: const Text('Ignore overlaps with this stay'),
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
+    );
+  }
+
   Widget _costTypeField() {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -9353,6 +9384,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _inputWidget(_ActivityInput.bookingReference),
         _costTypeField(),
         if (_inputApplies(_ActivityInput.room)) _inputWidget(_ActivityInput.room),
+        if (_usesStayOverlapIgnore) _ignoreOverlapsControl(),
         if (showLinks) _linksEditor(),
         if (_error != null) ...[
           const SizedBox(height: 8),

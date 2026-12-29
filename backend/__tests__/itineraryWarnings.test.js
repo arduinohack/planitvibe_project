@@ -152,6 +152,33 @@ describe('GET /api/plans/:planId/itinerary warnings', () => {
     expect(saved.name).toBe('Earlier lunch');
   });
 
+  test('a checked stay does not mark an activity inside it', async () => {
+    delete process.env.GOOGLE_MAPS_API_KEY;
+    const token = await registerAndLogin('ada-stay-overlap@example.com');
+    const planId = await createPlan(token);
+    await createActivity(token, planId, {
+      type: 'lodging',
+      name: 'Harbor Inn',
+      ignoreOverlaps: true,
+      startTime: '2030-06-01T15:00:00.000Z',
+      endTime: '2030-06-04T11:00:00.000Z',
+    });
+    await createActivity(token, planId, {
+      name: 'Dinner',
+      startTime: '2030-06-02T19:00:00.000Z',
+      endTime: '2030-06-02T21:00:00.000Z',
+    });
+
+    const res = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(named(res.body.events, 'Harbor Inn').overlap).toBe(false);
+    expect(named(res.body.events, 'Dinner').overlap).toBe(false);
+    expect(named(res.body.events, 'Harbor Inn').ignoreOverlaps).toBe(true);
+  });
+
   test('a short gap with Place IDs marks the later activity', async () => {
     process.env.GOOGLE_MAPS_API_KEY = 'test-key';
     axios.get.mockResolvedValue(matrixOk(40 * 60));
