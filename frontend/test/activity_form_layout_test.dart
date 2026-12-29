@@ -1173,6 +1173,91 @@ void main() {
     );
   });
 
+  testWidgets('the type picker shows distinct Activity, Attraction, and Tour icons', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await openCreate(tester);
+
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Activity'),
+        matching: find.byIcon(Icons.local_activity),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Attraction'),
+        matching: find.byIcon(Icons.museum),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Tour'),
+        matching: find.byIcon(Icons.hiking),
+      ),
+      findsOneWidget,
+    );
+
+    final activity = find.widgetWithText(ListTile, 'Activity');
+    await tester.ensureVisible(activity);
+    await tester.tap(activity);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.byIcon(Icons.local_activity),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    final attraction = find.widgetWithText(ListTile, 'Attraction');
+    await tester.ensureVisible(attraction);
+    await tester.tap(attraction);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.byIcon(Icons.museum),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    final tour = find.widgetWithText(ListTile, 'Tour');
+    await tester.ensureVisible(tour);
+    await tester.tap(tour);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.byIcon(Icons.hiking),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-type-selected')),
+        matching: find.byIcon(Icons.museum),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('Activity shows an editable Location field', (tester) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1;

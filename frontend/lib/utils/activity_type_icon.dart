@@ -37,9 +37,11 @@ IconData activityTypeIcon(String type) {
     case 'meal':
       return Icons.restaurant;
     case 'tour':
+      return Icons.hiking;
     case 'activity':
+      return Icons.local_activity;
     case 'attraction':
-      return Icons.attractions;
+      return Icons.museum;
     case 'ceremony':
     case 'reception':
       return Icons.celebration;

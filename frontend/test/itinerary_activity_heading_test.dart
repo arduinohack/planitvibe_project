@@ -18,7 +18,12 @@ void main() {
     expect(activityTypeIcon('drive'), Icons.directions_car);
     expect(activityTypeIcon('car_service'), Icons.local_taxi);
     expect(activityTypeIcon('dining'), Icons.restaurant);
-    expect(activityTypeIcon('tour'), Icons.attractions);
+    expect(activityTypeIcon('tour'), Icons.hiking);
+    expect(activityTypeIcon('activity'), Icons.local_activity);
+    expect(activityTypeIcon('attraction'), Icons.museum);
+    expect(activityTypeIcon('tour'), isNot(activityTypeIcon('activity')));
+    expect(activityTypeIcon('activity'), isNot(activityTypeIcon('attraction')));
+    expect(activityTypeIcon('tour'), isNot(activityTypeIcon('attraction')));
     expect(activityTypeIcon('ceremony'), Icons.celebration);
     expect(activityTypeIcon('shuttle'), Icons.airport_shuttle);
     expect(activityTypeIcon('balloon'), Icons.event);
@@ -64,6 +69,22 @@ void main() {
                 iconTooltip: 'Tour',
               ),
               ItineraryActivityHeading(
+                key: const ValueKey('activity'),
+                dragIndex: 4,
+                narrow: false,
+                name: 'Museum visit',
+                icon: activityTypeIcon('activity'),
+                iconTooltip: 'Activity',
+              ),
+              ItineraryActivityHeading(
+                key: const ValueKey('attraction'),
+                dragIndex: 5,
+                narrow: false,
+                name: 'City museum',
+                icon: activityTypeIcon('attraction'),
+                iconTooltip: 'Attraction',
+              ),
+              ItineraryActivityHeading(
                 key: const ValueKey('boat'),
                 dragIndex: 2,
                 narrow: false,
@@ -102,6 +123,8 @@ void main() {
     expectBetween('Inn', Icons.hotel);
     expectBetween('Harbor sail', Icons.sailing);
     expectBetween('Island ferry', Icons.directions_ferry);
+    expectBetween('Museum visit', Icons.local_activity);
+    expectBetween('City museum', Icons.museum);
     expect(activityTypeIcon('boating'), isNot(activityTypeIcon('ferry')));
 
     final linked = find.widgetWithText(ItineraryActivityHeading, 'Linked tour');
@@ -110,9 +133,13 @@ void main() {
       findsNothing,
     );
     final tourIcon = tester.getCenter(
-      find.descendant(of: linked, matching: find.byIcon(Icons.attractions)),
+      find.descendant(of: linked, matching: find.byIcon(Icons.hiking)),
     );
     final tourName = tester.getCenter(find.text('Linked tour'));
     expect(tourIcon.dx, lessThan(tourName.dx));
+    expect(
+      tester.widget<Icon>(find.descendant(of: linked, matching: find.byIcon(Icons.hiking))).size,
+      24,
+    );
   });
 }
