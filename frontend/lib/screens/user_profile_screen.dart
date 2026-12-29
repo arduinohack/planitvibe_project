@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../api/google_calendar.dart';
 import '../config/config.dart';
 import '../utils/directions_window.dart';
+import '../utils/google_calendar_copy.dart';
 import '../utils/logger.dart';
 import '../providers/user_provider.dart'; // For update
 import '../models/user.dart'; // User model with Address/Preferences
 import '../utils/boat_navigation.dart';
+import '../widgets/google_calendar_privacy.dart';
 import '../widgets/header_stencil.dart';
 import '../widgets/logout_action.dart';
 
@@ -17,7 +21,8 @@ class UserProfileScreen extends StatefulWidget {
   State<UserProfileScreen> createState() => _UserProfileScreenState();
 }
 
-class _UserProfileScreenState extends State<UserProfileScreen> {
+class _UserProfileScreenState extends State<UserProfileScreen>
+    with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>(); // For validation
   late User _currentUser; // Track edited user
   late TextEditingController _firstNameController;
@@ -41,6 +46,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   bool _bufferReady = false;
   bool _isSaving = false;
   bool _hasChanges = false;
+  bool _calendarConnected = false;
+  bool _calendarBusy = false;
+  String? _calendarError;
 
   @override
   void initState() {
@@ -81,7 +89,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     _postVisitController = TextEditingController(
       text: '$_savedPostVisitHours',
     );
+    WidgetsBinding.instance.addObserver(this);
     _loadDirectionsBuffer();
+    _loadCalendarStatus();
     // Set controllers from _currentUser
     _firstNameController = TextEditingController(text: _currentUser.firstName);
     _lastNameController = TextEditingController(text: _currentUser.lastName);
@@ -101,7 +111,70 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadCalendarStatus();
+    }
+  }
+
+  Future<void> _loadCalendarStatus() async {
+    final token = Provider.of<UserProvider>(context, listen: false).token;
+    final status = await fetchGoogleCalendarStatus(token);
+    if (!mounted) return;
+    setState(() {
+      _calendarConnected = status.connected;
+      _calendarError = status.status == 200 ? null : status.error;
+    });
+  }
+
+  Future<void> _connectCalendar() async {
+    setState(() {
+      _calendarBusy = true;
+      _calendarError = null;
+    });
+    final token = Provider.of<UserProvider>(context, listen: false).token;
+    final started = await startGoogleCalendarConnect(token);
+    if (!mounted) return;
+    if (started.status != 200 || started.url == null) {
+      setState(() {
+        _calendarBusy = false;
+        _calendarError = started.error ?? 'Could not start Google Calendar';
+      });
+      return;
+    }
+    final opened = await launchUrl(
+      Uri.parse(started.url!),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!mounted) return;
+    setState(() => _calendarBusy = false);
+    if (!opened) {
+      setState(() => _calendarError = 'Could not open Google Calendar');
+      return;
+    }
+    await _loadCalendarStatus();
+  }
+
+  Future<void> _disconnectCalendar() async {
+    setState(() {
+      _calendarBusy = true;
+      _calendarError = null;
+    });
+    final token = Provider.of<UserProvider>(context, listen: false).token;
+    final result = await disconnectGoogleCalendar(token);
+    if (!mounted) return;
+    setState(() {
+      _calendarBusy = false;
+      _calendarConnected = result.connected;
+      _calendarError = result.status == 200
+          ? null
+          : (result.error ?? 'Could not disconnect Google Calendar');
+    });
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     // Clean up controllers
     _firstNameController.dispose();
     _lastNameController.dispose();
@@ -505,6 +578,43 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                  'Google Calendar',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const GoogleCalendarPrivacyCopy(),
+                const SizedBox(height: 8),
+                Text(
+                  _calendarConnected
+                      ? 'Google Calendar is connected.'
+                      : 'Google Calendar is not connected.',
+                ),
+                if (_calendarError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _calendarError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                if (_calendarConnected)
+                  OutlinedButton(
+                    onPressed: _calendarBusy ? null : _disconnectCalendar,
+                    child: const Text(googleCalendarDisconnectLabel),
+                  )
+                else
+                  FilledButton(
+                    onPressed: _calendarBusy ? null : _connectCalendar,
+                    child: const Text(googleCalendarConnectLabel),
+                  ),
+                TextButton(
+                  onPressed: _calendarBusy ? null : _loadCalendarStatus,
+                  child: const Text('Refresh calendar status'),
                 ),
                 const SizedBox(height: 24),
               ],

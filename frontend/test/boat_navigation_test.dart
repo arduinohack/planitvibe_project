@@ -55,6 +55,22 @@ void main() {
     expect(boatNavigationValue(null), boatNavigationCmap);
   });
 
+  test('an Activity with a Place ID keeps Google driving directions', () {
+    final activity = Activity(
+      planId: 'plan',
+      name: 'Museum visit',
+      type: ActivityType.activity,
+      typeLabel: 'activity',
+      googlePlaceId: placeId,
+      location: 'Louvre',
+    );
+    final uri = activityMapIconUri(activity);
+    expect(uri!.host, 'www.google.com');
+    expect(uri.path, '/maps/dir/');
+    expect(uri.queryParameters['travelmode'], 'driving');
+    expect(uri.queryParameters['destination_place_id'], placeId);
+  });
+
   test('a Drive activity keeps Google driving directions', () {
     final drive = Activity(
       planId: 'plan',

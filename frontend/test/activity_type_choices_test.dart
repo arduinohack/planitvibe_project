@@ -68,6 +68,12 @@ void main() {
     expect(activityTypeFieldSet('walking_or_cycling'), isNot(contains('origin')));
     expect(activityTypeFieldSet('dining'), isNot(contains('origin')));
     expect(activityTypeFieldSet('lodging'), isNot(contains('originTimeZone')));
+    expect(activityTypeFieldSet('activity'), containsAll(['location', 'googlePlaceId']));
+    expect(activityTypeFieldSet('activity'), isNot(contains('links')));
+    expect(activityTypeFieldSet('dining'), containsAll(['location', 'googlePlaceId']));
+    expect(activityTypeFieldSet('custom'), containsAll(['location', 'googlePlaceId']));
+    expect(activityTypeLabel('activity'), 'Activity');
+    expect(choices, contains('activity'));
     expect(activityTypeFieldSet('train'), containsAll([
       'origin',
       'destination',

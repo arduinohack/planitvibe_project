@@ -525,4 +525,36 @@ describe('activityTypeFields', () => {
     expect(fromFlight.destination).toBe('Island');
     expect(fromFlight.originGooglePlaceId).toBeUndefined();
   });
+
+  test('changing to or from activity keeps shared location fields', () => {
+    const dining = {
+      type: 'dining',
+      name: 'Lunch',
+      location: 'Cafe Paris',
+      googlePlaceId: 'place-cafe',
+      startTime: flight.startTime,
+      endTime: flight.endTime,
+    };
+
+    const asActivity = applyTypeChange(dining, 'activity', {});
+    expect(asActivity.type).toBe('activity');
+    expect(asActivity.location).toBe('Cafe Paris');
+    expect(asActivity.googlePlaceId).toBe('place-cafe');
+    expect(asActivity.name).toBe('Lunch');
+
+    const backToDining = applyTypeChange(asActivity, 'dining', {});
+    expect(backToDining.type).toBe('dining');
+    expect(backToDining.location).toBe('Cafe Paris');
+    expect(backToDining.googlePlaceId).toBe('place-cafe');
+
+    const edited = applyTypeChange(asActivity, 'activity', {
+      location: 'Louvre',
+      googlePlaceId: 'place-louvre',
+    });
+    expect(edited.type).toBe('activity');
+    expect(edited.location).toBe('Louvre');
+    expect(edited.googlePlaceId).toBe('place-louvre');
+    expect(specificFieldsFor('activity')).toEqual([]);
+    expect(assertTypeRequirements('activity', {})).toBeNull();
+  });
 });

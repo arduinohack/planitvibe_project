@@ -68,16 +68,20 @@ app.use('/api', require('./middleware/requestLog'));
 // Mount auth routes (e.g., POST /api/auth/login)
 app.use('/api/auth', require('./routes/auth'));
 
+// Google OAuth redirect. No login token. State binds the grant to the user.
+const { callbackRouter, userRouter: googleCalendarUserRouter } = require('./routes/googleCalendar');
+app.use('/api/google-calendar', callbackRouter);
+
 // Per-user settings, including the header stencil. Any logged-in user, only their own record.
 // The older users router stays unmounted; its delete handler is not this API.
 const { settingsRouter } = require('./routes/users');
-app.use('/api/users', authMiddleware, authenticatedLimiter, settingsRouter);
+app.use('/api/users', authMiddleware, authenticatedLimiter, settingsRouter, googleCalendarUserRouter);
 
 // Mount plans routes WITH authMiddleware (protects all /api/plans/*)
 const plansRouter = require('./routes/plans');
 const { planInviteRouter, invitesRouter } = require('./routes/invites');
 const { activityAttachmentRouter, attachmentRouter, planAttachmentRouter } = require('./routes/attachments');
-app.use('/api/plans', authMiddleware, authenticatedLimiter, plansRouter, planAttachmentRouter, planInviteRouter);
+app.use('/api/plans', authMiddleware, authenticatedLimiter, plansRouter, planAttachmentRouter, planInviteRouter, require('./routes/planFreeBusy'));
 app.use('/api/templates', authMiddleware, authenticatedLimiter, require('./routes/templates'));
 const { publicRouter, ownerRouter } = require('./routes/publishedTemplates');
 app.use('/api/public/templates', publicRouter);

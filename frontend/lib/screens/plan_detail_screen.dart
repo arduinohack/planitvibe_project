@@ -53,8 +53,10 @@ import '../widgets/flight_path_map.dart';
 import '../widgets/itinerary_ad_banner.dart';
 import '../widgets/plan_title_image.dart';
 import '../widgets/logout_action.dart';
+import '../utils/google_calendar_copy.dart';
 import 'activity_history_screen.dart';
 import 'chat_screen.dart';
+import 'find_start_dates_screen.dart';
 import 'login_screen.dart';
 import 'plan_people_screen.dart';
 
@@ -138,6 +140,7 @@ enum _ActivityInput {
 /// Type-specific fields. Shared groups always include name, time, cost,
 /// booking reference, and details. These sets add the fields a type keeps.
 const _locationTypes = {
+  'activity',
   'drive',
   'boating',
   'car_service',
@@ -158,6 +161,7 @@ const _locationTypes = {
 };
 
 const _placeIdTypes = {
+  'activity',
   'drive',
   'boating',
   'car_service',
@@ -3833,6 +3837,21 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           'Activity costs: ${formatPlanMoney(_planActualCost(activities))}',
                         ),
                       if (dateLine != null) Text(dateLine),
+                      if (canEditPlan(storedRole))
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      FindStartDatesScreen(plan: shown),
+                                ),
+                              );
+                            },
+                            child: const Text(findGoodStartDatesLabel),
+                          ),
+                        ),
                       Text('State: ${shown.planningState}'),
                       if (shown.basedOnTitle.trim().isNotEmpty)
                         Text(
