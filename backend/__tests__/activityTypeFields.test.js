@@ -578,4 +578,23 @@ describe('activityTypeFields', () => {
     expect(specificFieldsFor('activity')).toEqual([]);
     expect(assertTypeRequirements('activity', {})).toBeNull();
   });
+
+  test('changing to or from activity keeps shared URL links', () => {
+    const links = [{ linkName: 'Menu', linkUrl: 'https://example.com/menu', linkTitle: 'Cafe menu' }];
+    const dining = {
+      type: 'dining',
+      name: 'Lunch',
+      urlLinks: links,
+      startTime: flight.startTime,
+      endTime: flight.endTime,
+    };
+
+    const asActivity = applyTypeChange(dining, 'activity', {});
+    expect(asActivity.type).toBe('activity');
+    expect(asActivity.urlLinks).toEqual(links);
+
+    const backToDining = applyTypeChange(asActivity, 'dining', {});
+    expect(backToDining.type).toBe('dining');
+    expect(backToDining.urlLinks).toEqual(links);
+  });
 });

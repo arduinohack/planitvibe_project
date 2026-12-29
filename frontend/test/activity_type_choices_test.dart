@@ -71,8 +71,8 @@ void main() {
     expect(activityTypeFieldSet('lodging'), contains('ignoreOverlaps'));
     expect(activityTypeFieldSet('cruise'), contains('ignoreOverlaps'));
     expect(activityTypeFieldSet('dining'), isNot(contains('ignoreOverlaps')));
-    expect(activityTypeFieldSet('activity'), containsAll(['location', 'googlePlaceId']));
-    expect(activityTypeFieldSet('activity'), isNot(contains('links')));
+    expect(activityTypeFieldSet('activity'), containsAll(['location', 'googlePlaceId', 'links']));
+    expect(activityTypeFieldSet('dining'), contains('links'));
     expect(activityTypeFieldSet('dining'), containsAll(['location', 'googlePlaceId']));
     expect(activityTypeFieldSet('custom'), containsAll(['location', 'googlePlaceId']));
     expect(activityTypeLabel('activity'), 'Activity');

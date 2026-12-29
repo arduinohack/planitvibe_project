@@ -301,10 +301,9 @@ bool activityTypeOffersPlaceSuggest(String type) {
   return suggestPlaceActivityTypes.contains(type.trim().toLowerCase());
 }
 
-/// Links are shared storage. A plain Activity does not show them.
+/// Links are shared storage. Every stored type, including Activity, shows them.
 bool _typeUsesLinks(String type) {
-  final key = _storedTypeKey(type);
-  return key.isNotEmpty && key != 'activity';
+  return _storedTypeKey(type).isNotEmpty;
 }
 
 class _FieldHint extends StatelessWidget {

@@ -1241,6 +1241,158 @@ void main() {
     expect(find.text('Change\nName'), findsNothing);
   });
 
+  testWidgets('Activity shows URL Links and can add or remove them', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Edit Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          linkTitleFetcher: (url) async => 'Fetched title',
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'Museum visit',
+            type: ActivityType.activity,
+            typeLabel: 'activity',
+            urlLinks: [
+              UrlLink(
+                linkUrl: 'https://example.com/tickets',
+                linkTitle: 'Tickets',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Edit (Activity)'), findsOneWidget);
+    expect(find.text('URL Links'), findsOneWidget);
+    expect(find.text('Tickets'), findsOneWidget);
+    expect(find.text('Add link'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Remove link'));
+    await tester.pump();
+    expect(find.text('Tickets'), findsNothing);
+
+    await tester.tap(find.text('Add link'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('add-link-url')),
+      'https://example.com/guide',
+    );
+    await tester.tap(find.text('Look up title'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('add-link-title')),
+      'Guide',
+    );
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Guide'), findsOneWidget);
+    expect(find.byTooltip('Remove link'), findsOneWidget);
+  });
+
+  testWidgets('a read-only Activity shows links and cannot edit them', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          readOnly: true,
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'Museum visit',
+            type: ActivityType.activity,
+            typeLabel: 'activity',
+            urlLinks: [
+              UrlLink(
+                linkUrl: 'https://example.com/tickets',
+                linkTitle: 'Tickets',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('URL Links'), findsOneWidget);
+    expect(find.text('Tickets'), findsOneWidget);
+    expect(find.text('Add link'), findsNothing);
+    expect(find.byTooltip('Remove link'), findsNothing);
+  });
+
+  testWidgets('changing to or from Activity keeps URL Links', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Edit Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'Lunch',
+            type: ActivityType.dining,
+            typeLabel: 'dining',
+            urlLinks: [
+              UrlLink(
+                linkUrl: 'https://example.com/menu',
+                linkTitle: 'Menu',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Menu'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    final activityType = find.widgetWithText(ListTile, 'Activity');
+    await tester.ensureVisible(activityType);
+    await tester.tap(activityType);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit (Activity)'), findsOneWidget);
+    expect(find.text('URL Links'), findsOneWidget);
+    expect(find.text('Menu'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('activity-type-title')));
+    await tester.pumpAndSettle();
+    final dining = find.widgetWithText(ListTile, 'Dining');
+    await tester.ensureVisible(dining);
+    await tester.tap(dining);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('activity-type-ok')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit (Dining)'), findsOneWidget);
+    expect(find.text('URL Links'), findsOneWidget);
+    expect(find.text('Menu'), findsOneWidget);
+  });
+
   testWidgets('changing to or from Activity keeps Location', (tester) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1;
