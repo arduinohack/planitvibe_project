@@ -39,6 +39,18 @@ const TYPE_ALIASES = {
 
 const ALLOWED_TYPES = new Set([...ACTIVITY_TYPES, 'activity']);
 
+const ACTIVITY_ITEM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['type', 'name', 'location', 'durationMinutes'],
+  properties: {
+    type: { type: 'string' },
+    name: { type: 'string' },
+    location: { type: 'string' },
+    durationMinutes: { type: 'integer' },
+  },
+};
+
 const PLAN_DAY_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -46,18 +58,21 @@ const PLAN_DAY_SCHEMA = {
   properties: {
     activities: {
       type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['type', 'name', 'location', 'durationMinutes'],
-        properties: {
-          type: { type: 'string' },
-          name: { type: 'string' },
-          location: { type: 'string' },
-          durationMinutes: { type: 'integer' },
-        },
-      },
+      items: ACTIVITY_ITEM_SCHEMA,
     },
+  },
+};
+
+const PLAN_DAY_REFINE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['activities', 'startTime'],
+  properties: {
+    activities: {
+      type: 'array',
+      items: ACTIVITY_ITEM_SCHEMA,
+    },
+    startTime: { type: 'string' },
   },
 };
 
@@ -157,7 +172,46 @@ function planDayPrompt(plan, activities, description) {
   return lines.join('\n');
 }
 
-async function askPlanDayModel(prompt, apiKey, context) {
+function planDayRefinePrompt(plan, existing, proposed, instruction, startTime) {
+  const lines = [
+    'You update a proposed day of activities. Return JSON only.',
+    'activities is the updated sequence in visit order.',
+    'Each item has type, name, location, and durationMinutes.',
+    `type is one of: activity, ${ACTIVITY_TYPES.join(', ')}.`,
+    'durationMinutes is a whole number of minutes.',
+    'location is place text. Do not invent a Google Place ID.',
+    'Apply the instruction to the current proposed list.',
+    'startTime is the ISO-8601 start of the first activity.',
+    'If the instruction changes the start, set startTime to the new start. Otherwise repeat the current start.',
+    'Do not change or repeat activities that are already on the plan unless the instruction asks to go there.',
+    '',
+    `Plan: ${clip(plan && plan.name, 120)}`,
+    `Destination: ${clip(plan && plan.destination, 120)}`,
+    `Time zone: ${clip(plan && plan.timeZone, 80)}`,
+    'Existing activities (name | type | location):',
+  ];
+  const stored = (existing || []).slice(0, 80).map((activity) => [
+    clip(activity.name, 80),
+    clip(activity.type, 40),
+    clip(activity.location, 80),
+  ].join(' | '));
+  if (!stored.length) lines.push('(none)');
+  else lines.push(...stored);
+  lines.push('', 'Current proposed activities (type | name | location | durationMinutes):');
+  const current = (proposed || []).map((activity) => [
+    clip(activity.type, 40),
+    clip(activity.name, 80),
+    clip(activity.location, 80),
+    String(activity.durationMinutes),
+  ].join(' | '));
+  if (!current.length) lines.push('(none)');
+  else lines.push(...current);
+  lines.push('', `Current start: ${clip(startTime, 40) || '(none)'}`);
+  lines.push('', `Instruction: ${instruction}`);
+  return lines.join('\n');
+}
+
+async function askPlanDayModel(prompt, apiKey, context, schema, schemaName) {
   const key = typeof apiKey === 'string' ? apiKey.trim() : '';
   if (!key) return { ok: false, error: NOT_CONFIGURED };
   try {
@@ -169,9 +223,9 @@ async function askPlanDayModel(prompt, apiKey, context) {
         text: {
           format: {
             type: 'json_schema',
-            name: 'plan_day',
+            name: schemaName || 'plan_day',
             strict: true,
-            schema: PLAN_DAY_SCHEMA,
+            schema: schema || PLAN_DAY_SCHEMA,
           },
         },
       },
@@ -289,6 +343,88 @@ async function proposePlanDay({ plan, description, aiClient, userId }) {
   };
 }
 
+function refinedStart(modelStart, requestedStart, fallbackStart) {
+  const fromModel = parseStart(modelStart);
+  if (fromModel.date) return fromModel.date.toISOString();
+  const fromRequest = parseStart(requestedStart);
+  if (fromRequest.date) return fromRequest.date.toISOString();
+  return fallbackStart;
+}
+
+// Refine does not write activities. It sends the current proposed list and one
+// instruction, then returns a replacement list. A successful server-key call
+// deducts 1 credit. A failed call costs nothing.
+async function refinePlanDay({ plan, instruction, activities, startTime, aiClient, userId }) {
+  const planId = String(plan && plan._id || '');
+  const usage = {
+    userId: String(userId || ''),
+    planId,
+    feature: 'planDay',
+    aiClient,
+  };
+  const reviewed = reviewedActivities(activities);
+  if (reviewed.error) return { status: 400, message: reviewed.error };
+
+  const modelKey = apiKeyFromClient(aiClient);
+  if (!modelKey) return { status: 503, message: NOT_CONFIGURED };
+
+  const serverCharge = usesServerKey(aiClient);
+  if (serverCharge) {
+    const balance = await getBalance(userId);
+    if (balance < PLAN_DAY_CREDIT_COST) {
+      await noteInsufficient(userId, planId);
+      return { status: 402, message: INSUFFICIENT_MESSAGE };
+    }
+  }
+
+  const existing = await Event.find({ planId })
+    .select('name type location startTime endTime eventNum')
+    .lean();
+  existing.sort(compareStoredOrder);
+
+  const asked = await askPlanDayModel(
+    planDayRefinePrompt(plan, existing, reviewed.activities, instruction, startTime),
+    modelKey,
+    { userId, planId },
+    PLAN_DAY_REFINE_SCHEMA,
+    'plan_day_refine',
+  );
+  const next = asked.ok ? proposedActivities(asked.parsed) : [];
+  if (!next.length) {
+    await logModelAttempt(usage, {
+      aiClient,
+      data: asked.data,
+      fallbackModel: XAI_MODEL,
+      success: false,
+      error: asked.error || UNREADABLE,
+      secret: modelKey,
+    });
+    return { status: 502, message: UNREADABLE };
+  }
+
+  if (serverCharge) {
+    const paid = await deduct(userId, PLAN_DAY_CREDIT_COST);
+    if (!paid.ok) {
+      await noteInsufficient(userId, planId);
+      return { status: 402, message: INSUFFICIENT_MESSAGE };
+    }
+  }
+
+  await logModelAttempt(usage, {
+    aiClient,
+    data: asked.data,
+    fallbackModel: XAI_MODEL,
+    success: true,
+    secret: modelKey,
+  });
+  const fallbackStart = await defaultPlanDayStart(planId);
+  return {
+    status: 200,
+    activities: next,
+    defaultStart: refinedStart(asked.parsed && asked.parsed.startTime, startTime, fallbackStart),
+  };
+}
+
 function reviewedActivities(raw) {
   if (!Array.isArray(raw)) return { error: 'Activities must be a list' };
   if (!raw.length) return { error: 'Choose at least one activity' };
@@ -376,6 +512,7 @@ module.exports = {
   PLAN_DAY_CREDIT_COST,
   DESCRIPTION_MAX,
   proposePlanDay,
+  refinePlanDay,
   insertPlanDay,
   proposedActivities,
 };

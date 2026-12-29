@@ -3504,6 +3504,78 @@ class PlanProvider extends ChangeNotifier {
     }
   }
 
+  /// POST /api/plans/:planId/plan-day/refine. Returns an updated sequence and does not save.
+  Future<PlanDayProposal> refinePlanDay({
+    required String planId,
+    required String instruction,
+    required List<PlanDayActivity> activities,
+    required DateTime? startTime,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const PlanDayProposal(status: 401);
+      }
+      final response = await http.post(
+        Uri.parse(
+          backendBaseUrl + apiPlanDayRefine.replaceAll('{planId}', planId),
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({
+          'instruction': instruction.trim(),
+          'activities': [for (final activity in activities) activity.toJson()],
+          if (startTime != null) 'startTime': startTime.toUtc().toIso8601String(),
+        }),
+      );
+      if (response.statusCode != 200) {
+        return PlanDayProposal(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body) ?? 'Could not plan this day',
+        );
+      }
+      final data = json.decode(response.body);
+      if (data is! Map || data['activities'] is! List) {
+        return const PlanDayProposal(
+          status: 200,
+          error: 'Could not plan this day',
+        );
+      }
+      final next = <PlanDayActivity>[];
+      for (final item in data['activities'] as List) {
+        if (item is! Map) continue;
+        final name = (item['name'] ?? '').toString().trim();
+        final minutes = item['durationMinutes'];
+        if (name.isEmpty || minutes is! num) continue;
+        next.add(
+          PlanDayActivity(
+            type: (item['type'] ?? 'activity').toString().trim(),
+            name: name,
+            location: (item['location'] ?? '').toString().trim(),
+            durationMinutes: minutes.round(),
+          ),
+        );
+      }
+      if (next.isEmpty) {
+        return const PlanDayProposal(
+          status: 200,
+          error: 'Could not plan this day',
+        );
+      }
+      final startText = (data['defaultStart'] ?? '').toString().trim();
+      return PlanDayProposal(
+        status: 200,
+        activities: next,
+        defaultStart: startText.isEmpty ? null : DateTime.tryParse(startText)?.toUtc(),
+      );
+    } catch (e) {
+      logger.e('Error refining a planned day: $e');
+      return const PlanDayProposal(error: 'Could not plan this day');
+    }
+  }
+
   /// POST /api/plans/:planId/plan-day/insert. Creates the accepted activities.
   Future<PlanDayInsertResult> insertPlanDay({
     required String planId,

@@ -48,6 +48,50 @@ function mockModel(fields) {
   });
 }
 
+function mockModels(payloads) {
+  let index = 0;
+  axios.post.mockImplementation((url) => {
+    if (url === XAI_ENDPOINT) {
+      const fields = payloads[Math.min(index, payloads.length - 1)];
+      index += 1;
+      return Promise.resolve(modelPayload(fields));
+    }
+    return Promise.resolve({ status: 500, data: {} });
+  });
+}
+
+function refinedDay() {
+  return {
+    startTime: '2026-10-28T10:00:00.000Z',
+    activities: [
+      {
+        type: 'train',
+        name: 'Train to Featherdale',
+        location: 'Sydney',
+        durationMinutes: 45,
+      },
+      {
+        type: 'attraction',
+        name: 'Featherdale Wildlife Park',
+        location: 'Doonside',
+        durationMinutes: 90,
+      },
+      {
+        type: 'dining',
+        name: 'Lunch after Featherdale',
+        location: 'Doonside',
+        durationMinutes: 60,
+      },
+      {
+        type: 'walking_or_cycling',
+        name: 'Walk at Three Sisters',
+        location: 'Katoomba',
+        durationMinutes: 60,
+      },
+    ],
+  };
+}
+
 function xaiCalls() {
   return axios.post.mock.calls.filter((call) => call[0] === XAI_ENDPOINT);
 }
@@ -409,5 +453,152 @@ describe('Plan a day', () => {
     expect(inserted.status).toBe(201);
     expect(new Date(inserted.body.activities[0].startTime).toISOString()).toBe('2026-10-28T09:00:00.000Z');
     expect(new Date(inserted.body.activities[0].endTime).toISOString()).toBe('2026-10-28T09:20:00.000Z');
+  });
+
+  test('a refinement returns an updated list and charges one credit', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-refine@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 3);
+    const hotel = await addHotel(owner.token, planId);
+    mockModels([
+      proposedDay(),
+      refinedDay(),
+    ]);
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(proposed.status).toBe(200);
+    expect(await getBalance(owner.userId)).toBe(2);
+
+    const missing = await request(app)
+      .post(`/api/plans/${planId}/plan-day/refine`)
+      .set(bearer(owner.token))
+      .send({ activities: proposed.body.activities });
+    expect(missing.status).toBe(400);
+    expect(missing.body.message).toBe('Instruction is required');
+
+    const refined = await request(app)
+      .post(`/api/plans/${planId}/plan-day/refine`)
+      .set(bearer(owner.token))
+      .send({
+        instruction: 'make the park 90 minutes and add lunch after Featherdale, start an hour later',
+        activities: proposed.body.activities,
+        startTime: proposed.body.defaultStart,
+      });
+    expect(refined.status).toBe(200);
+    expect(refined.body.activities).toEqual(refinedDay().activities);
+    expect(refined.body.defaultStart).toBe('2026-10-28T10:00:00.000Z');
+    expect(await Event.countDocuments({ planId })).toBe(1);
+    const stored = await Event.findById(hotel._id).lean();
+    expect(stored.name).toBe('Shangri-La Sydney');
+    expect(new Date(stored.endTime).toISOString()).toBe('2026-10-28T09:00:00.000Z');
+    expect(await getBalance(owner.userId)).toBe(1);
+    const calls = xaiCalls();
+    expect(calls).toHaveLength(2);
+    expect(calls[1][1].model).toBe('grok-4.7');
+    expect(calls[1][1].input).toContain('Featherdale Wildlife Park');
+    expect(calls[1][1].input).toContain('make the park 90 minutes and add lunch after Featherdale, start an hour later');
+    expect(calls[1][1].input).toContain('2026-10-28T09:00:00.000Z');
+    expect(calls[1][1].text.format.name).toBe('plan_day_refine');
+
+    const inserted = await request(app)
+      .post(`/api/plans/${planId}/plan-day/insert`)
+      .set(bearer(owner.token))
+      .send({
+        startTime: refined.body.defaultStart,
+        activities: refined.body.activities.slice(0, 2),
+      });
+    expect(inserted.status).toBe(201);
+    expect(inserted.body.activities).toHaveLength(2);
+    expect(inserted.body.activities[0].name).toBe('Train to Featherdale');
+    expect(inserted.body.activities[1].durationMinutes).toBe(90);
+    expect(await getBalance(owner.userId)).toBe(1);
+    expect(await Event.countDocuments({ planId })).toBe(3);
+  });
+
+  test('a failed refinement does not deduct a credit', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-refine-fail@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    mockModels([
+      proposedDay(),
+      { activities: [], startTime: '' },
+    ]);
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(proposed.status).toBe(200);
+    expect(await getBalance(owner.userId)).toBe(1);
+
+    const failed = await request(app)
+      .post(`/api/plans/${planId}/plan-day/refine`)
+      .set(bearer(owner.token))
+      .send({
+        instruction: 'make the park 90 minutes',
+        activities: proposed.body.activities,
+        startTime: proposed.body.defaultStart,
+      });
+    expect(failed.status).toBe(502);
+    expect(failed.body.message).toBe('Could not plan this day');
+    expect(await getBalance(owner.userId)).toBe(1);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+    expect(xaiCalls()).toHaveLength(2);
+  });
+
+  test('a refinement with no credits returns 402 and skips the model', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-refine-credits@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 1);
+    mockModel(proposedDay());
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(proposed.status).toBe(200);
+    expect(await getBalance(owner.userId)).toBe(0);
+    expect(xaiCalls()).toHaveLength(1);
+
+    const blocked = await request(app)
+      .post(`/api/plans/${planId}/plan-day/refine`)
+      .set(bearer(owner.token))
+      .send({
+        instruction: 'make the park 90 minutes',
+        activities: proposed.body.activities,
+      });
+    expect(blocked.status).toBe(402);
+    expect(blocked.body).toEqual({ message: 'Insufficient AI credits' });
+    expect(xaiCalls()).toHaveLength(1);
+    expect(await getBalance(owner.userId)).toBe(0);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
+  test('a guest cannot refine a planned day', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-refine-guest@example.com', 'Ada');
+    const guest = await registerAndLogin('gus-plan-day-refine@example.com', 'Gus');
+    const planId = await createPlan(owner.token);
+    await setCredits(guest.userId, 5);
+    await acceptRole(owner.token, guest.token, planId, 'gus-plan-day-refine@example.com', 'Guest');
+
+    const denied = await request(app)
+      .post(`/api/plans/${planId}/plan-day/refine`)
+      .set(bearer(guest.token))
+      .send({
+        instruction: 'make the park 90 minutes',
+        activities: proposedDay().activities,
+      });
+    expect(denied.status).toBe(403);
+    expect(denied.body.message).toBe('Only Owner or Collaborator can plan a day');
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(await getBalance(guest.userId)).toBe(5);
+    expect(await Event.countDocuments({ planId })).toBe(0);
   });
 });

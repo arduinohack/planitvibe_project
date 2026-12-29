@@ -4920,6 +4920,7 @@ class _PlanDaySheet extends StatefulWidget {
 
 class _PlanDaySheetState extends State<_PlanDaySheet> {
   final _descriptionController = TextEditingController();
+  final _followUpController = TextEditingController();
   final List<_PlanDayReviewItem> _items = [];
   var _loading = false;
   String? _error;
@@ -4928,6 +4929,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   @override
   void dispose() {
     _descriptionController.dispose();
+    _followUpController.dispose();
     _clearItems();
     super.dispose();
   }
@@ -5019,6 +5021,96 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
         );
       }
     });
+  }
+
+  void _showProposal(PlanDayProposal result) {
+    setState(() {
+      _loading = false;
+      _error = null;
+      _startTime = result.defaultStart ?? _startTime;
+      _clearItems();
+      for (final activity in result.activities) {
+        final type = activityTypes.contains(activity.type)
+            ? activity.type
+            : 'activity';
+        _items.add(
+          _PlanDayReviewItem(
+            type: type,
+            location: activity.location,
+            name: activity.name,
+            durationMinutes: activity.durationMinutes,
+          ),
+        );
+      }
+    });
+  }
+
+  List<PlanDayActivity>? _currentProposal() {
+    final current = <PlanDayActivity>[];
+    for (final item in _items) {
+      final name = item.name.text.trim();
+      final minutes = int.tryParse(item.duration.text.trim());
+      if (name.isEmpty || minutes == null || minutes < 0) return null;
+      current.add(
+        PlanDayActivity(
+          type: item.type,
+          name: name,
+          location: item.location,
+          durationMinutes: minutes,
+        ),
+      );
+    }
+    return current;
+  }
+
+  Future<void> _refine() async {
+    if (_loading || _items.isEmpty) return;
+    final instruction = _followUpController.text.trim();
+    if (instruction.isEmpty) {
+      setState(() => _error = 'Enter an adjustment');
+      return;
+    }
+    final current = _currentProposal();
+    if (current == null || current.isEmpty) {
+      setState(() => _error = 'Each activity needs a name and duration');
+      return;
+    }
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final result = await planProvider.refinePlanDay(
+      planId: widget.planId,
+      instruction: instruction,
+      activities: current,
+      startTime: _startTime,
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    if (result.status == 401) {
+      Navigator.pop(context, 'unauthorized');
+      return;
+    }
+    if (result.status == 402) {
+      await showPlusUpgradeDialog(
+        context,
+        message: result.error ?? 'Upgrade to Plus to use AI.',
+        token: userProvider.token,
+      );
+      setState(() => _loading = false);
+      return;
+    }
+    if (result.status != 200 || result.activities.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = result.error ?? 'Could not plan this day';
+      });
+      return;
+    }
+    _followUpController.clear();
+    _showProposal(result);
   }
 
   Future<void> _pickStart() async {
@@ -5143,6 +5235,24 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
               const SizedBox(height: 8),
               for (var index = 0; index < _items.length; index++)
                 _reviewRow(index),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _followUpController,
+                decoration: const InputDecoration(
+                  hintText: 'Adjust the plan…',
+                ),
+                minLines: 1,
+                maxLines: 3,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _refine(),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _loading ? null : _refine,
+                  child: const Text('Adjust'),
+                ),
+              ),
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
