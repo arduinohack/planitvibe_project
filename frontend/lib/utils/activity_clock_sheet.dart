@@ -41,12 +41,23 @@ ActivityTimeDraft openActivityTimes({
   );
 }
 
+int? _nonNegativeMinutes(int? minutes) {
+  if (minutes == null) return null;
+  return minutes < 0 ? 0 : minutes;
+}
+
+int _minutesBetween(DateTime start, DateTime end) {
+  final minutes = end.difference(start).inMinutes;
+  return minutes < 0 ? 0 : minutes;
+}
+
 /// The field edited last drives the others.
 ///
-/// A start or end edit keeps the other clock and sets duration to
-/// end − start. A start edit with no end keeps the duration and sets
-/// end to start + duration. A duration edit keeps the start and sets
-/// end to start + duration.
+/// A start edit keeps a known duration and moves the end to
+/// start + duration. A start edit with no duration keeps the end and
+/// sets duration to end − start. An end edit keeps the start and sets
+/// duration to end − start. A duration edit keeps the start and sets
+/// end to start + duration. Duration is never negative.
 ActivityTimeDraft recalculateActivityTimes({
   required ActivityTimeDraft current,
   required ActivityTimeEdit edited,
@@ -58,19 +69,20 @@ ActivityTimeDraft recalculateActivityTimes({
     case ActivityTimeEdit.start:
       final nextStart = _utc(start ?? current.start);
       final keptEnd = _utc(current.end);
-      if (nextStart != null && keptEnd != null) {
-        return ActivityTimeDraft(
-          start: nextStart,
-          end: keptEnd,
-          durationMinutes: keptEnd.difference(nextStart).inMinutes,
-        );
-      }
-      final minutes = current.durationMinutes;
+      final minutes = _nonNegativeMinutes(current.durationMinutes);
       if (nextStart != null && minutes != null) {
         return ActivityTimeDraft(
           start: nextStart,
           end: nextStart.add(Duration(minutes: minutes)),
           durationMinutes: minutes,
+        );
+      }
+      if (nextStart != null && keptEnd != null) {
+        final kept = keptEnd.isBefore(nextStart) ? nextStart : keptEnd;
+        return ActivityTimeDraft(
+          start: nextStart,
+          end: kept,
+          durationMinutes: _minutesBetween(nextStart, kept),
         );
       }
       return ActivityTimeDraft(
@@ -81,9 +93,9 @@ ActivityTimeDraft recalculateActivityTimes({
     case ActivityTimeEdit.end:
       final kept = _utc(current.start);
       final nextEnd = _utc(end ?? current.end);
-      int? minutes = current.durationMinutes;
+      int? minutes = _nonNegativeMinutes(current.durationMinutes);
       if (kept != null && nextEnd != null) {
-        minutes = nextEnd.difference(kept).inMinutes;
+        minutes = _minutesBetween(kept, nextEnd);
       }
       return ActivityTimeDraft(
         start: kept,
@@ -92,7 +104,7 @@ ActivityTimeDraft recalculateActivityTimes({
       );
     case ActivityTimeEdit.duration:
       final kept = _utc(current.start);
-      final minutes = durationMinutes;
+      final minutes = _nonNegativeMinutes(durationMinutes);
       if (kept != null && minutes != null) {
         return ActivityTimeDraft(
           start: kept,

@@ -6679,6 +6679,11 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     final hours = hoursText.isEmpty ? 0 : int.parse(hoursText);
     final minutes = minutesText.isEmpty ? 0 : int.parse(minutesText);
     final total = hours * 60 + minutes;
+    if (total < 0) {
+      _setDurationFields(0);
+      _onDurationChanged('0');
+      return;
+    }
     _durationController.text = '$total';
     _onDurationChanged('$total');
   }

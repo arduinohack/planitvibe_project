@@ -455,4 +455,45 @@ describe('activity start, end, and duration', () => {
     expect(iso(itinerary.body.events[2].startTime)).toBe('2026-07-03T08:00:00.000Z');
     expect(iso(itinerary.body.events[0].endTime)).toBe('2026-07-03T11:00:00.000Z');
   });
+
+  test('moving start with the same duration stores the moved end in UTC', async () => {
+    const token = await registerAndLogin('start-moves-end@example.com');
+    const planId = await createPlan(token);
+
+    const created = await request(app)
+      .post('/api/activities')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Walk',
+        type: 'tour',
+        planId,
+        startTime: '2026-07-01T10:00:00.000Z',
+        endTime: '2026-07-01T11:30:00.000Z',
+        durationMinutes: 90,
+      });
+    expect(created.status).toBe(201);
+
+    const moved = await request(app)
+      .put(`/api/activities/${created.body._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        startTime: '2026-07-01T12:00:00.000Z',
+        endTime: '2026-07-01T13:30:00.000Z',
+        durationMinutes: 90,
+      });
+    expect(moved.status).toBe(200);
+    expect(iso(moved.body.startTime)).toBe('2026-07-01T12:00:00.000Z');
+    expect(iso(moved.body.endTime)).toBe('2026-07-01T13:30:00.000Z');
+    expect(moved.body.durationMinutes).toBe(90);
+
+    const negative = await request(app)
+      .put(`/api/activities/${created.body._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ durationMinutes: -15 });
+    expect(negative.status).toBe(400);
+    const stored = await Event.findById(created.body._id).lean();
+    expect(iso(stored.startTime)).toBe('2026-07-01T12:00:00.000Z');
+    expect(iso(stored.endTime)).toBe('2026-07-01T13:30:00.000Z');
+    expect(stored.durationMinutes).toBe(90);
+  });
 });

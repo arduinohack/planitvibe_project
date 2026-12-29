@@ -36,8 +36,8 @@ void main() {
       start: start.add(const Duration(hours: 1)),
     );
     expect(movedStart.start, DateTime.utc(2026, 11, 4, 14, 24));
-    expect(movedStart.end, opened.end);
-    expect(movedStart.durationMinutes, 11);
+    expect(movedStart.end, DateTime.utc(2026, 11, 4, 15, 35));
+    expect(movedStart.durationMinutes, 71);
 
     final movedEnd = recalculateActivityTimes(
       current: movedStart,
@@ -58,7 +58,24 @@ void main() {
     expect(movedDuration.end, DateTime.utc(2026, 11, 4, 14, 54));
   });
 
-  test('editing the start updates the duration and keeps the end', () {
+  test('editing the start keeps a known duration and moves the end', () {
+    final end = start.add(const Duration(minutes: 71));
+    final current = ActivityTimeDraft(
+      start: start,
+      end: end,
+      durationMinutes: 71,
+    );
+    final next = recalculateActivityTimes(
+      current: current,
+      edited: ActivityTimeEdit.start,
+      start: start.add(const Duration(hours: 1)),
+    );
+    expect(next.start, DateTime.utc(2026, 11, 4, 14, 24));
+    expect(next.end, DateTime.utc(2026, 11, 4, 15, 35));
+    expect(next.durationMinutes, 71);
+  });
+
+  test('editing the start with no duration keeps the end and stays non-negative', () {
     final end = start.add(const Duration(minutes: 71));
     final current = ActivityTimeDraft(start: start, end: end);
     final next = recalculateActivityTimes(
@@ -67,8 +84,8 @@ void main() {
       start: start.add(const Duration(hours: 1)),
     );
     expect(next.start, DateTime.utc(2026, 11, 4, 14, 24));
-    expect(next.end, end);
-    expect(next.durationMinutes, 11);
+    expect(next.end, DateTime.utc(2026, 11, 4, 14, 24));
+    expect(next.durationMinutes, 0);
   });
 
   test('editing the start sets the end when only a duration is known', () {
@@ -83,7 +100,7 @@ void main() {
     expect(next.end, DateTime.utc(2026, 11, 4, 15, 35));
   });
 
-  test('editing the end keeps the start when the end is earlier', () {
+  test('editing the end keeps the start and duration stays non-negative', () {
     final current = ActivityTimeDraft(
       start: start,
       end: start.add(const Duration(hours: 1)),
@@ -95,7 +112,33 @@ void main() {
       end: start.subtract(const Duration(minutes: 15)),
     );
     expect(next.start, start);
-    expect(next.durationMinutes, -15);
+    expect(next.end, start.subtract(const Duration(minutes: 15)));
+    expect(next.durationMinutes, 0);
+  });
+
+  test('editing duration still moves the end and rejects a negative value', () {
+    final current = ActivityTimeDraft(
+      start: start,
+      end: start.add(const Duration(hours: 1)),
+      durationMinutes: 60,
+    );
+    final moved = recalculateActivityTimes(
+      current: current,
+      edited: ActivityTimeEdit.duration,
+      durationMinutes: 30,
+    );
+    expect(moved.start, start);
+    expect(moved.durationMinutes, 30);
+    expect(moved.end, start.add(const Duration(minutes: 30)));
+
+    final clamped = recalculateActivityTimes(
+      current: current,
+      edited: ActivityTimeEdit.duration,
+      durationMinutes: -15,
+    );
+    expect(clamped.start, start);
+    expect(clamped.durationMinutes, 0);
+    expect(clamped.end, start);
   });
 
   test('zone fallback uses the place, then the prior end, then the plan', () {
