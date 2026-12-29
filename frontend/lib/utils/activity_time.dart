@@ -127,16 +127,81 @@ String zoneAbbreviation(DateTime instant, String zone) {
   return zoneDaylightLabel(instant, zone);
 }
 
+DateTime _calendarDay(int year, int month, int day) {
+  return DateTime.utc(year, month, day);
+}
+
+/// Calendar date [months] after [day]. A day past the target month's end
+/// stays on that month's last day.
+DateTime addCalendarMonths(DateTime day, int months) {
+  final total = day.month - 1 + months;
+  final year = day.year + total ~/ 12;
+  final month = total % 12 + 1;
+  final lastDay = DateTime.utc(year, month + 1, 0).day;
+  final clamped = day.day > lastDay ? lastDay : day.day;
+  return DateTime.utc(year, month, clamped);
+}
+
+/// True when the calendar date is more than 12 months after today in
+/// [planTimeZone]. An empty plan zone uses [deviceTimeZone], then the device
+/// local date. [now] defaults to the current instant. Past dates and dates
+/// 12 months or less ahead stay false.
+bool dateMoreThanTwelveMonthsAhead({
+  required int year,
+  required int month,
+  required int day,
+  String planTimeZone = '',
+  String? deviceTimeZone,
+  DateTime? now,
+}) {
+  final plan = planTimeZone.trim();
+  final zone = plan.isNotEmpty ? plan : (deviceTimeZone ?? '').trim();
+  final instant = (now ?? DateTime.now()).toUtc();
+  final int todayYear;
+  final int todayMonth;
+  final int todayDay;
+  if (zone.isEmpty) {
+    final local = instant.toLocal();
+    todayYear = local.year;
+    todayMonth = local.month;
+    todayDay = local.day;
+  } else {
+    final clock = clockInZone(instant, zone);
+    todayYear = clock.year;
+    todayMonth = clock.month;
+    todayDay = clock.day;
+  }
+  final today = _calendarDay(todayYear, todayMonth, todayDay);
+  final shown = _calendarDay(year, month, day);
+  return shown.isAfter(addCalendarMonths(today, 12));
+}
+
+String twoDigitYear(int year) => (year % 100).toString().padLeft(2, '0');
+
 /// Wall clock in [zone] as m/d plus the plan clock. A missing instant is "not set".
 /// Omitted [timeFormat] stays 24-hour so existing labels keep their digits.
+/// A date more than 12 months after today in [planTimeZone] adds /yy.
+/// An empty [planTimeZone] uses [zone] for that check.
 String itineraryClockLabel(
   DateTime? instant,
   String zone, {
   String timeFormat = '24',
+  String planTimeZone = '',
+  DateTime? now,
 }) {
   if (instant == null) return 'not set';
   final clock = clockInZone(instant, zone);
-  return '${clock.month}/${clock.day} ${formatClock(clock.hour, clock.minute, timeFormat)}';
+  final checkZone = planTimeZone.trim().isEmpty ? zone : planTimeZone;
+  final date = dateMoreThanTwelveMonthsAhead(
+    year: clock.year,
+    month: clock.month,
+    day: clock.day,
+    planTimeZone: checkZone,
+    now: now,
+  )
+      ? '${clock.month}/${clock.day}/${twoDigitYear(clock.year)}'
+      : '${clock.month}/${clock.day}';
+  return '$date ${formatClock(clock.hour, clock.minute, timeFormat)}';
 }
 
 List<String> activityZoneOptions(String selected) {
@@ -236,8 +301,10 @@ String planClockButtonLabel(
   DateTime? instant,
   String zone, {
   String timeFormat = '24',
+  String planTimeZone = '',
+  DateTime? now,
 }) {
   if (instant == null) return 'Choose date and time';
   final named = zone.trim().isEmpty ? 'UTC' : zone.trim();
-  return '${itineraryClockLabel(instant, named, timeFormat: timeFormat)} ${zoneDaylightLabel(instant, named)}';
+  return '${itineraryClockLabel(instant, named, timeFormat: timeFormat, planTimeZone: planTimeZone, now: now)} ${zoneDaylightLabel(instant, named)}';
 }

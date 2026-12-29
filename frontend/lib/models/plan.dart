@@ -212,9 +212,25 @@ String _weekdayAbbreviation(String dayKey) {
   return _weekdayAbbreviations[_ymdDate(dayKey).weekday - 1];
 }
 
-String _dayMonthLabel(String dayKey) {
+String _dayMonthLabel(
+  String dayKey, {
+  String planTimeZone = '',
+  String? deviceTimeZone,
+  DateTime? now,
+}) {
   final date = _ymdDate(dayKey);
-  return '${date.day}-${_monthAbbreviations[date.month - 1]}';
+  final label = '${date.day}-${_monthAbbreviations[date.month - 1]}';
+  if (!dateMoreThanTwelveMonthsAhead(
+    year: date.year,
+    month: date.month,
+    day: date.day,
+    planTimeZone: planTimeZone,
+    deviceTimeZone: deviceTimeZone,
+    now: now,
+  )) {
+    return label;
+  }
+  return '$label-${twoDigitYear(date.year)}';
 }
 
 /// Day headers for an itinerary and the PDF. The first activity that has a
@@ -222,15 +238,18 @@ String _dayMonthLabel(String dayKey) {
 /// own zone, and the gap is kept, so six days later is Day 7. The same
 /// calendar day keeps that number and does not repeat the header. A dated
 /// label is `Day 1 · Mon 20-Oct`: the English weekday and the calendar date,
-/// with no leading zero and a three-letter month. Each date uses the matching
-/// entry in [locationTimeZones] when that entry is non-empty, and
+/// with no leading zero and a three-letter month. A date more than 12 months
+/// after today in [planTimeZone] adds -yy, such as `15-Mar-27`. Each date uses
+/// the matching entry in [locationTimeZones] when that entry is non-empty, and
 /// [planTimeZone] otherwise. An empty zone uses [deviceTimeZone], then the
 /// device zone. An activity with no start stays `Day 1` until a date exists.
+/// [now] defaults to the current instant.
 List<String?> planItineraryDayHeaders(
   List<DateTime?> starts, {
   String planTimeZone = '',
   String? deviceTimeZone,
   List<String>? locationTimeZones,
+  DateTime? now,
 }) {
   final headers = List<String?>.filled(starts.length, null);
   final dayKeys = <String?>[
@@ -262,7 +281,7 @@ List<String?> planItineraryDayHeaders(
         : _dayNumber(dayKey, origin);
     headers[index] = dayKey == null
         ? 'Day $number'
-        : 'Day $number · ${_weekdayAbbreviation(dayKey)} ${_dayMonthLabel(dayKey)}';
+        : 'Day $number · ${_weekdayAbbreviation(dayKey)} ${_dayMonthLabel(dayKey, planTimeZone: planTimeZone, deviceTimeZone: deviceTimeZone, now: now)}';
   }
   return headers;
 }
@@ -294,6 +313,7 @@ List<PlanItineraryDay> planItinerarySpan({
   String planTimeZone = '',
   String? deviceTimeZone,
   List<String>? locationTimeZones,
+  DateTime? now,
 }) {
   String? keyAt(int index, DateTime? instant) {
     return _itineraryDayKey(
@@ -338,7 +358,7 @@ List<PlanItineraryDay> planItinerarySpan({
         number: number,
         dayKey: key,
         label:
-            'Day $number · ${_weekdayAbbreviation(key)} ${_dayMonthLabel(key)}',
+            'Day $number · ${_weekdayAbbreviation(key)} ${_dayMonthLabel(key, planTimeZone: planTimeZone, deviceTimeZone: deviceTimeZone, now: now)}',
       ),
     );
     cursor = DateTime.utc(cursor.year, cursor.month, cursor.day + 1);

@@ -224,6 +224,33 @@ void main() {
     expect(indexes[5], isEmpty);
   });
 
+  test('a day more than 12 months ahead shows dd-mmm-yy', () {
+    final now = DateTime.utc(2026, 12, 29, 12);
+    expect(
+      planItineraryDayHeaders(
+        [DateTime.utc(2027, 12, 29, 9)],
+        planTimeZone: 'UTC',
+        now: now,
+      ),
+      ['Day 1 · Wed 29-Dec'],
+    );
+    expect(
+      planItineraryDayHeaders(
+        [DateTime.utc(2028, 3, 15, 9)],
+        planTimeZone: 'UTC',
+        now: now,
+      ),
+      ['Day 1 · Wed 15-Mar-28'],
+    );
+    final days = planItinerarySpan(
+      starts: [DateTime.utc(2028, 3, 15, 9)],
+      ends: [DateTime.utc(2028, 3, 15, 12)],
+      planTimeZone: 'UTC',
+      now: now,
+    );
+    expect(days.single.label, 'Day 1 · Wed 15-Mar-28');
+  });
+
   test('the date has no leading zero and a three-letter month', () {
     final headers = planItineraryDayHeaders(
       [DateTime.utc(2026, 9, 7, 9)],

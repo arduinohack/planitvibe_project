@@ -412,16 +412,27 @@ String _dateTimeButtonLabel(
   String? zone, {
   bool showDaylightLabel = false,
   String timeFormat = '24',
+  String planTimeZone = '',
 }) {
   if (instant == null) return 'Choose date and time';
   final named = zone?.trim() ?? '';
   if (showDaylightLabel) {
-    return planClockButtonLabel(instant, named, timeFormat: timeFormat);
+    return planClockButtonLabel(
+      instant,
+      named,
+      timeFormat: timeFormat,
+      planTimeZone: planTimeZone,
+    );
   }
   if (named.isEmpty) {
-    return '${itineraryClockLabel(instant, 'UTC', timeFormat: timeFormat)} UTC';
+    return '${itineraryClockLabel(instant, 'UTC', timeFormat: timeFormat, planTimeZone: planTimeZone)} UTC';
   }
-  return itineraryClockLabel(instant, named, timeFormat: timeFormat);
+  return itineraryClockLabel(
+    instant,
+    named,
+    timeFormat: timeFormat,
+    planTimeZone: planTimeZone,
+  );
 }
 
 DateTime _wallClock(DateTime value) {
@@ -608,10 +619,20 @@ List<_ShownActivityTimes> _shownActivityTimes(List<Activity> activities) {
   return shown;
 }
 
-String _pdfClock(DateTime? instant, String zone, {String timeFormat = '24'}) {
+String _pdfClock(
+  DateTime? instant,
+  String zone, {
+  String timeFormat = '24',
+  String planTimeZone = '',
+}) {
   if (instant == null) return 'not set';
   final label = zoneDaylightLabel(instant, zone).trim();
-  final clock = itineraryClockLabel(instant, zone, timeFormat: timeFormat);
+  final clock = itineraryClockLabel(
+    instant,
+    zone,
+    timeFormat: timeFormat,
+    planTimeZone: planTimeZone,
+  );
   if (label.isEmpty) return clock;
   return '$clock $label';
 }
@@ -677,9 +698,15 @@ List<InlineSpan> _cardZoneClockSpans(
   DateTime instant,
   String zone, {
   String timeFormat = '24',
+  String planTimeZone = '',
 }) {
   final named = _cardZoneName(zone);
-  final clock = itineraryClockLabel(instant, named, timeFormat: timeFormat);
+  final clock = itineraryClockLabel(
+    instant,
+    named,
+    timeFormat: timeFormat,
+    planTimeZone: planTimeZone,
+  );
   final code = clockInZone(instant, named).abbreviation.trim();
   return [
     TextSpan(text: code.isEmpty ? clock : '$clock '),
@@ -697,6 +724,7 @@ Widget _cardClockLine(
   DateTime instant,
   String zone, {
   String timeFormat = '24',
+  String planTimeZone = '',
 }) {
   return Text.rich(
     TextSpan(
@@ -705,7 +733,12 @@ Widget _cardClockLine(
           text: '$label: ',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-        ..._cardZoneClockSpans(instant, zone, timeFormat: timeFormat),
+        ..._cardZoneClockSpans(
+          instant,
+          zone,
+          timeFormat: timeFormat,
+          planTimeZone: planTimeZone,
+        ),
       ],
     ),
   );
@@ -717,6 +750,7 @@ Widget? _flightLegCardLine(
   String startZone,
   String endZone, {
   String timeFormat = '24',
+  String planTimeZone = '',
 }) {
   final departureZone = leg.originTimeZone.trim().isNotEmpty
       ? leg.originTimeZone.trim()
@@ -736,7 +770,14 @@ Widget? _flightLegCardLine(
   void addClock(DateTime? instant, String zone) {
     if (instant == null) return;
     if (spans.isNotEmpty) spans.add(const TextSpan(text: ', '));
-    spans.addAll(_cardZoneClockSpans(instant, zone, timeFormat: timeFormat));
+    spans.addAll(
+      _cardZoneClockSpans(
+        instant,
+        zone,
+        timeFormat: timeFormat,
+        planTimeZone: planTimeZone,
+      ),
+    );
   }
 
   final flightNumber = leg.flightNumber.trim();
@@ -812,11 +853,27 @@ _ActivityCardContent _activityCardContent(
   final endZone = _activityEndZone(activity, planZone);
   final start = times.start;
   if (start != null) {
-    above.add(_cardClockLine('Start', start, startZone, timeFormat: timeFormat));
+    above.add(
+      _cardClockLine(
+        'Start',
+        start,
+        startZone,
+        timeFormat: timeFormat,
+        planTimeZone: planZone,
+      ),
+    );
   }
   final end = times.end;
   if (end != null) {
-    above.add(_cardClockLine('End', end, endZone, timeFormat: timeFormat));
+    above.add(
+      _cardClockLine(
+        'End',
+        end,
+        endZone,
+        timeFormat: timeFormat,
+        planTimeZone: planZone,
+      ),
+    );
   }
   _addCardLine(above, 'Duration', _cardDurationLabel(activity));
   if (!hiddenFields.contains('details')) {
@@ -840,6 +897,7 @@ _ActivityCardContent _activityCardContent(
         startZone,
         endZone,
         timeFormat: timeFormat,
+        planTimeZone: planZone,
       );
       if (line != null) below.add(line);
     }
@@ -1370,6 +1428,7 @@ class _UtcDateTimePicker extends StatelessWidget {
             selectedZone,
             showDaylightLabel: showDaylightLabel,
             timeFormat: timeFormat,
+            planTimeZone: planTimeZone,
           );
     final help = hint.isNotEmpty ? hint : tooltip;
     return Column(
@@ -1507,6 +1566,7 @@ class _UtcDateTimePicker extends StatelessWidget {
                       selectedZone,
                       showDaylightLabel: showDaylightLabel,
                       timeFormat: timeFormat,
+                      planTimeZone: planTimeZone,
                     ),
                   ),
                 ),
@@ -4127,11 +4187,13 @@ PlanPdfRow _pdfActivityRow(
       times.start,
       _activityStartZone(activity, planZone),
       timeFormat: timeFormat,
+      planTimeZone: planZone,
     ),
     end: _pdfClock(
       times.end,
       _activityEndZone(activity, planZone),
       timeFormat: timeFormat,
+      planTimeZone: planZone,
     ),
     duration: _durationLabel(activity),
     location: activity.location?.trim() ?? '',
@@ -5493,6 +5555,7 @@ class _OptimizeDaySheetState extends State<_OptimizeDaySheet> {
       DateTime.tryParse(text),
       widget.planTimeZone,
       timeFormat: widget.timeFormat,
+      planTimeZone: widget.planTimeZone,
     );
   }
 
@@ -8233,7 +8296,15 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     final clock = clockInZone(instant, zone.trim().isEmpty ? 'UTC' : zone);
     final month = clock.month.toString().padLeft(2, '0');
     final day = clock.day.toString().padLeft(2, '0');
-    return '$month/$day  ${formatClock(clock.hour, clock.minute, widget.timeFormat)}';
+    final date = dateMoreThanTwelveMonthsAhead(
+      year: clock.year,
+      month: clock.month,
+      day: clock.day,
+      planTimeZone: widget.planTimeZone,
+    )
+        ? '$month/$day/${twoDigitYear(clock.year)}'
+        : '$month/$day';
+    return '$date  ${formatClock(clock.hour, clock.minute, widget.timeFormat)}';
   }
 
   String _zoneAbbrev(DateTime? instant, String zone) {
