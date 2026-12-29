@@ -122,7 +122,12 @@ const _pdfColumns = [
   _PdfColumn('Name', _nameCell, flex: true),
   _PdfColumn('Start', _startCell),
   _PdfColumn('End', _endCell),
-  _PdfColumn('Duration', _durationCell, headingOneLine: true),
+  _PdfColumn(
+    'Duration',
+    _durationCell,
+    headingOneLine: true,
+    minBodyLines: ['24:00', '3D 10h 17m'],
+  ),
   _PdfColumn('Location', _locationCell),
   _PdfColumn('Origin', _originCell),
   _PdfColumn('Origin country', _originCountryCell),

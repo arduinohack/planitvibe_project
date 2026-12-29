@@ -315,18 +315,18 @@ void main() {
     addTearDown(tester.view.reset);
     await pumpEdit(tester, timed('train'));
 
-    expect(find.byKey(const ValueKey('duration-hours')), findsOneWidget);
-    final lockedHours = tester.widget<Text>(find.byKey(const ValueKey('duration-hours')));
-    expect(lockedHours.data, '2 h');
-    expect(lockedHours.style?.fontSize, 14);
+    expect(find.byKey(const ValueKey('duration-display')), findsOneWidget);
+    final lockedDuration = tester.widget<Text>(find.byKey(const ValueKey('duration-display')));
+    expect(lockedDuration.data, '2:00');
+    expect(lockedDuration.style?.fontSize, 14);
     expect(
       find.ancestor(
-        of: find.byKey(const ValueKey('duration-hours')),
+        of: find.byKey(const ValueKey('duration-display')),
         matching: find.byType(InputDecorator),
       ),
       findsNothing,
     );
-    expect(find.text('2 h'), findsOneWidget);
+    expect(find.text('2:00'), findsOneWidget);
     expect(
       tester.widget<DropdownButton<String>>(
         find.byKey(const ValueKey('activity-start-zone|UTC')),
@@ -406,9 +406,9 @@ void main() {
       tester.widget<Text>(find.byKey(const ValueKey('activity-end-zone-clock'))).data,
       '06/01  20:00',
     );
-    expect(find.text('8 h'), findsOneWidget);
+    expect(find.text('8:00'), findsOneWidget);
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('duration-hours'))).style?.fontSize,
+      tester.widget<Text>(find.byKey(const ValueKey('duration-display'))).style?.fontSize,
       14,
     );
 
@@ -739,17 +739,16 @@ void main() {
       ),
     );
 
-    final hours = tester.widget<Text>(find.byKey(const ValueKey('duration-hours')));
-    expect(hours.data, '1 h');
-    expect(hours.style?.fontSize, 14);
+    final duration = tester.widget<Text>(find.byKey(const ValueKey('duration-display')));
+    expect(duration.data, '1:30');
+    expect(duration.style?.fontSize, 14);
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('activity-start-zone-clock'))).style?.fontSize,
-      hours.style?.fontSize,
+      duration.style?.fontSize,
     );
-    expect(tester.widget<Text>(find.byKey(const ValueKey('duration-minutes'))).data, '30 min');
     expect(
       find.ancestor(
-        of: find.byKey(const ValueKey('duration-hours')),
+        of: find.byKey(const ValueKey('duration-display')),
         matching: find.byType(InputDecorator),
       ),
       findsNothing,
@@ -1300,6 +1299,79 @@ void main() {
     expect(
       tester.widget<TextField>(find.byKey(const ValueKey('activity-location'))).controller?.text,
       'Cafe Paris',
+    );
+  });
+
+  testWidgets('a duration longer than 24 hours shows days on the form', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Edit Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'Conference',
+            type: ActivityType.activity,
+            typeLabel: 'activity',
+            startTime: DateTime.utc(2026, 6, 1, 8),
+            endTime: DateTime.utc(2026, 6, 4, 18, 17),
+            duration: const Duration(days: 3, hours: 10, minutes: 17),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('duration-days'))).controller?.text,
+      '3',
+    );
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('duration-hours'))).controller?.text,
+      '10',
+    );
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('duration-minutes'))).controller?.text,
+      '17',
+    );
+  });
+
+  testWidgets('a read-only long duration uses the day format', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActivityFormDialog(
+          title: 'Activity',
+          actionLabel: 'Save',
+          planTimeZone: 'UTC',
+          readOnly: true,
+          activity: Activity(
+            planId: 'plan-1',
+            name: 'Conference',
+            type: ActivityType.activity,
+            typeLabel: 'activity',
+            startTime: DateTime.utc(2026, 6, 1, 8),
+            endTime: DateTime.utc(2026, 6, 4, 18, 17),
+            duration: const Duration(days: 3, hours: 10, minutes: 17),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('duration-display'))).data,
+      '3D 10h 17m',
     );
   });
 }

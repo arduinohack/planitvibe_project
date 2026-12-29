@@ -27,6 +27,7 @@ import '../utils/activity_chain.dart';
 import '../utils/activity_type_icon.dart';
 import '../utils/activity_link.dart';
 import '../utils/activity_clock_sheet.dart';
+import '../utils/activity_duration_format.dart';
 import '../utils/activity_time.dart';
 import '../utils/clock_format.dart';
 import '../utils/airport_catalog.dart';
@@ -626,14 +627,8 @@ String _detailsLabel(Activity activity, {bool richText = false}) {
   return shown;
 }
 
-/// Card and PDF duration. Hours are not padded. Minutes are always two digits.
-String _cardHoursAndMinutes(int minutes) {
-  final negative = minutes < 0;
-  final total = minutes.abs();
-  final hours = total ~/ 60;
-  final mins = (total % 60).toString().padLeft(2, '0');
-  return '${negative ? '-' : ''}$hours:$mins';
-}
+/// Card and PDF duration. 24 hours or less stays h:mm. Longer uses days.
+String _cardHoursAndMinutes(int minutes) => formatActivityDuration(minutes);
 
 String? _cardDurationLabel(Activity activity) {
   final minutes = activity.duration?.inMinutes;
@@ -4329,6 +4324,8 @@ class _LegDurationEditorState extends State<_LegDurationEditor> {
     // Same size as Flight number and Airline. Gray text has no field border.
     final style = TextStyle(fontSize: 13, color: color);
     final parts = _parts(widget.minutes.text);
+    final total = int.tryParse(widget.minutes.text.trim());
+    final long = total != null && total > 24 * 60;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -4337,13 +4334,21 @@ class _LegDurationEditorState extends State<_LegDurationEditor> {
           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
         ),
         const SizedBox(width: 6),
-        Text(parts.hours, key: widget.hoursKey, style: style),
-        const SizedBox(width: 2),
-        Text('h', style: style),
-        const SizedBox(width: 4),
-        Text(parts.minutes, key: widget.minutesKey, style: style),
-        const SizedBox(width: 2),
-        Text('min', style: style),
+        if (long)
+          Text(
+            formatActivityDuration(total),
+            key: widget.hoursKey,
+            style: style,
+          )
+        else ...[
+          Text(parts.hours, key: widget.hoursKey, style: style),
+          const SizedBox(width: 2),
+          Text('h', style: style),
+          const SizedBox(width: 4),
+          Text(parts.minutes, key: widget.minutesKey, style: style),
+          const SizedBox(width: 2),
+          Text('min', style: style),
+        ],
       ],
     );
   }
@@ -5933,6 +5938,7 @@ class ActivityFormDialog extends StatefulWidget {
 class ActivityFormDialogState extends State<ActivityFormDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _durationController;
+  late final TextEditingController _durationDaysController;
   late final TextEditingController _durationHoursController;
   late final TextEditingController _durationMinutesPartController;
   late final TextEditingController _locationController;
@@ -6022,6 +6028,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _end = widget.initialEnd;
     }
     _durationController = TextEditingController(text: _storedDurationText(activity));
+    _durationDaysController = TextEditingController();
     _durationHoursController = TextEditingController();
     _durationMinutesPartController = TextEditingController();
     _locationController = TextEditingController(text: activity?.location ?? '');
@@ -6213,16 +6220,31 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
+  bool get _durationShowsDays {
+    final minutes = _wholeMinutes(_durationController.text);
+    return minutes != null && minutes > 24 * 60;
+  }
+
   void _setDurationPartText(int minutes) {
     final sign = minutes < 0 ? -1 : 1;
     final absMinutes = minutes.abs();
+    if (absMinutes > 24 * 60) {
+      final days = absMinutes ~/ (24 * 60);
+      final rest = absMinutes % (24 * 60);
+      _durationDaysController.text = '${sign * days}';
+      _durationHoursController.text = '${rest ~/ 60}';
+      _durationMinutesPartController.text = '${rest % 60}';
+      return;
+    }
+    _durationDaysController.clear();
     _durationHoursController.text = '${sign * (absMinutes ~/ 60)}';
-    _durationMinutesPartController.text = '${sign * (absMinutes % 60)}';
+    _durationMinutesPartController.text = '${absMinutes % 60}';
   }
 
   void _mirrorDurationParts() {
     final text = _durationController.text.trim();
     if (text.isEmpty) {
+      _durationDaysController.clear();
       _durationHoursController.clear();
       _durationMinutesPartController.clear();
       return;
@@ -6235,6 +6257,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   void _setDurationFields(int? minutes) {
     if (minutes == null) {
       _durationController.clear();
+      _durationDaysController.clear();
       _durationHoursController.clear();
       _durationMinutesPartController.clear();
       return;
@@ -6479,6 +6502,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   void dispose() {
     _nameController.dispose();
     _durationController.dispose();
+    _durationDaysController.dispose();
     _durationHoursController.dispose();
     _durationMinutesPartController.dispose();
     _locationController.dispose();
@@ -6661,30 +6685,38 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   }
 
   void _onDurationPartsChanged() {
+    final daysText = _durationShowsDays ? _durationDaysController.text.trim() : '';
     final hoursText = _durationHoursController.text.trim();
     final minutesText = _durationMinutesPartController.text.trim();
+    final daysInvalid = daysText.isNotEmpty && int.tryParse(daysText) == null;
     final hoursInvalid = hoursText.isNotEmpty && int.tryParse(hoursText) == null;
     final minutesInvalid =
         minutesText.isNotEmpty && int.tryParse(minutesText) == null;
-    if (hoursInvalid || minutesInvalid) {
+    if (daysInvalid || hoursInvalid || minutesInvalid) {
       _durationController.text = 'bad';
       setState(() => _error = null);
       return;
     }
-    if (hoursText.isEmpty && minutesText.isEmpty) {
+    if (daysText.isEmpty && hoursText.isEmpty && minutesText.isEmpty) {
       _durationController.clear();
       setState(() => _error = null);
       return;
     }
+    final days = daysText.isEmpty ? 0 : int.parse(daysText);
     final hours = hoursText.isEmpty ? 0 : int.parse(hoursText);
     final minutes = minutesText.isEmpty ? 0 : int.parse(minutesText);
-    final total = hours * 60 + minutes;
+    final total = days * 24 * 60 + hours * 60 + minutes;
     if (total < 0) {
       _setDurationFields(0);
       _onDurationChanged('0');
       return;
     }
+    final wasDays = _durationShowsDays;
     _durationController.text = '$total';
+    final nowDays = total > 24 * 60;
+    if (wasDays != nowDays || (nowDays && hours >= 24) || days < 0) {
+      _mirrorDurationParts();
+    }
     _onDurationChanged('$total');
   }
 
@@ -8623,7 +8655,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     }
     // Two font-14 digits plus the suffix. Start and End stay on this row.
     return SizedBox(
-      width: suffix == 'h' ? 48 : 72,
+      width: suffix == 'min' ? 72 : 48,
       child: TextField(
         key: fieldKey,
         controller: controller,
@@ -8662,6 +8694,12 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _storedTypeKey(_type) != 'ferry' &&
         _typeKeepsTravelEndpoints(_type) &&
         (_endpointSuppliesTimes || _timesOverridden);
+    final shownDurationMinutes = locked
+        ? lockedMinutes
+        : _wholeMinutes(_durationController.text);
+    final shownDuration = shownDurationMinutes == null
+        ? ''
+        : formatActivityDuration(shownDurationMinutes);
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Column(
@@ -8709,25 +8747,45 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
                           : Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
-                  Row(
-                    children: [
-                      _durationPart(
-                        fieldKey: const ValueKey('duration-hours'),
-                        controller: _durationHoursController,
-                        suffix: 'h',
-                        frozen: locked,
-                        lockedText: _lockedPart(lockedMinutes, true),
+                  if (locked || widget.readOnly)
+                    Text(
+                      shownDuration,
+                      key: const ValueKey('duration-display'),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Theme.of(context).disabledColor,
                       ),
-                      const SizedBox(width: 4),
-                      _durationPart(
-                        fieldKey: const ValueKey('duration-minutes'),
-                        controller: _durationMinutesPartController,
-                        suffix: 'min',
-                        frozen: locked,
-                        lockedText: _lockedPart(lockedMinutes, false),
-                      ),
-                    ],
-                  ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        if (_durationShowsDays) ...[
+                          _durationPart(
+                            fieldKey: const ValueKey('duration-days'),
+                            controller: _durationDaysController,
+                            suffix: 'D',
+                            frozen: false,
+                            lockedText: '',
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        _durationPart(
+                          fieldKey: const ValueKey('duration-hours'),
+                          controller: _durationHoursController,
+                          suffix: 'h',
+                          frozen: locked,
+                          lockedText: _lockedPart(lockedMinutes, true),
+                        ),
+                        const SizedBox(width: 4),
+                        _durationPart(
+                          fieldKey: const ValueKey('duration-minutes'),
+                          controller: _durationMinutesPartController,
+                          suffix: 'min',
+                          frozen: locked,
+                          lockedText: _lockedPart(lockedMinutes, false),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ],

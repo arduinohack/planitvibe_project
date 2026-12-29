@@ -603,18 +603,18 @@ void main() {
       tester.widget<Text>(find.byKey(const ValueKey('activity-end-zone-clock'))).data,
       '06/01  20:00',
     );
-    expect(find.text('8 h'), findsOneWidget);
+    expect(find.text('8:00'), findsOneWidget);
     expect(find.byKey(const ValueKey('override-activity-times')), findsOneWidget);
-    expect(tester.widget(find.byKey(const ValueKey('duration-hours'))), isA<Text>());
+    expect(tester.widget(find.byKey(const ValueKey('duration-display'))), isA<Text>());
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('duration-hours'))).style?.fontSize,
+      tester.widget<Text>(find.byKey(const ValueKey('duration-display'))).style?.fontSize,
       14,
     );
     expect(tester.widget(find.byKey(const ValueKey('leg-1-duration-hours'))), isA<Text>());
     expect(tester.widget(find.byKey(const ValueKey('leg-2-duration-hours'))), isA<Text>());
     expect(fieldText(tester, 'leg-2-duration-hours'), '8');
     expect(fieldText(tester, 'leg-2-duration-minutes'), '0');
-    expect(find.text('8 h'), findsOneWidget);
+    expect(find.text('8:00'), findsOneWidget);
   });
 }
 

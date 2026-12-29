@@ -281,12 +281,8 @@ void main() {
     expect(start, '06/01  12:00');
     expect(end, start);
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('duration-hours'))).data,
-      '0 h',
-    );
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('duration-minutes'))).data,
-      '0 min',
+      tester.widget<Text>(find.byKey(const ValueKey('duration-display'))).data,
+      '0:00',
     );
     expect(find.byKey(const ValueKey('origin-search-places')), findsOneWidget);
     expect(
