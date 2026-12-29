@@ -1,0 +1,413 @@
+jest.mock('axios', () => ({
+  post: jest.fn(),
+  get: jest.fn(),
+}));
+
+const request = require('supertest');
+const mongoose = require('mongoose');
+const axios = require('axios');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const app = require('../app');
+const { allowRegister, clearRegisterInvite } = require('./inviteForRegister');
+const User = require('../models/User');
+const Plan = require('../models/Plan');
+const PlanUser = require('../models/PlanUser');
+const Invitation = require('../models/Invitation');
+const { Event } = require('../models/Event');
+const AiUsage = require('../models/AiUsage');
+const { getBalance } = require('../utils/aiCredits');
+const { XAI_ENDPOINT } = require('../utils/planDay');
+
+jest.setTimeout(30000);
+
+const USER_KEY = 'user-xai-key-9f3c2a7b-do-not-echo';
+const SERVER_KEY = 'server-xai-key-should-be-fallback';
+const DESCRIPTION = 'day from Shangri-La Sydney to Featherdale Wildlife Park then Three Sisters, include trains and walking';
+
+let mongo;
+const previousXai = process.env.XAI_API_KEY;
+const previousSecret = process.env.AI_KEY_ENCRYPTION_SECRET;
+
+function bearer(token) {
+  return { Authorization: `Bearer ${token}` };
+}
+
+function modelPayload(fields) {
+  return {
+    status: 200,
+    data: {
+      output_text: JSON.stringify(fields),
+    },
+  };
+}
+
+function mockModel(fields) {
+  axios.post.mockImplementation((url) => {
+    if (url === XAI_ENDPOINT) return Promise.resolve(modelPayload(fields));
+    return Promise.resolve({ status: 500, data: {} });
+  });
+}
+
+function xaiCalls() {
+  return axios.post.mock.calls.filter((call) => call[0] === XAI_ENDPOINT);
+}
+
+function proposedDay() {
+  return {
+    activities: [
+      {
+        type: 'train',
+        name: 'Train to Featherdale',
+        location: 'Sydney',
+        durationMinutes: 45,
+      },
+      {
+        type: 'attraction',
+        name: 'Featherdale Wildlife Park',
+        location: 'Doonside',
+        durationMinutes: 120,
+      },
+      {
+        type: 'walking',
+        name: 'Walk at Three Sisters',
+        location: 'Katoomba',
+        durationMinutes: 60,
+      },
+    ],
+  };
+}
+
+async function registerAndLogin(email, firstName) {
+  await allowRegister(email);
+  const registerRes = await request(app)
+    .post('/api/auth/register')
+    .send({ firstName, lastName: 'Lovelace', email, password: 'password1', termsAccepted: true });
+  await clearRegisterInvite(email);
+  expect(registerRes.status).toBe(201);
+  const loginRes = await request(app)
+    .post('/api/auth/login')
+    .send({ email, password: 'password1' });
+  expect(loginRes.status).toBe(200);
+  return { token: loginRes.body.token, userId: loginRes.body.user._id };
+}
+
+async function createPlan(token) {
+  const res = await request(app)
+    .post('/api/plans')
+    .set(bearer(token))
+    .send({
+      type: 'trip',
+      name: 'Sydney trip',
+      destination: 'Sydney',
+      timeZone: 'UTC',
+      startDate: '2026-10-27T00:00:00.000Z',
+      endDate: '2026-10-30T00:00:00.000Z',
+    });
+  expect(res.status).toBe(201);
+  return res.body.plan._id;
+}
+
+async function acceptRole(ownerToken, memberToken, planId, email, role) {
+  const inviteRes = await request(app)
+    .post(`/api/plans/${planId}/invite`)
+    .set(bearer(ownerToken))
+    .send({ email, role });
+  expect(inviteRes.status).toBe(201);
+  const acceptRes = await request(app)
+    .post(`/api/invites/invitations/${inviteRes.body.invitation._id}/respond`)
+    .set(bearer(memberToken))
+    .send({ status: 'accepted' });
+  expect(acceptRes.status).toBe(200);
+}
+
+async function setCredits(userId, aiCredits) {
+  await User.updateOne(
+    { _id: userId },
+    { $set: { aiCredits, monthlyCredits: aiCredits, purchasedCredits: 0 } },
+  );
+}
+
+async function addHotel(token, planId) {
+  const res = await request(app)
+    .post('/api/activities')
+    .set(bearer(token))
+    .send({
+      planId,
+      name: 'Shangri-La Sydney',
+      type: 'lodging',
+      location: 'Sydney',
+      startTime: '2026-10-28T08:00:00.000Z',
+      endTime: '2026-10-28T09:00:00.000Z',
+    });
+  expect(res.status).toBe(201);
+  return res.body;
+}
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+});
+
+beforeEach(() => {
+  process.env.AI_KEY_ENCRYPTION_SECRET = '0123456789abcdef0123456789abcdef';
+  delete process.env.XAI_API_KEY;
+  axios.post.mockReset();
+  axios.get.mockReset();
+});
+
+afterEach(async () => {
+  if (previousXai == null) delete process.env.XAI_API_KEY;
+  else process.env.XAI_API_KEY = previousXai;
+  if (previousSecret == null) delete process.env.AI_KEY_ENCRYPTION_SECRET;
+  else process.env.AI_KEY_ENCRYPTION_SECRET = previousSecret;
+  await Promise.all([
+    User.deleteMany({}),
+    Plan.deleteMany({}),
+    PlanUser.deleteMany({}),
+    Invitation.deleteMany({}),
+    Event.deleteMany({}),
+    AiUsage.deleteMany({}),
+  ]);
+});
+
+afterAll(async () => {
+  if (previousXai == null) delete process.env.XAI_API_KEY;
+  else process.env.XAI_API_KEY = previousXai;
+  if (previousSecret == null) delete process.env.AI_KEY_ENCRYPTION_SECRET;
+  else process.env.AI_KEY_ENCRYPTION_SECRET = previousSecret;
+  await mongoose.disconnect();
+  if (mongo) await mongo.stop();
+});
+
+describe('Plan a day', () => {
+  test('a successful proposal returns the sequence and writes nothing', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    const hotel = await addHotel(owner.token, planId);
+    mockModel(proposedDay());
+
+    const missing = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({});
+    expect(missing.status).toBe(400);
+    expect(missing.body.message).toBe('Description is required');
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.activities).toEqual([
+      {
+        type: 'train',
+        name: 'Train to Featherdale',
+        location: 'Sydney',
+        durationMinutes: 45,
+      },
+      {
+        type: 'attraction',
+        name: 'Featherdale Wildlife Park',
+        location: 'Doonside',
+        durationMinutes: 120,
+      },
+      {
+        type: 'walking_or_cycling',
+        name: 'Walk at Three Sisters',
+        location: 'Katoomba',
+        durationMinutes: 60,
+      },
+    ]);
+    expect(proposed.body.defaultStart).toBe('2026-10-28T09:00:00.000Z');
+    expect(await Event.countDocuments({ planId })).toBe(1);
+    const stored = await Event.findById(hotel._id).lean();
+    expect(stored.name).toBe('Shangri-La Sydney');
+    expect(new Date(stored.startTime).toISOString()).toBe('2026-10-28T08:00:00.000Z');
+    expect(new Date(stored.endTime).toISOString()).toBe('2026-10-28T09:00:00.000Z');
+    expect(await getBalance(owner.userId)).toBe(1);
+    const calls = xaiCalls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1].model).toBe('grok-4.7');
+    expect(calls[0][1].input).toContain(DESCRIPTION);
+    expect(calls[0][2].headers.Authorization).toBe(`Bearer ${SERVER_KEY}`);
+    const rows = await AiUsage.find({ feature: 'planDay' }).lean();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].success).toBe(true);
+    expect(rows[0].provider).toBe('server');
+    expect(rows[0].usedUserKey).toBe(false);
+  });
+
+  test('a failed proposal does not deduct a credit', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-fail@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    mockModel({ activities: [] });
+
+    const failed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(failed.status).toBe(502);
+    expect(failed.body.message).toBe('Could not plan this day');
+    expect(await getBalance(owner.userId)).toBe(2);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+    expect(xaiCalls()).toHaveLength(1);
+    const rows = await AiUsage.find({ feature: 'planDay' }).lean();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].success).toBe(false);
+  });
+
+  test('a server key with no credits returns 402 and skips the model', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-credits@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 0);
+
+    const blocked = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(blocked.status).toBe(402);
+    expect(blocked.body).toEqual({ message: 'Insufficient AI credits' });
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(await getBalance(owner.userId)).toBe(0);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
+  test('a user key proposes without deducting credits', async () => {
+    const owner = await registerAndLogin('ada-plan-day-key@example.com', 'Ada');
+    const saved = await request(app)
+      .put('/api/users/me/ai-settings')
+      .set(bearer(owner.token))
+      .send({ aiProvider: 'xai', apiKey: USER_KEY });
+    expect(saved.status).toBe(200);
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 4);
+    mockModel(proposedDay());
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.activities).toHaveLength(3);
+    expect(await getBalance(owner.userId)).toBe(4);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+    expect(xaiCalls()[0][2].headers.Authorization).toBe(`Bearer ${USER_KEY}`);
+  });
+
+  test('a collaborator can propose and a guest cannot', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-roles@example.com', 'Ada');
+    const collaborator = await registerAndLogin('cal-plan-day@example.com', 'Cal');
+    const guest = await registerAndLogin('gus-plan-day@example.com', 'Gus');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    await setCredits(collaborator.userId, 2);
+    await setCredits(guest.userId, 5);
+    await acceptRole(owner.token, collaborator.token, planId, 'cal-plan-day@example.com', 'Collaborator');
+    await acceptRole(owner.token, guest.token, planId, 'gus-plan-day@example.com', 'Guest');
+    mockModel(proposedDay());
+
+    const allowed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(collaborator.token))
+      .send({ description: DESCRIPTION });
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.activities).toHaveLength(3);
+
+    const denied = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(guest.token))
+      .send({ description: DESCRIPTION });
+    expect(denied.status).toBe(403);
+    expect(denied.body.message).toBe('Only Owner or Collaborator can plan a day');
+    expect(await getBalance(guest.userId)).toBe(5);
+
+    const deniedInsert = await request(app)
+      .post(`/api/plans/${planId}/plan-day/insert`)
+      .set(bearer(guest.token))
+      .send({
+        startTime: '2026-10-28T09:00:00.000Z',
+        activities: proposedDay().activities,
+      });
+    expect(deniedInsert.status).toBe(403);
+    expect(deniedInsert.body.message).toBe('Only Owner or Collaborator can plan a day');
+    expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
+  test('insert creates accepted activities in order and leaves existing ones', async () => {
+    const owner = await registerAndLogin('ada-plan-day-insert@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    const hotel = await addHotel(owner.token, planId);
+
+    const inserted = await request(app)
+      .post(`/api/plans/${planId}/plan-day/insert`)
+      .set(bearer(owner.token))
+      .send({
+        startTime: '2026-10-28T10:00:00.000Z',
+        activities: [
+          {
+            type: 'train',
+            name: 'Train to Featherdale',
+            location: 'Sydney',
+            durationMinutes: 45,
+          },
+          {
+            type: 'attraction',
+            name: 'Featherdale Wildlife Park',
+            location: 'Doonside',
+            durationMinutes: 120,
+          },
+        ],
+      });
+    expect(inserted.status).toBe(201);
+    expect(inserted.body.activities).toHaveLength(2);
+    expect(inserted.body.activities[0]._id).not.toBe(hotel._id);
+    expect(inserted.body.activities[1]._id).not.toBe(inserted.body.activities[0]._id);
+    expect(inserted.body.activities[0].name).toBe('Train to Featherdale');
+    expect(inserted.body.activities[0].type).toBe('train');
+    expect(inserted.body.activities[0].location).toBe('Sydney');
+    expect(inserted.body.activities[0].googlePlaceId || '').toBe('');
+    expect(new Date(inserted.body.activities[0].startTime).toISOString()).toBe('2026-10-28T10:00:00.000Z');
+    expect(new Date(inserted.body.activities[0].endTime).toISOString()).toBe('2026-10-28T10:45:00.000Z');
+    expect(new Date(inserted.body.activities[1].startTime).toISOString()).toBe('2026-10-28T10:45:00.000Z');
+    expect(new Date(inserted.body.activities[1].endTime).toISOString()).toBe('2026-10-28T12:45:00.000Z');
+    expect(inserted.body.activities[0].eventNum).toBeGreaterThan(hotel.eventNum);
+    expect(inserted.body.activities[1].eventNum).toBeGreaterThan(inserted.body.activities[0].eventNum);
+
+    const storedHotel = await Event.findById(hotel._id).lean();
+    expect(storedHotel.name).toBe('Shangri-La Sydney');
+    expect(storedHotel.type).toBe('lodging');
+    expect(new Date(storedHotel.startTime).toISOString()).toBe('2026-10-28T08:00:00.000Z');
+    expect(new Date(storedHotel.endTime).toISOString()).toBe('2026-10-28T09:00:00.000Z');
+    expect(await Event.countDocuments({ planId })).toBe(3);
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test('insert without a start time begins after the previous activity', async () => {
+    const owner = await registerAndLogin('ada-plan-day-chain@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await addHotel(owner.token, planId);
+
+    const inserted = await request(app)
+      .post(`/api/plans/${planId}/plan-day/insert`)
+      .set(bearer(owner.token))
+      .send({
+        activities: [
+          {
+            type: 'walking_or_cycling',
+            name: 'Walk to the station',
+            location: 'Sydney',
+            durationMinutes: 20,
+          },
+        ],
+      });
+    expect(inserted.status).toBe(201);
+    expect(new Date(inserted.body.activities[0].startTime).toISOString()).toBe('2026-10-28T09:00:00.000Z');
+    expect(new Date(inserted.body.activities[0].endTime).toISOString()).toBe('2026-10-28T09:20:00.000Z');
+  });
+});

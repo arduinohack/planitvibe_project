@@ -106,6 +106,8 @@ String aiUsageFeatureLabel(String feature) {
       return 'AI edit';
     case 'placeSearch':
       return 'Place search';
+    case 'planDay':
+      return 'Plan a day';
     default:
       final text = feature.trim();
       return text.isEmpty ? 'AI' : text;

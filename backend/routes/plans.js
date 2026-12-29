@@ -50,6 +50,7 @@ const {
 } = require('../utils/flightPath');
 const { suggestPlaces } = require('../utils/placeSuggest');
 const { proposePlanCommand, applyPlanCommand, commandHistory } = require('../utils/aiCommand');
+const { proposePlanDay, insertPlanDay, DESCRIPTION_MAX } = require('../utils/planDay');
 const { proposeAirlineNotice, applyAirlineNotice } = require('../utils/airlineNotice');
 const {
   OPTIMIZE_ROLE,
@@ -2006,6 +2007,96 @@ router.post('/:planId/ai-command/apply', authMiddleware, async (req, res) => {
   } catch (err) {
     const message = err && err.message ? err.message : 'request failed';
     console.error('AI command apply error:', message);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+const PLAN_DAY_ROLE = 'Only Owner or Collaborator can plan a day';
+
+// POST /api/plans/:planId/plan-day
+// Owner or Collaborator. Returns a proposed sequence and does not write activities.
+router.post('/:planId/plan-day', authMiddleware, async (req, res) => {
+  const planId = String(req.params.planId || '');
+  try {
+    const plan = await Plan.findById(planId);
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+
+    const callerId = req.user.userId || req.user.id;
+    const role = await callerPlanRole(plan, callerId);
+    if (role !== 'Owner' && role !== 'Collaborator') {
+      return res.status(403).json({ message: PLAN_DAY_ROLE });
+    }
+
+    const body = requestObject(req.body);
+    const description = body.description;
+    if (typeof description !== 'string' || !description.trim()) {
+      return res.status(400).json({ message: 'Description is required' });
+    }
+    if (description.trim().length > DESCRIPTION_MAX) {
+      return res.status(400).json({ message: 'Description is too long' });
+    }
+
+    let aiClient = null;
+    try {
+      aiClient = await getAiClient(req.user);
+    } catch (err) {
+      const message = err && err.message ? err.message : 'request failed';
+      console.error('Plan a day client failed:', message);
+    }
+    const gate = await prepareAi(callerId, aiClient, planId);
+    if (gate.status !== 200) {
+      return res.status(gate.status).json({ message: gate.message });
+    }
+    const result = await proposePlanDay({
+      plan,
+      description: description.trim(),
+      aiClient,
+      userId: String(callerId || ''),
+    });
+    if (result.status !== 200) {
+      return res.status(result.status).json({ message: result.message });
+    }
+    return res.json({
+      activities: result.activities,
+      defaultStart: result.defaultStart,
+    });
+  } catch (err) {
+    const message = err && err.message ? err.message : 'request failed';
+    console.error('Plan a day error:', message);
+    return res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// POST /api/plans/:planId/plan-day/insert
+// Owner or Collaborator. Creates the accepted activities. Existing activities stay.
+router.post('/:planId/plan-day/insert', authMiddleware, async (req, res) => {
+  const planId = String(req.params.planId || '');
+  try {
+    const plan = await Plan.findById(planId);
+    if (!plan) return res.status(404).json({ message: 'Plan not found' });
+
+    const callerId = req.user.userId || req.user.id;
+    const role = await callerPlanRole(plan, callerId);
+    if (role !== 'Owner' && role !== 'Collaborator') {
+      return res.status(403).json({ message: PLAN_DAY_ROLE });
+    }
+
+    const gate = await prepareEdit(callerId, planId);
+    if (gate.status !== 200) {
+      return res.status(gate.status).json({ message: gate.message });
+    }
+
+    const body = requestObject(req.body);
+    const result = await insertPlanDay({
+      planId,
+      callerId: String(callerId || ''),
+      startTime: body.startTime,
+      activities: body.activities,
+    });
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    const message = err && err.message ? err.message : 'request failed';
+    console.error('Plan a day insert error:', message);
     return res.status(500).json({ message: 'Server error' });
   }
 });

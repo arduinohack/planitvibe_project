@@ -2470,6 +2470,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                 child: const Text('Airline notice'),
               ),
             ),
+          if (showAiEdit)
+            _fieldTooltip(
+              'Propose a day of activities',
+              TextButton(
+                onPressed: _openPlanDay,
+                child: const Text('Plan a day'),
+              ),
+            ),
           if (showAdd)
             _fieldTooltip(
               'Add a new activity',
@@ -3484,6 +3492,28 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       context: context,
       isScrollControlled: true,
       builder: (context) => _AiEditSheet(planId: widget.plan.id),
+    );
+    if (!mounted || result == null) return;
+    if (result == 'unauthorized') {
+      await _endSession(userProvider, planProvider, navigator);
+      return;
+    }
+    if (result == true) await _load();
+  }
+
+  Future<void> _openPlanDay() async {
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final navigator = Navigator.of(context);
+    final shown = _shownPlan(planProvider);
+    final result = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => _PlanDaySheet(
+        planId: widget.plan.id,
+        planTimeZone: shown.timeZone,
+        timeFormat: shown.timeFormat,
+      ),
     );
     if (!mounted || result == null) return;
     if (result == 'unauthorized') {
@@ -4846,6 +4876,381 @@ class _AiEditSheetState extends State<_AiEditSheet> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PlanDayReviewItem {
+  bool included;
+  String type;
+  final String location;
+  final TextEditingController name;
+  final TextEditingController duration;
+
+  _PlanDayReviewItem({
+    required this.type,
+    required this.location,
+    required String name,
+    required int durationMinutes,
+  })  : included = true,
+        name = TextEditingController(text: name),
+        duration = TextEditingController(text: durationMinutes.toString());
+
+  void dispose() {
+    name.dispose();
+    duration.dispose();
+  }
+}
+
+class _PlanDaySheet extends StatefulWidget {
+  final String planId;
+  final String planTimeZone;
+  final String timeFormat;
+
+  const _PlanDaySheet({
+    required this.planId,
+    required this.planTimeZone,
+    required this.timeFormat,
+  });
+
+  @override
+  State<_PlanDaySheet> createState() => _PlanDaySheetState();
+}
+
+class _PlanDaySheetState extends State<_PlanDaySheet> {
+  final _descriptionController = TextEditingController();
+  final List<_PlanDayReviewItem> _items = [];
+  var _loading = false;
+  String? _error;
+  DateTime? _startTime;
+
+  @override
+  void dispose() {
+    _descriptionController.dispose();
+    _clearItems();
+    super.dispose();
+  }
+
+  void _clearItems() {
+    for (final item in _items) {
+      item.dispose();
+    }
+    _items.clear();
+  }
+
+  String get _planZone {
+    final named = widget.planTimeZone.trim();
+    return named.isEmpty ? 'UTC' : named;
+  }
+
+  String _startLabel() {
+    final start = _startTime;
+    if (start == null) return 'Choose start time';
+    final clock = clockInZone(start, _planZone);
+    final month = clock.month.toString().padLeft(2, '0');
+    final day = clock.day.toString().padLeft(2, '0');
+    final date = dateMoreThanTwelveMonthsAhead(
+      year: clock.year,
+      month: clock.month,
+      day: clock.day,
+      planTimeZone: widget.planTimeZone,
+    )
+        ? '$month/$day/${twoDigitYear(clock.year)}'
+        : '$month/$day';
+    return '$date  ${formatClock(clock.hour, clock.minute, widget.timeFormat)}';
+  }
+
+  Future<void> _propose() async {
+    if (_loading) return;
+    final description = _descriptionController.text.trim();
+    if (description.isEmpty) {
+      setState(() => _error = 'Enter a description');
+      return;
+    }
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final result = await planProvider.proposePlanDay(
+      planId: widget.planId,
+      description: description,
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    if (result.status == 401) {
+      Navigator.pop(context, 'unauthorized');
+      return;
+    }
+    if (result.status == 402) {
+      await showPlusUpgradeDialog(
+        context,
+        message: result.error ?? 'Upgrade to Plus to use AI.',
+        token: userProvider.token,
+      );
+      setState(() => _loading = false);
+      return;
+    }
+    if (result.status != 200 || result.activities.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = result.error ?? 'Could not plan this day';
+      });
+      return;
+    }
+    setState(() {
+      _loading = false;
+      _error = null;
+      _startTime = result.defaultStart;
+      _clearItems();
+      for (final activity in result.activities) {
+        final type = activityTypes.contains(activity.type)
+            ? activity.type
+            : 'activity';
+        _items.add(
+          _PlanDayReviewItem(
+            type: type,
+            location: activity.location,
+            name: activity.name,
+            durationMinutes: activity.durationMinutes,
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> _pickStart() async {
+    if (_loading) return;
+    final picked = await _pickStartTime(
+      context,
+      label: 'Start',
+      instant: _startTime,
+      zone: _planZone,
+      planTimeZone: _planZone,
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _startTime = picked.toUtc());
+  }
+
+  Future<void> _insert() async {
+    if (_loading || _items.isEmpty) return;
+    final start = _startTime;
+    if (start == null) {
+      setState(() => _error = 'Choose a start time');
+      return;
+    }
+    final accepted = <PlanDayActivity>[];
+    for (final item in _items) {
+      if (!item.included) continue;
+      final name = item.name.text.trim();
+      final minutes = int.tryParse(item.duration.text.trim());
+      if (name.isEmpty || minutes == null || minutes < 0) {
+        setState(() => _error = 'Each activity needs a name and duration');
+        return;
+      }
+      accepted.add(
+        PlanDayActivity(
+          type: item.type,
+          name: name,
+          location: item.location,
+          durationMinutes: minutes,
+        ),
+      );
+    }
+    if (accepted.isEmpty) {
+      setState(() => _error = 'Choose at least one activity');
+      return;
+    }
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final result = await planProvider.insertPlanDay(
+      planId: widget.planId,
+      startTime: start,
+      activities: accepted,
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    if (result.status == 401) {
+      Navigator.pop(context, 'unauthorized');
+      return;
+    }
+    if (result.status == 402) {
+      await showPlusUpgradeDialog(
+        context,
+        message: result.error ?? 'Upgrade to Plus to edit this plan.',
+        token: userProvider.token,
+      );
+      setState(() => _loading = false);
+      return;
+    }
+    if (result.status != 201) {
+      setState(() {
+        _loading = false;
+        _error = result.error ?? 'Could not insert the day';
+      });
+      return;
+    }
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _sheetHeading(context, 'Plan a day'),
+            const SizedBox(height: 12),
+            const Text(
+              'Describe the day',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _descriptionController,
+              decoration: const InputDecoration(
+                hintText:
+                    'Day from Shangri-La Sydney to Featherdale Wildlife Park then Three Sisters, include trains and walking',
+              ),
+              minLines: 2,
+              maxLines: 4,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _propose(),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _loading ? null : _propose,
+                child: const Text('Propose'),
+              ),
+            ),
+            if (_items.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Review the activities',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              const SizedBox(height: 8),
+              for (var index = 0; index < _items.length; index++)
+                _reviewRow(index),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _loading ? null : _pickStart,
+                  child: Text('Start: ${_startLabel()}'),
+                ),
+              ),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: _loading ? null : _insert,
+                    child: const Text('Insert'),
+                  ),
+                  TextButton(
+                    onPressed: _loading ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ],
+            if (_loading) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.red),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reviewRow(int index) {
+    final item = _items[index];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Checkbox(
+                value: item.included,
+                onChanged: _loading
+                    ? null
+                    : (checked) {
+                        setState(() => item.included = checked == true);
+                      },
+              ),
+              Expanded(
+                child: TextField(
+                  controller: item.name,
+                  enabled: !_loading,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                ),
+              ),
+            ],
+          ),
+          if (item.location.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 48, top: 4),
+              child: Text(item.location),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(left: 48, top: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('plan-day-type|$index|${item.type}'),
+                    initialValue: item.type,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Type'),
+                    items: [
+                      for (final type in activityTypes)
+                        DropdownMenuItem(
+                          value: type,
+                          child: Text(activityTypeLabel(type)),
+                        ),
+                    ],
+                    onChanged: _loading
+                        ? null
+                        : (value) {
+                            if (value == null) return;
+                            setState(() => item.type = value);
+                          },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 120,
+                  child: TextField(
+                    controller: item.duration,
+                    enabled: !_loading,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Minutes',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

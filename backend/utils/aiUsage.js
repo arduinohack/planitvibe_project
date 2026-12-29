@@ -1,6 +1,6 @@
 const AiUsage = require('../models/AiUsage');
 
-const FEATURES = new Set(['paste', 'suggest', 'command', 'placeSearch']);
+const FEATURES = new Set(['paste', 'suggest', 'command', 'placeSearch', 'planDay']);
 const PROVIDERS = new Set(['xai', 'openai', 'anthropic', 'gemini', 'server', 'google']);
 const USER_PROVIDERS = new Set(['xai', 'openai', 'anthropic', 'gemini']);
 

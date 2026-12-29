@@ -6,6 +6,7 @@ const PLACES_CREDIT_COST = 0.5;
 const SUGGEST_CREDIT_COST = 1;
 const COMMAND_CREDIT_COST = 1;
 const NOTICE_CREDIT_COST = 1;
+const PLAN_DAY_CREDIT_COST = 1;
 
 // The balance is checked before a server-key model call, so a zero balance
 // never spends that key. Paste deducts 1 credit after usable model JSON.
@@ -13,8 +14,8 @@ const NOTICE_CREDIT_COST = 1;
 // Google. The suggest summary still reserves 1 credit immediately before the
 // summary and puts that same split back when the summary does not succeed.
 // A plan command deducts 1 credit after a usable proposal. An airline notice
-// match deducts 1 credit after usable model JSON. A user key costs nothing
-// for those model calls.
+// match deducts 1 credit after usable model JSON. Plan a day deducts 1 credit
+// after a usable proposal. A user key costs nothing for those model calls.
 // Monthly credits are replaced on a tier subscribe or renewal. Purchased
 // credits stay. A call spends monthly credits first.
 
@@ -219,6 +220,7 @@ module.exports = {
   SUGGEST_CREDIT_COST,
   COMMAND_CREDIT_COST,
   NOTICE_CREDIT_COST,
+  PLAN_DAY_CREDIT_COST,
   usesServerKey,
   getBalance,
   getCreditBalances,

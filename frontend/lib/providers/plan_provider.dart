@@ -645,6 +645,48 @@ class AiCommandApplyResult {
   const AiCommandApplyResult({this.status, this.error});
 }
 
+class PlanDayActivity {
+  final String type;
+  final String name;
+  final String location;
+  final int durationMinutes;
+
+  const PlanDayActivity({
+    required this.type,
+    required this.name,
+    required this.location,
+    required this.durationMinutes,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'type': type,
+    'name': name,
+    'location': location,
+    'durationMinutes': durationMinutes,
+  };
+}
+
+class PlanDayProposal {
+  final int? status;
+  final String? error;
+  final List<PlanDayActivity> activities;
+  final DateTime? defaultStart;
+
+  const PlanDayProposal({
+    this.status,
+    this.error,
+    this.activities = const [],
+    this.defaultStart,
+  });
+}
+
+class PlanDayInsertResult {
+  final int? status;
+  final String? error;
+
+  const PlanDayInsertResult({this.status, this.error});
+}
+
 class AirlineNoticeMatch {
   final int? status;
   final String? error;
@@ -3395,6 +3437,108 @@ class PlanProvider extends ChangeNotifier {
     } catch (e) {
       logger.e('Error applying an airline notice: $e');
       return const AirlineNoticeApply(error: 'Could not update the flights');
+    }
+  }
+
+  /// POST /api/plans/:planId/plan-day. Returns a proposed sequence and does not save.
+  Future<PlanDayProposal> proposePlanDay({
+    required String planId,
+    required String description,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const PlanDayProposal(status: 401);
+      }
+      final response = await http.post(
+        Uri.parse(backendBaseUrl + apiPlanDay.replaceAll('{planId}', planId)),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({'description': description.trim()}),
+      );
+      if (response.statusCode != 200) {
+        return PlanDayProposal(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body) ?? 'Could not plan this day',
+        );
+      }
+      final data = json.decode(response.body);
+      if (data is! Map || data['activities'] is! List) {
+        return const PlanDayProposal(
+          status: 200,
+          error: 'Could not plan this day',
+        );
+      }
+      final activities = <PlanDayActivity>[];
+      for (final item in data['activities'] as List) {
+        if (item is! Map) continue;
+        final name = (item['name'] ?? '').toString().trim();
+        final minutes = item['durationMinutes'];
+        if (name.isEmpty || minutes is! num) continue;
+        activities.add(
+          PlanDayActivity(
+            type: (item['type'] ?? 'activity').toString().trim(),
+            name: name,
+            location: (item['location'] ?? '').toString().trim(),
+            durationMinutes: minutes.round(),
+          ),
+        );
+      }
+      if (activities.isEmpty) {
+        return const PlanDayProposal(
+          status: 200,
+          error: 'Could not plan this day',
+        );
+      }
+      final startText = (data['defaultStart'] ?? '').toString().trim();
+      return PlanDayProposal(
+        status: 200,
+        activities: activities,
+        defaultStart: startText.isEmpty ? null : DateTime.tryParse(startText)?.toUtc(),
+      );
+    } catch (e) {
+      logger.e('Error planning a day: $e');
+      return const PlanDayProposal(error: 'Could not plan this day');
+    }
+  }
+
+  /// POST /api/plans/:planId/plan-day/insert. Creates the accepted activities.
+  Future<PlanDayInsertResult> insertPlanDay({
+    required String planId,
+    required DateTime startTime,
+    required List<PlanDayActivity> activities,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const PlanDayInsertResult(status: 401);
+      }
+      final response = await http.post(
+        Uri.parse(
+          backendBaseUrl + apiPlanDayInsert.replaceAll('{planId}', planId),
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: json.encode({
+          'startTime': startTime.toUtc().toIso8601String(),
+          'activities': [for (final activity in activities) activity.toJson()],
+        }),
+      );
+      if (response.statusCode != 201) {
+        return PlanDayInsertResult(
+          status: response.statusCode,
+          error: _apiErrorMessage(response.body) ?? 'Could not insert the day',
+        );
+      }
+      await refreshItinerary(planId, token);
+      return const PlanDayInsertResult(status: 201);
+    } catch (e) {
+      logger.e('Error inserting a planned day: $e');
+      return const PlanDayInsertResult(error: 'Could not insert the day');
     }
   }
 
