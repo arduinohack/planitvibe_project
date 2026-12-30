@@ -18,6 +18,7 @@ const XAI_MODEL = 'grok-4.7';
 const PLAN_DAY_CREDIT_COST = 1;
 const NOT_CONFIGURED = 'AI is not configured';
 const UNREADABLE = 'Could not plan this day';
+const TIMED_OUT = 'Plan a day timed out';
 const MAX_ACTIVITIES = 16;
 const DESCRIPTION_MAX = 2000;
 
@@ -250,12 +251,20 @@ async function askPlanDayModel(prompt, apiKey, context, schema, schemaName) {
     };
   } catch (error) {
     const message = error && error.message ? error.message : 'request failed';
+    const timeout = (error && error.code === 'ECONNABORTED')
+      || String(message).toLowerCase().includes('timeout');
     return {
       ok: false,
+      timeout,
       data: error && error.response && error.response.data,
-      error: message,
+      error: timeout ? TIMED_OUT : message,
     };
   }
+}
+
+function failedPlanDay(asked) {
+  if (asked && asked.timeout) return { status: 504, message: TIMED_OUT };
+  return { status: 502, message: UNREADABLE };
 }
 
 async function noteInsufficient(userId, planId) {
@@ -318,7 +327,7 @@ async function proposePlanDay({ plan, description, aiClient, userId }) {
       error: asked.error || UNREADABLE,
       secret: modelKey,
     });
-    return { status: 502, message: UNREADABLE };
+    return failedPlanDay(asked);
   }
 
   if (serverCharge) {
@@ -399,7 +408,7 @@ async function refinePlanDay({ plan, instruction, activities, startTime, aiClien
       error: asked.error || UNREADABLE,
       secret: modelKey,
     });
-    return { status: 502, message: UNREADABLE };
+    return failedPlanDay(asked);
   }
 
   if (serverCharge) {

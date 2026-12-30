@@ -416,6 +416,11 @@ describe('Plan a day', () => {
     expect(inserted.body.activities[0].type).toBe('train');
     expect(inserted.body.activities[0].location).toBe('Sydney');
     expect(inserted.body.activities[0].googlePlaceId || '').toBe('');
+    expect(inserted.body.activities[0].durationMinutes).toBe(45);
+    expect(inserted.body.activities[1].name).toBe('Featherdale Wildlife Park');
+    expect(inserted.body.activities[1].type).toBe('attraction');
+    expect(inserted.body.activities[1].location).toBe('Doonside');
+    expect(inserted.body.activities[1].durationMinutes).toBe(120);
     expect(new Date(inserted.body.activities[0].startTime).toISOString()).toBe('2026-10-28T10:00:00.000Z');
     expect(new Date(inserted.body.activities[0].endTime).toISOString()).toBe('2026-10-28T10:45:00.000Z');
     expect(new Date(inserted.body.activities[1].startTime).toISOString()).toBe('2026-10-28T10:45:00.000Z');
@@ -430,6 +435,20 @@ describe('Plan a day', () => {
     expect(new Date(storedHotel.endTime).toISOString()).toBe('2026-10-28T09:00:00.000Z');
     expect(await Event.countDocuments({ planId })).toBe(3);
     expect(axios.post).not.toHaveBeenCalled();
+
+    const itinerary = await request(app)
+      .get(`/api/plans/${planId}/itinerary`)
+      .set(bearer(owner.token));
+    expect(itinerary.status).toBe(200);
+    const rows = itinerary.body.events;
+    const train = rows.find((row) => row.name === 'Train to Featherdale');
+    const park = rows.find((row) => row.name === 'Featherdale Wildlife Park');
+    expect(train.type).toBe('train');
+    expect(train.location).toBe('Sydney');
+    expect(train.durationMinutes).toBe(45);
+    expect(park.type).toBe('attraction');
+    expect(park.location).toBe('Doonside');
+    expect(park.durationMinutes).toBe(120);
   });
 
   test('insert without a start time begins after the previous activity', async () => {
@@ -578,6 +597,26 @@ describe('Plan a day', () => {
     expect(xaiCalls()).toHaveLength(1);
     expect(await getBalance(owner.userId)).toBe(0);
     expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
+  test('a timeout does not deduct a credit or write activities', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-timeout@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    const timeout = new Error('timeout of 60000ms exceeded');
+    timeout.code = 'ECONNABORTED';
+    axios.post.mockRejectedValue(timeout);
+
+    const failed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(failed.status).toBe(504);
+    expect(failed.body.message).toBe('Plan a day timed out');
+    expect(await getBalance(owner.userId)).toBe(2);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+    expect(xaiCalls()).toHaveLength(1);
   });
 
   test('a guest cannot refine a planned day', async () => {

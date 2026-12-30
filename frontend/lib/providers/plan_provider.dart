@@ -3489,7 +3489,7 @@ class PlanProvider extends ChangeNotifier {
       if (activities.isEmpty) {
         return const PlanDayProposal(
           status: 200,
-          error: 'Could not plan this day',
+          error: 'No usable activities were proposed',
         );
       }
       final startText = (data['defaultStart'] ?? '').toString().trim();
@@ -3561,7 +3561,7 @@ class PlanProvider extends ChangeNotifier {
       if (next.isEmpty) {
         return const PlanDayProposal(
           status: 200,
-          error: 'Could not plan this day',
+          error: 'No usable activities were proposed',
         );
       }
       final startText = (data['defaultStart'] ?? '').toString().trim();

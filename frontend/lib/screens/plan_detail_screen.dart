@@ -401,6 +401,14 @@ bool canAddActivity(String? storedRole) {
   return role == 'Owner' || role == 'Collaborator';
 }
 
+/// Plan a day is for Owner or Collaborator. Guests do not see the entry.
+bool planDayEntryVisible({
+  required String? storedRole,
+  required bool trialReadOnly,
+}) {
+  return canAddActivity(storedRole) && !trialReadOnly;
+}
+
 bool canEditPlan(String? storedRole) {
   final role = storedRole?.trim();
   return role == 'Owner' || role == 'Collaborator';
@@ -913,7 +921,11 @@ _ActivityCardContent _activityCardContent(
   final placeId = activity.googlePlaceId.trim();
   final placeReplacesLocation =
       _typeUsesPlaceId(storedType) && placeId.isNotEmpty;
-  if (_typeUsesLocation(storedType) && !placeReplacesLocation) {
+  final storedKey = _storedTypeKey(storedType);
+  final showStoredLocation = _typeUsesLocation(storedType)
+      || storedKey == 'train'
+      || storedKey == 'flight';
+  if (showStoredLocation && !placeReplacesLocation) {
     _addCardLine(below, 'Location', activity.location);
   }
   if (!hiddenFields.contains('bookingReference')) {
@@ -2445,6 +2457,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     required bool showAdd,
     required bool showOptimize,
     required int? optimizeDay,
+    required String? storedRole,
+    required bool trialReadOnly,
   }) {
     if (!showAiEdit && !showAdd && !showOptimize) {
       return const SizedBox.shrink();
@@ -2470,7 +2484,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                 child: const Text('Airline notice'),
               ),
             ),
-          if (showAiEdit)
+          if (planDayEntryVisible(
+            storedRole: storedRole,
+            trialReadOnly: trialReadOnly,
+          ))
             _fieldTooltip(
               'Propose a day of activities',
               TextButton(
@@ -3996,6 +4013,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           showOptimize: showOptimize,
                           optimizeDay: selectedDay ??
                               (daySpan.isEmpty ? null : daySpan.first.number),
+                          storedRole: storedRole,
+                          trialReadOnly: trialReadOnly,
                         ),
                         if (showFilters)
                           Row(
@@ -4923,6 +4942,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   final _followUpController = TextEditingController();
   final List<_PlanDayReviewItem> _items = [];
   var _loading = false;
+  String? _waiting;
   String? _error;
   DateTime? _startTime;
 
@@ -4944,6 +4964,17 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   String get _planZone {
     final named = widget.planTimeZone.trim();
     return named.isEmpty ? 'UTC' : named;
+  }
+
+  String _planDayFailure(PlanDayProposal result) {
+    final text = (result.error ?? '').trim();
+    if (text == 'Insufficient AI credits') return 'Not enough AI credits.';
+    final lower = text.toLowerCase();
+    if (lower.contains('timed out') || lower.contains('timeout')) {
+      return 'Plan a day timed out';
+    }
+    if (text.isNotEmpty) return text;
+    return 'No usable activities were proposed';
   }
 
   String _startLabel() {
@@ -4974,6 +5005,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     setState(() {
       _loading = true;
+      _waiting = 'Planning the day…';
       _error = null;
     });
     final result = await planProvider.proposePlanDay(
@@ -4987,6 +5019,13 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       return;
     }
     if (result.status == 402) {
+      if (result.error == 'Insufficient AI credits') {
+        setState(() {
+          _loading = false;
+          _error = 'Not enough AI credits.';
+        });
+        return;
+      }
       await showPlusUpgradeDialog(
         context,
         message: result.error ?? 'Upgrade to Plus to use AI.',
@@ -4998,7 +5037,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     if (result.status != 200 || result.activities.isEmpty) {
       setState(() {
         _loading = false;
-        _error = result.error ?? 'Could not plan this day';
+        _error = _planDayFailure(result);
       });
       return;
     }
@@ -5079,6 +5118,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     setState(() {
       _loading = true;
+      _waiting = 'Updating the plan…';
       _error = null;
     });
     final result = await planProvider.refinePlanDay(
@@ -5094,6 +5134,13 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       return;
     }
     if (result.status == 402) {
+      if (result.error == 'Insufficient AI credits') {
+        setState(() {
+          _loading = false;
+          _error = 'Not enough AI credits.';
+        });
+        return;
+      }
       await showPlusUpgradeDialog(
         context,
         message: result.error ?? 'Upgrade to Plus to use AI.',
@@ -5105,7 +5152,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     if (result.status != 200 || result.activities.isEmpty) {
       setState(() {
         _loading = false;
-        _error = result.error ?? 'Could not plan this day';
+        _error = _planDayFailure(result);
       });
       return;
     }
@@ -5159,6 +5206,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     setState(() {
       _loading = true;
+      _waiting = 'Inserting…';
       _error = null;
     });
     final result = await planProvider.insertPlanDay(
@@ -5209,6 +5257,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
             const SizedBox(height: 8),
             TextField(
               controller: _descriptionController,
+              enabled: !_loading,
               decoration: const InputDecoration(
                 hintText:
                     'Day from Shangri-La Sydney to Featherdale Wildlife Park then Three Sisters, include trains and walking',
@@ -5218,6 +5267,8 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => _propose(),
             ),
+            const SizedBox(height: 8),
+            const Text('A successful proposal or adjustment costs 1 AI credit.'),
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
@@ -5238,6 +5289,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
               const SizedBox(height: 8),
               TextField(
                 controller: _followUpController,
+                enabled: !_loading,
                 decoration: const InputDecoration(
                   hintText: 'Adjust the plan…',
                 ),
@@ -5268,13 +5320,17 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
                     child: const Text('Insert'),
                   ),
                   TextButton(
-                    onPressed: _loading ? null : () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(context),
                     child: const Text('Cancel'),
                   ),
                 ],
               ),
             ],
-            if (_loading) const LinearProgressIndicator(),
+            if (_loading) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 8),
+              Text(_waiting ?? 'Planning the day…'),
+            ],
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
