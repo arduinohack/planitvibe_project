@@ -61,7 +61,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.lock_reset, size: 80, color: Colors.blue),
+              Icon(
+                Icons.lock_reset,
+                size: 80,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               const SizedBox(height: 32),
               const Text(
                 'Enter your email to reset your password.',

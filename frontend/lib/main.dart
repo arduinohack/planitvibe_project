@@ -10,6 +10,7 @@ import 'screens/signup_screen.dart';
 import 'screens/verify_email_screen.dart';
 import 'session_resume.dart';
 import 'theme/app_theme.dart';
+import 'theme/theme_controller.dart';
 //import 'screens/home_screen.dart'; // Home if logged in
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -27,10 +28,14 @@ Widget authHomeFor(Uri uri) {
   return const LoginScreen();
 }
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final themeController = ThemeController();
+  await themeController.load();
   runApp(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider.value(value: themeController),
         ChangeNotifierProvider(
           create: (context) {
             final user = UserProvider();
@@ -52,6 +57,7 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final themeMode = context.watch<ThemeController>().mode;
     return MaterialApp(
       navigatorKey: _rootNavigatorKey,
       title: 'PlanItVibe',
@@ -63,8 +69,7 @@ class MyApp extends StatelessWidget {
       },
       theme: planItVibeTheme(),
       darkTheme: planItVibeTheme(brightness: Brightness.dark),
-      // Stay on the light scheme until app-bar labels stop hard-coding white.
-      themeMode: ThemeMode.light,
+      themeMode: themeMode,
       home: authHomeFor(Uri.base),
       routes: {
         '/signup': (context) {

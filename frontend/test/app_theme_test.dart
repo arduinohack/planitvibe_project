@@ -9,7 +9,10 @@ void main() {
 
     expect(light.useMaterial3, isTrue);
     expect(dark.useMaterial3, isTrue);
+    expect(light.brightness, Brightness.light);
+    expect(dark.brightness, Brightness.dark);
     expect(light.colorScheme.primary, isNot(dark.colorScheme.primary));
+    expect(light.colorScheme.onSurface, isNot(dark.colorScheme.onSurface));
 
     final enabled = light.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
     final disabled = light.inputDecorationTheme.disabledBorder! as OutlineInputBorder;

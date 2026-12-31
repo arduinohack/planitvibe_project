@@ -224,10 +224,10 @@ class _SignupScreenState extends State<SignupScreen> {
                 MaterialPageRoute(builder: (context) => const LoginScreen()),
               );
             },
-            child: const Text(
-              'Have an account? Log in',
-              style: TextStyle(color: Colors.white),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
             ),
+            child: const Text('Have an account? Log in'),
           ),
         ],
       ),
@@ -238,7 +238,11 @@ class _SignupScreenState extends State<SignupScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.person_add, size: 80, color: Colors.blue),
+              Icon(
+                Icons.person_add,
+                size: 80,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               const SizedBox(height: 32),
               // Basic Info
               TextFormField(
@@ -484,7 +488,7 @@ class _SignupScreenState extends State<SignupScreen> {
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
+                              Theme.of(context).colorScheme.onPrimary,
                             ),
                           ),
                         )

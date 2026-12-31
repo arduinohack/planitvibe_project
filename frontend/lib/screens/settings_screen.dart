@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../config/config.dart'; // For AppConfig
+import '../theme/theme_controller.dart';
 import '../widgets/logout_action.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -32,10 +34,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: const Text('Settings'),
         actions: const [LogoutAction()],
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Text(
+              'Theme',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text('Follow the device, or keep light or dark.'),
+            const SizedBox(height: 8),
+            Consumer<ThemeController>(
+              builder: (context, theme, child) {
+                return SegmentedButton<ThemeMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: ThemeMode.system, label: Text('System')),
+                    ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                    ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                  ],
+                  selected: {theme.mode},
+                  onSelectionChanged: (selected) {
+                    theme.setMode(selected.first);
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: 24),
             // Timeout slider
             Row(
               children: [

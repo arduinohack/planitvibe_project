@@ -139,7 +139,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               .inHours <
                           1; // Highlight recent
                       return Card(
-                        color: isNew ? Colors.blue[50] : null, // Highlight new
+                        color: isNew
+                            ? Theme.of(context).colorScheme.primaryContainer
+                            : null,
                         child: ListTile(
                           leading: Icon(
                             _getNotifIcon(notif['type']),

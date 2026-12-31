@@ -3317,7 +3317,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     required String label,
     required String detail,
   }) {
-    final color = Colors.deepOrange.shade800;
+    final color = Theme.of(context).brightness == Brightness.dark
+        ? Colors.deepOrange.shade200
+        : Colors.deepOrange.shade800;
     return InkWell(
       onTap: () {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3746,18 +3748,18 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => _printPlan(shownPlan),
-            child: const Text(
-              'Print',
-              style: TextStyle(color: Colors.white),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
             ),
+            child: const Text('Print'),
           ),
           if (canAddActivity(appBarRole))
             TextButton(
               onPressed: _resortByStartTime,
-              child: const Text(
-                'Re-Sort',
-                style: TextStyle(color: Colors.white),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
               ),
+              child: const Text('Re-Sort'),
             ),
           if (canShowPlanEdit(
             plan: shownPlan,
@@ -3766,25 +3768,25 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           ))
             TextButton(
               onPressed: () => _openPlanEdit(shownPlan, appBarRole),
-              child: const Text(
-                'Edit',
-                style: TextStyle(color: Colors.white),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
               ),
+              child: const Text('Edit'),
             ),
           if (!hideChat)
             TextButton(
               onPressed: () => _openChat(shownPlan),
-              child: const Text(
-                'Chat',
-                style: TextStyle(color: Colors.white),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
               ),
+              child: const Text('Chat'),
             ),
           TextButton(
             onPressed: () => _openPeople(shownPlan),
-            child: const Text(
-              'People',
-              style: TextStyle(color: Colors.white),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
             ),
+            child: const Text('People'),
           ),
           const LogoutAction(),
         ],
