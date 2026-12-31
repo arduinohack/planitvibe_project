@@ -15,11 +15,14 @@ const { ACTIVITY_TYPES } = require('./activityTypeFields');
 const { placementStart } = require('./activityChain');
 const { createActivity } = require('../routes/events');
 const { compareStoredOrder } = require('./activityTimes');
+const { enrichPlanDayActivities } = require('./planDayEnrich');
 
 const XAI_ENDPOINT = 'https://api.x.ai/v1/responses';
 const XAI_MODEL = 'grok-4.7';
 const PLAN_DAY_CREDIT_COST = 1;
 const PLAN_DAY_TIMEOUT = 90000;
+const PLAN_DAY_CLIENT_MARGIN_MS = 2000;
+const PLAN_DAY_ENRICH_MIN_MS = 400;
 const NOT_CONFIGURED = 'AI is not configured';
 const UNREADABLE = 'Could not plan this day';
 const TIMED_OUT = 'Plan a day timed out. You can try again or adjust the description.';
@@ -800,10 +803,17 @@ async function defaultPlanDayStart(planId) {
   return start ? start.toISOString() : null;
 }
 
+function enrichBudgetMs(startedAt) {
+  const remaining = PLAN_DAY_TIMEOUT - (Date.now() - startedAt) - PLAN_DAY_CLIENT_MARGIN_MS;
+  if (remaining < PLAN_DAY_ENRICH_MIN_MS) return 0;
+  return Math.min(remaining, 10000);
+}
+
 // Propose does not write activities. The balance is checked before a server-key
 // model call, and 1 credit is deducted after a usable proposal. A user key
 // costs nothing for that call.
 async function proposePlanDay({ plan, description, aiClient, userId }) {
+  const startedAt = Date.now();
   const planId = String(plan && plan._id || '');
   const usage = {
     userId: String(userId || ''),
@@ -841,7 +851,20 @@ async function proposePlanDay({ plan, description, aiClient, userId }) {
     namedStart ? applyNamedDayStart(parsed, namedStart) : parsed,
     fallbackStart,
   );
-  const activities = namedStart ? fitNamedDay(scheduled, namedStart, zone, description) : scheduled;
+  const scheduledDay = namedStart ? fitNamedDay(scheduled, namedStart, zone, description) : scheduled;
+  let activities = scheduledDay;
+  const proposeBudget = enrichBudgetMs(startedAt);
+  if (proposeBudget) {
+    try {
+      activities = await enrichPlanDayActivities(scheduledDay, {
+        zone,
+        destination: plan && plan.destination,
+        budgetMs: proposeBudget,
+      });
+    } catch (_) {
+      activities = scheduledDay;
+    }
+  }
   if (!activities.length) {
     await logModelAttempt(usage, {
       aiClient,
@@ -889,6 +912,7 @@ function refinedStart(modelStart, requestedStart, fallbackStart) {
 // instruction, then returns a replacement list. A successful server-key call
 // deducts 1 credit. A failed call costs nothing.
 async function refinePlanDay({ plan, instruction, activities, startTime, aiClient, userId }) {
+  const startedAt = Date.now();
   const planId = String(plan && plan._id || '');
   const usage = {
     userId: String(userId || ''),
@@ -935,7 +959,20 @@ async function refinePlanDay({ plan, instruction, activities, startTime, aiClien
     namedStart ? applyNamedDayStart(parsed, namedStart) : parsed,
     dayStart,
   );
-  const next = namedStart ? fitNamedDay(scheduled, namedStart, zone, instruction) : scheduled;
+  const scheduledDay = namedStart ? fitNamedDay(scheduled, namedStart, zone, instruction) : scheduled;
+  let next = scheduledDay;
+  const refineBudget = enrichBudgetMs(startedAt);
+  if (refineBudget) {
+    try {
+      next = await enrichPlanDayActivities(scheduledDay, {
+        zone,
+        destination: plan && plan.destination,
+        budgetMs: refineBudget,
+      });
+    } catch (_) {
+      next = scheduledDay;
+    }
+  }
   if (!next.length) {
     await logModelAttempt(usage, {
       aiClient,

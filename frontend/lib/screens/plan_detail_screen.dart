@@ -4934,6 +4934,8 @@ class _PlanDayReviewItem {
   bool included;
   String type;
   final String location;
+  final String hoursNote;
+  final String transitNote;
   final TextEditingController name;
   final TextEditingController duration;
   DateTime? start;
@@ -4944,6 +4946,8 @@ class _PlanDayReviewItem {
     required this.location,
     required String name,
     required int durationMinutes,
+    this.hoursNote = '',
+    this.transitNote = '',
     this.start,
     this.end,
   })  : included = true,
@@ -5100,6 +5104,8 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
           location: activity.location,
           name: activity.name,
           durationMinutes: activity.durationMinutes,
+          hoursNote: activity.hoursNote,
+          transitNote: activity.transitNote,
           start: activity.startTime,
           end: activity.endTime,
         ),
@@ -5500,6 +5506,22 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
             Padding(
               padding: const EdgeInsets.only(left: 48, top: 4),
               child: Text(item.location),
+            ),
+          if (item.hoursNote.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 48, top: 4),
+              child: Text(
+                item.hoursNote,
+                key: ValueKey('plan-day-hours|$index'),
+              ),
+            ),
+          if (item.transitNote.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 48, top: 4),
+              child: Text(
+                item.transitNote,
+                key: ValueKey('plan-day-transit|$index'),
+              ),
             ),
           Padding(
             padding: const EdgeInsets.only(left: 48, top: 4),

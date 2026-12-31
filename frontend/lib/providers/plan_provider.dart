@@ -653,6 +653,9 @@ class PlanDayActivity {
   final int durationMinutes;
   final DateTime? startTime;
   final DateTime? endTime;
+  final String hoursNote;
+  final String transitNote;
+  final int? mapsDurationMinutes;
 
   const PlanDayActivity({
     required this.type,
@@ -661,6 +664,9 @@ class PlanDayActivity {
     required this.durationMinutes,
     this.startTime,
     this.endTime,
+    this.hoursNote = '',
+    this.transitNote = '',
+    this.mapsDurationMinutes,
   });
 
   Map<String, dynamic> toJson() => {
@@ -692,6 +698,7 @@ PlanDayActivity? planDayActivityFromJson(dynamic item) {
     duration = end.difference(start).inMinutes;
   }
   if (name.isEmpty || duration == null || duration < 0) return null;
+  final maps = item['mapsDurationMinutes'];
   return PlanDayActivity(
     type: (item['type'] ?? 'activity').toString().trim(),
     name: name,
@@ -700,6 +707,9 @@ PlanDayActivity? planDayActivityFromJson(dynamic item) {
     startTime: start,
     endTime: end ??
         (start == null ? null : start.add(Duration(minutes: duration))),
+    hoursNote: (item['hoursNote'] ?? '').toString().trim(),
+    transitNote: (item['transitNote'] ?? '').toString().trim(),
+    mapsDurationMinutes: maps is num ? maps.round() : null,
   );
 }
 
