@@ -16,7 +16,7 @@ const Invitation = require('../models/Invitation');
 const { Event } = require('../models/Event');
 const AiUsage = require('../models/AiUsage');
 const { getBalance } = require('../utils/aiCredits');
-const { XAI_ENDPOINT, PLAN_DAY_TIMEOUT } = require('../utils/planDay');
+const { XAI_ENDPOINT, PLAN_DAY_TIMEOUT, namedDayStart, dayZone, fitNamedDay } = require('../utils/planDay');
 
 jest.setTimeout(30000);
 
@@ -215,7 +215,7 @@ async function registerAndLogin(email, firstName) {
   return { token: loginRes.body.token, userId: loginRes.body.user._id };
 }
 
-async function createPlan(token) {
+async function createPlan(token, fields = {}) {
   const res = await request(app)
     .post('/api/plans')
     .set(bearer(token))
@@ -226,6 +226,7 @@ async function createPlan(token) {
       timeZone: 'UTC',
       startDate: '2026-10-27T00:00:00.000Z',
       endDate: '2026-10-30T00:00:00.000Z',
+      ...fields,
     });
   expect(res.status).toBe(201);
   return res.body.plan._id;
@@ -277,6 +278,7 @@ beforeEach(() => {
   delete process.env.XAI_API_KEY;
   axios.post.mockReset();
   axios.get.mockReset();
+  axios.get.mockRejectedValue(new Error('no maps lookup'));
 });
 
 afterEach(async () => {
@@ -814,5 +816,424 @@ describe('Plan a day', () => {
     expect(axios.post).not.toHaveBeenCalled();
     expect(await getBalance(guest.userId)).toBe(5);
     expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
+  test('named dates start that morning in the plan zone', () => {
+    const plan = {
+      timeZone: 'Australia/Sydney',
+      startDate: '2028-01-10T00:00:00.000Z',
+      endDate: '2028-01-20T00:00:00.000Z',
+    };
+    const morning = '2028-01-15T22:00:00.000Z';
+    expect(namedDayStart(
+      'A day trip on Sunday 16-Jan-28 via train and bus from Sydney to Featherdale Wildlife Park and then to the Blue Mountain National Park to see the Three Sisters.',
+      plan,
+      [],
+    )).toBe(morning);
+    expect(namedDayStart('day trip on 16-Jan-28', plan, [])).toBe(morning);
+    expect(namedDayStart('day trip on 16 January 2028', plan, [])).toBe(morning);
+    expect(namedDayStart('day trip on the 16th', plan, [])).toBe(morning);
+    expect(namedDayStart('day trip on 16 January 2028 at 2pm', plan, [])).toBe('2028-01-16T03:00:00.000Z');
+    expect(namedDayStart(DESCRIPTION, plan, [])).toBeNull();
+    expect(namedDayStart('day trip on the 16th', {
+      timeZone: 'UTC',
+      startDate: '2026-10-27T00:00:00.000Z',
+      endDate: '2026-11-05T00:00:00.000Z',
+    }, [])).toBeNull();
+    expect(dayZone({ timeZone: 'UTC', destination: 'Sydney' }, 'day trip from Sydney', [])).toBe('Australia/Sydney');
+    expect(namedDayStart(
+      'A day trip on Sunday 16-Jan-28 via train and bus from Sydney to Featherdale Wildlife Park.',
+      { timeZone: 'UTC', destination: 'Sydney' },
+      [],
+    )).toBe(morning);
+    expect(dayZone({ timeZone: 'UTC', destination: 'Berlin' }, 'day trip in Berlin', [])).toBe('Europe/Berlin');
+    expect(dayZone({ timeZone: 'UTC', destination: 'Lisbon' }, 'day trip in Lisbon', [])).toBe('Europe/Lisbon');
+    expect(dayZone({ timeZone: 'UTC', destination: 'Auckland' }, 'day trip in Auckland', [])).toBe('Pacific/Auckland');
+    expect(dayZone({ timeZone: 'UTC', destination: 'Wellington' }, 'day trip in Wellington', [])).toBe('Pacific/Auckland');
+    expect(namedDayStart(
+      'day trip on 16 January 2028',
+      { timeZone: 'UTC', destination: 'Berlin' },
+      [],
+    )).toBe('2028-01-16T08:00:00.000Z');
+    expect(namedDayStart(
+      'day trip on 16 January 2028',
+      { timeZone: 'UTC', destination: 'Auckland' },
+      [],
+    )).toBe('2028-01-15T20:00:00.000Z');
+    expect(namedDayStart(
+      'day trip on 16 January 2028 at 6am',
+      { timeZone: 'UTC', destination: 'Berlin' },
+      [],
+    )).toBe('2028-01-16T05:00:00.000Z');
+  });
+
+  test('an explicit description date starts the proposal that morning, not the previous evening', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-date@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'Australia/Sydney',
+      startDate: '2028-01-15T00:00:00.000Z',
+      endDate: '2028-01-18T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    const hotel = await request(app)
+      .post('/api/activities')
+      .set(bearer(owner.token))
+      .send({
+        planId,
+        name: 'Shangri-La Sydney',
+        type: 'lodging',
+        location: 'Sydney',
+        startTime: '2028-01-15T08:00:00.000Z',
+        endTime: '2028-01-15T10:00:00.000Z',
+      });
+    expect(hotel.status).toBe(201);
+    mockModel({
+      activities: [
+        {
+          type: 'train',
+          name: 'Train to Featherdale',
+          location: 'Sydney',
+          durationMinutes: 45,
+          startTime: '2028-01-15T10:00:00.000Z',
+          endTime: '2028-01-15T10:45:00.000Z',
+        },
+        {
+          type: 'attraction',
+          name: 'Featherdale Wildlife Park',
+          location: 'Doonside',
+          durationMinutes: 120,
+          startTime: '2028-01-15T10:45:00.000Z',
+          endTime: '2028-01-15T12:45:00.000Z',
+        },
+      ],
+    });
+
+    const description = 'A day trip on Sunday 16-Jan-28 via train and bus from Sydney to Featherdale Wildlife Park and then to the Blue Mountain National Park to see the Three Sisters.';
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.defaultStart).toBe('2028-01-15T22:00:00.000Z');
+    expect(proposed.body.activities[0].startTime).toBe('2028-01-15T22:00:00.000Z');
+    expect(proposed.body.activities[0].endTime).toBe('2028-01-15T22:45:00.000Z');
+    expect(proposed.body.activities[1].startTime).toBe('2028-01-15T22:45:00.000Z');
+    expect(proposed.body.activities[1].endTime).toBe('2028-01-16T00:45:00.000Z');
+    expect(await Event.countDocuments({ planId })).toBe(1);
+    expect(await getBalance(owner.userId)).toBe(1);
+    const prompt = xaiCalls()[0][1].input;
+    expect(prompt).toContain(description);
+    expect(prompt).toContain('Extract and use any explicit calendar date in the description.');
+    expect(prompt).toContain('Sunday 16-Jan-28, 16-Jan-28, 16 January 2028, and the 16th when the month and year are clear all count as dates.');
+    expect(prompt).toContain('as early as 6:00 local time');
+    expect(prompt).toContain('around or before 19:00 local time');
+    expect(prompt).toContain('After 9:00 and before 17:00 local time is the sweet spot');
+    expect(prompt).toContain('Start before 6:00 and return after 19:00, stretching both sides of those bounds');
+
+    const inserted = await request(app)
+      .post(`/api/plans/${planId}/plan-day/insert`)
+      .set(bearer(owner.token))
+      .send({
+        startTime: proposed.body.defaultStart,
+        activities: proposed.body.activities,
+      });
+    expect(inserted.status).toBe(201);
+    expect(new Date(inserted.body.activities[0].startTime).toISOString()).toBe('2028-01-15T22:00:00.000Z');
+    expect(new Date(inserted.body.activities[1].startTime).toISOString()).toBe('2028-01-15T22:45:00.000Z');
+    const storedHotel = await Event.findById(hotel.body._id).lean();
+    expect(new Date(storedHotel.endTime).toISOString()).toBe('2028-01-15T10:00:00.000Z');
+  });
+
+  test('a UTC plan still starts a Sydney day trip on the Sydney calendar day', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-sydney-utc@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'UTC',
+      destination: 'Sydney',
+      startDate: '2028-01-15T00:00:00.000Z',
+      endDate: '2028-01-18T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    mockModel({
+      activities: [
+        {
+          type: 'train',
+          name: 'Train to Featherdale',
+          location: 'Sydney',
+          durationMinutes: 45,
+          startTime: '2028-01-15T21:00:00.000Z',
+          endTime: '2028-01-15T21:45:00.000Z',
+        },
+      ],
+    });
+
+    const description = 'A day trip on Sunday 16-Jan-28 via train and bus from Sydney to Featherdale Wildlife Park and then to the Blue Mountain National Park to see the Three Sisters.';
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.timeZone).toBe('Australia/Sydney');
+    expect(proposed.body.defaultStart).toBe('2028-01-15T22:00:00.000Z');
+    expect(proposed.body.activities[0].startTime).toBe('2028-01-15T22:00:00.000Z');
+    expect(proposed.body.activities[0].endTime).toBe('2028-01-15T22:45:00.000Z');
+    expect(await Event.countDocuments({ planId })).toBe(0);
+    const prompt = xaiCalls()[0][1].input;
+    expect(prompt).toContain('Day time zone: Australia/Sydney');
+    expect(prompt).toContain('Plan time zone: UTC');
+    expect(prompt).toContain('Keep the sequence on that calendar day in the day time zone');
+
+    const inserted = await request(app)
+      .post(`/api/plans/${planId}/plan-day/insert`)
+      .set(bearer(owner.token))
+      .send({
+        startTime: proposed.body.defaultStart,
+        activities: proposed.body.activities,
+        timeZone: proposed.body.timeZone,
+      });
+    expect(inserted.status).toBe(201);
+    expect(new Date(inserted.body.activities[0].startTime).toISOString()).toBe('2028-01-15T22:00:00.000Z');
+    expect(inserted.body.activities[0].timeZone).toBe('Australia/Sydney');
+  });
+
+  test('a UTC plan starts a Berlin day trip on the Berlin calendar day', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-berlin-utc@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'UTC',
+      destination: 'Berlin',
+      startDate: '2028-01-15T00:00:00.000Z',
+      endDate: '2028-01-18T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    mockModel({
+      activities: [
+        {
+          type: 'attraction',
+          name: 'Museum Island',
+          location: 'Berlin',
+          durationMinutes: 90,
+          startTime: '2028-01-16T08:00:00.000Z',
+          endTime: '2028-01-16T09:30:00.000Z',
+        },
+      ],
+    });
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: 'A day trip in Berlin on 16 January 2028' });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.timeZone).toBe('Europe/Berlin');
+    expect(proposed.body.defaultStart).toBe('2028-01-16T08:00:00.000Z');
+    expect(proposed.body.activities[0].startTime).toBe('2028-01-16T08:00:00.000Z');
+    expect(proposed.body.activities[0].endTime).toBe('2028-01-16T09:30:00.000Z');
+    const prompt = xaiCalls()[0][1].input;
+    expect(prompt).toContain('Day time zone: Europe/Berlin');
+    expect(prompt).toContain('Plan time zone: UTC');
+    expect(prompt).toContain('as early as 6:00 local time');
+    expect(prompt).toContain('around or before 19:00 local time');
+    expect(prompt).toContain('After 9:00 and before 17:00 local time is the sweet spot');
+    expect(prompt).toContain('Start before 6:00 and return after 19:00, stretching both sides of those bounds');
+  });
+
+  test('a short named day stays in the 9:00 to 17:00 local sweet spot', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-sweet-spot@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'UTC',
+      destination: 'Lisbon',
+      startDate: '2028-01-15T00:00:00.000Z',
+      endDate: '2028-01-18T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    mockModel({
+      activities: [
+        {
+          type: 'attraction',
+          name: 'Alfama walk',
+          location: 'Lisbon',
+          durationMinutes: 180,
+          startTime: '2028-01-16T07:00:00.000Z',
+          endTime: '2028-01-16T10:00:00.000Z',
+        },
+      ],
+    });
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: 'A day trip in Lisbon on 16 January 2028' });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.timeZone).toBe('Europe/Lisbon');
+    expect(proposed.body.defaultStart).toBe('2028-01-16T09:00:00.000Z');
+    expect(proposed.body.activities[0].startTime).toBe('2028-01-16T09:00:00.000Z');
+    expect(proposed.body.activities[0].endTime).toBe('2028-01-16T12:00:00.000Z');
+  });
+
+  test('a long named day starts earlier than 9:00 so it can return by 19:00 local', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-long-day@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'UTC',
+      destination: 'Lisbon',
+      startDate: '2028-01-15T00:00:00.000Z',
+      endDate: '2028-01-18T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    mockModel({
+      activities: [
+        {
+          type: 'tour',
+          name: 'Lisbon day tour',
+          location: 'Lisbon',
+          durationMinutes: 720,
+          startTime: '2028-01-16T09:00:00.000Z',
+          endTime: '2028-01-16T21:00:00.000Z',
+        },
+      ],
+    });
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: 'A day trip in Lisbon on 16 January 2028' });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.timeZone).toBe('Europe/Lisbon');
+    expect(proposed.body.defaultStart).toBe('2028-01-16T07:00:00.000Z');
+    expect(proposed.body.activities[0].startTime).toBe('2028-01-16T07:00:00.000Z');
+    expect(proposed.body.activities[0].endTime).toBe('2028-01-16T19:00:00.000Z');
+    expect(fitNamedDay(
+      proposed.body.activities,
+      '2028-01-16T09:00:00.000Z',
+      'Europe/Lisbon',
+      'A day trip in Lisbon on 16 January 2028',
+    )[0].startTime).toBe('2028-01-16T07:00:00.000Z');
+  });
+
+  test('a named day longer than 6:00 to 19:00 stretches both sides of those bounds', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-stretch@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'UTC',
+      destination: 'Lisbon',
+      startDate: '2028-01-15T00:00:00.000Z',
+      endDate: '2028-01-18T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    mockModel({
+      activities: [
+        {
+          type: 'tour',
+          name: 'Packed Lisbon day',
+          location: 'Lisbon',
+          durationMinutes: 840,
+          startTime: '2028-01-16T09:00:00.000Z',
+          endTime: '2028-01-16T23:00:00.000Z',
+        },
+      ],
+    });
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: 'A day trip in Lisbon on 16 January 2028 with every major sight' });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.timeZone).toBe('Europe/Lisbon');
+    expect(proposed.body.defaultStart).toBe('2028-01-16T05:30:00.000Z');
+    expect(proposed.body.activities[0].startTime).toBe('2028-01-16T05:30:00.000Z');
+    expect(proposed.body.activities[0].endTime).toBe('2028-01-16T19:30:00.000Z');
+    expect(fitNamedDay(
+      proposed.body.activities,
+      '2028-01-16T09:00:00.000Z',
+      'Europe/Lisbon',
+      'A day trip in Lisbon on 16 January 2028 with every major sight',
+    )[0].startTime).toBe('2028-01-16T05:30:00.000Z');
+    expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
+  test('a named 6am start stays at 6:00 local', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-six-am@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'America/New_York',
+      destination: 'Chicago',
+      startDate: '2028-07-15T00:00:00.000Z',
+      endDate: '2028-07-18T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    mockModel({
+      activities: [
+        {
+          type: 'train',
+          name: 'Early train',
+          location: 'Chicago',
+          durationMinutes: 60,
+          startTime: '2028-07-16T12:00:00.000Z',
+          endTime: '2028-07-16T13:00:00.000Z',
+        },
+      ],
+    });
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: 'A day trip in Chicago on 16 July 2028 at 6am' });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.timeZone).toBe('America/Chicago');
+    expect(proposed.body.defaultStart).toBe('2028-07-16T11:00:00.000Z');
+    expect(proposed.body.activities[0].startTime).toBe('2028-07-16T11:00:00.000Z');
+  });
+
+  test('an unknown place can take its local zone from a maps lookup', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const previousMaps = process.env.GOOGLE_MAPS_API_KEY;
+    process.env.GOOGLE_MAPS_API_KEY = 'test-maps-key';
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/geocode/')) {
+        return Promise.resolve({
+          data: { results: [{ geometry: { location: { lat: -44.67, lng: 167.93 } } }] },
+        });
+      }
+      if (String(url).includes('/timezone/')) {
+        return Promise.resolve({ data: { timeZoneId: 'Pacific/Auckland' } });
+      }
+      return Promise.reject(new Error('unexpected maps url'));
+    });
+    try {
+      const owner = await registerAndLogin('ada-plan-day-maps-zone@example.com', 'Ada');
+      const planId = await createPlan(owner.token, {
+        timeZone: 'UTC',
+        destination: 'Milford Sound',
+        startDate: '2028-01-15T00:00:00.000Z',
+        endDate: '2028-01-18T00:00:00.000Z',
+      });
+      await setCredits(owner.userId, 2);
+      mockModel({
+        activities: [
+          {
+            type: 'tour',
+            name: 'Sound cruise',
+            location: 'Milford Sound',
+            durationMinutes: 120,
+            startTime: '2028-01-16T08:00:00.000Z',
+            endTime: '2028-01-16T10:00:00.000Z',
+          },
+        ],
+      });
+
+      const proposed = await request(app)
+        .post(`/api/plans/${planId}/plan-day`)
+        .set(bearer(owner.token))
+        .send({ description: 'A day trip on 16 January 2028' });
+      expect(proposed.status).toBe(200);
+      expect(proposed.body.timeZone).toBe('Pacific/Auckland');
+      expect(proposed.body.defaultStart).toBe('2028-01-15T20:00:00.000Z');
+      expect(axios.get).toHaveBeenCalled();
+    } finally {
+      if (previousMaps == null) delete process.env.GOOGLE_MAPS_API_KEY;
+      else process.env.GOOGLE_MAPS_API_KEY = previousMaps;
+    }
   });
 });

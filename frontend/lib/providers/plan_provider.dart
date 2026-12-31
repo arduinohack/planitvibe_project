@@ -708,12 +708,14 @@ class PlanDayProposal {
   final String? error;
   final List<PlanDayActivity> activities;
   final DateTime? defaultStart;
+  final String? timeZone;
 
   const PlanDayProposal({
     this.status,
     this.error,
     this.activities = const [],
     this.defaultStart,
+    this.timeZone,
   });
 }
 
@@ -3527,10 +3529,12 @@ class PlanProvider extends ChangeNotifier {
         );
       }
       final startText = (data['defaultStart'] ?? '').toString().trim();
+      final zoneText = (data['timeZone'] ?? '').toString().trim();
       return PlanDayProposal(
         status: 200,
         activities: activities,
         defaultStart: startText.isEmpty ? null : DateTime.tryParse(startText)?.toUtc(),
+        timeZone: zoneText.isEmpty ? null : zoneText,
       );
     } catch (e) {
       logger.e('Error planning a day: $e');
@@ -3600,10 +3604,12 @@ class PlanProvider extends ChangeNotifier {
         );
       }
       final startText = (data['defaultStart'] ?? '').toString().trim();
+      final zoneText = (data['timeZone'] ?? '').toString().trim();
       return PlanDayProposal(
         status: 200,
         activities: next,
         defaultStart: startText.isEmpty ? null : DateTime.tryParse(startText)?.toUtc(),
+        timeZone: zoneText.isEmpty ? null : zoneText,
       );
     } catch (e) {
       logger.e('Error refining a planned day: $e');
@@ -3620,6 +3626,7 @@ class PlanProvider extends ChangeNotifier {
     required DateTime startTime,
     required List<PlanDayActivity> activities,
     required String? token,
+    String? timeZone,
   }) async {
     try {
       if (token == null || token.isEmpty) {
@@ -3636,6 +3643,7 @@ class PlanProvider extends ChangeNotifier {
         body: json.encode({
           'startTime': startTime.toUtc().toIso8601String(),
           'activities': [for (final activity in activities) activity.toJson()],
+          if (timeZone != null && timeZone.trim().isNotEmpty) 'timeZone': timeZone.trim(),
         }),
       );
       if (response.statusCode != 201) {

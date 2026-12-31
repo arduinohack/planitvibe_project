@@ -4951,6 +4951,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   String? _waiting;
   String? _error;
   DateTime? _startTime;
+  String? _dayZone;
   Timer? _waitTimer;
   Timer? _timeoutTimer;
   var _waitElapsed = 0;
@@ -5008,7 +5009,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   }
 
   String get _planZone {
-    final named = widget.planTimeZone.trim();
+    final named = (_dayZone ?? widget.planTimeZone).trim();
     return named.isEmpty ? 'UTC' : named;
   }
 
@@ -5139,6 +5140,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       _waiting = null;
       _error = null;
       _startTime = result.defaultStart;
+      _dayZone = result.timeZone ?? _dayZone;
       _clearItems();
       _addReviewItems(result.activities);
     });
@@ -5151,6 +5153,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       _waiting = null;
       _error = null;
       _startTime = result.defaultStart ?? _startTime;
+      _dayZone = result.timeZone ?? _dayZone;
       _clearItems();
       _addReviewItems(result.activities);
     });
@@ -5301,6 +5304,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       startTime: start,
       activities: accepted,
       token: userProvider.token,
+      timeZone: _planZone,
     );
     if (!mounted) return;
     if (result.status == 401) {

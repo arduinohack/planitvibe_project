@@ -2059,6 +2059,7 @@ router.post('/:planId/plan-day', authMiddleware, async (req, res) => {
     return res.json({
       activities: result.activities,
       defaultStart: result.defaultStart,
+      timeZone: result.timeZone,
     });
   } catch (err) {
     const message = err && err.message ? err.message : 'request failed';
@@ -2115,6 +2116,7 @@ router.post('/:planId/plan-day/refine', authMiddleware, async (req, res) => {
     return res.json({
       activities: result.activities,
       defaultStart: result.defaultStart,
+      timeZone: result.timeZone,
     });
   } catch (err) {
     const message = err && err.message ? err.message : 'request failed';
@@ -2148,6 +2150,7 @@ router.post('/:planId/plan-day/insert', authMiddleware, async (req, res) => {
       callerId: String(callerId || ''),
       startTime: body.startTime,
       activities: body.activities,
+      timeZone: body.timeZone,
     });
     return res.status(result.status).json(result.body);
   } catch (err) {
