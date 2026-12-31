@@ -1328,6 +1328,114 @@ describe('Plan a day', () => {
     }
   });
 
+  test('a proposal can show a Maps transit departure without writing', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const previousMaps = process.env.GOOGLE_MAPS_API_KEY;
+    process.env.GOOGLE_MAPS_API_KEY = 'test-maps-key';
+    const owner = await registerAndLogin('ada-plan-day-departure@example.com', 'Ada');
+    const planId = await createPlan(owner.token, {
+      timeZone: 'UTC',
+      destination: 'Sydney',
+      startDate: '2026-10-27T00:00:00.000Z',
+      endDate: '2026-10-30T00:00:00.000Z',
+    });
+    await setCredits(owner.userId, 2);
+    const routeBodies = [];
+    axios.post.mockImplementation((url, body) => {
+      if (url === XAI_ENDPOINT) {
+        return Promise.resolve(modelPayload({
+          activities: [
+            {
+              type: 'train',
+              name: 'Train to Featherdale',
+              location: 'Sydney',
+              durationMinutes: 30,
+              startTime: '2026-10-28T08:00:00.000Z',
+              endTime: '2026-10-28T08:30:00.000Z',
+            },
+            {
+              type: 'attraction',
+              name: 'Featherdale Wildlife Park',
+              location: 'Doonside',
+              durationMinutes: 90,
+              startTime: '2026-10-28T08:30:00.000Z',
+              endTime: '2026-10-28T10:00:00.000Z',
+            },
+          ],
+        }));
+      }
+      if (String(url).includes('places:searchText')) {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            places: [{
+              displayName: { text: 'Featherdale Wildlife Park' },
+              regularOpeningHours: {
+                periods: [{
+                  open: { day: 3, hour: 10, minute: 0 },
+                  close: { day: 3, hour: 17, minute: 0 },
+                }],
+              },
+            }],
+          },
+        });
+      }
+      if (String(url).includes('computeRoutes')) {
+        routeBodies.push(body);
+        return Promise.resolve({
+          status: 200,
+          data: {
+            routes: [{
+              duration: '3300s',
+              legs: [{
+                steps: [{
+                  transitDetails: {
+                    stopDetails: {
+                      departureTime: '2026-10-27T21:12:00.000Z',
+                      arrivalTime: '2026-10-27T22:07:00.000Z',
+                    },
+                  },
+                }],
+              }],
+            }],
+          },
+        });
+      }
+      return Promise.resolve({ status: 500, data: {} });
+    });
+
+    try {
+      const proposed = await request(app)
+        .post(`/api/plans/${planId}/plan-day`)
+        .set(bearer(owner.token))
+        .send({ description: 'Train to Featherdale on 28 October 2026 at 8am' });
+      expect(proposed.status).toBe(200);
+      expect(routeBodies[0].travelMode).toBe('TRANSIT');
+      expect(routeBodies[0].departureTime).toBe(proposed.body.activities[0].startTime);
+      expect(proposed.body.activities[0].transitNote)
+        .toBe('Departs 8:12, arrives 9:07. Proposed 30m, Maps ~55m');
+      expect(proposed.body.activities[0].startTime).toBe(proposed.body.defaultStart);
+      expect(proposed.body.activities[0].durationMinutes).toBe(30);
+      expect(proposed.body.activities[1].hoursNote).toBe('Opens at 10:00');
+      expect(await Event.countDocuments({ planId })).toBe(0);
+      expect(await getBalance(owner.userId)).toBe(1);
+
+      const inserted = await request(app)
+        .post(`/api/plans/${planId}/plan-day/insert`)
+        .set(bearer(owner.token))
+        .send({
+          startTime: proposed.body.defaultStart,
+          activities: proposed.body.activities,
+        });
+      expect(inserted.status).toBe(201);
+      expect(inserted.body.activities).toHaveLength(2);
+      expect(await getBalance(owner.userId)).toBe(1);
+    } finally {
+      if (previousMaps == null) delete process.env.GOOGLE_MAPS_API_KEY;
+      else process.env.GOOGLE_MAPS_API_KEY = previousMaps;
+    }
+  });
+
   test('a places lookup failure still returns the proposal', async () => {
     process.env.XAI_API_KEY = SERVER_KEY;
     const previousMaps = process.env.GOOGLE_MAPS_API_KEY;

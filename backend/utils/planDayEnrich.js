@@ -10,11 +10,15 @@ const SEARCH_MASK = [
   'places.regularOpeningHours',
   'places.currentOpeningHours',
 ].join(',');
-const ROUTES_MASK = 'routes.duration';
+const ROUTES_MASK = [
+  'routes.duration',
+  'routes.legs.steps.transitDetails.stopDetails.departureTime',
+  'routes.legs.steps.transitDetails.stopDetails.arrivalTime',
+].join(',');
 const LOOKUP_TIMEOUT_MS = 6000;
 const ENRICH_BUDGET_MS = 10000;
 const HOURS_TYPES = new Set(['attraction', 'tour', 'activity']);
-const TRANSIT_TYPES = new Set(['train', 'public_transport', 'bus']);
+const TRANSIT_TYPES = new Set(['train', 'public_transport', 'bus', 'ferry']);
 
 function clip(value, max) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -177,16 +181,76 @@ function durationSeconds(route) {
 }
 
 function mapsDurationMinutes(payload) {
+  const picked = mapsTransitRoute(payload);
+  return picked && picked.minutes != null ? picked.minutes : null;
+}
+
+function transitStopTimes(route) {
+  const legs = route && Array.isArray(route.legs) ? route.legs : [];
+  const steps = [];
+  for (const leg of legs) {
+    const rows = leg && Array.isArray(leg.steps) ? leg.steps : [];
+    for (const step of rows) {
+      if (step && step.transitDetails && typeof step.transitDetails === 'object') {
+        steps.push(step.transitDetails);
+      }
+    }
+  }
+  if (!steps.length) return { departureTime: '', arrivalTime: '' };
+  const first = steps[0].stopDetails && typeof steps[0].stopDetails === 'object'
+    ? steps[0].stopDetails
+    : {};
+  const last = steps[steps.length - 1].stopDetails && typeof steps[steps.length - 1].stopDetails === 'object'
+    ? steps[steps.length - 1].stopDetails
+    : {};
+  return {
+    departureTime: typeof first.departureTime === 'string' ? first.departureTime.trim() : '',
+    arrivalTime: typeof last.arrivalTime === 'string' ? last.arrivalTime.trim() : '',
+  };
+}
+
+function mapsTransitRoute(payload) {
   const routes = payload && Array.isArray(payload.routes) ? payload.routes : [];
   let best = null;
   for (const route of routes) {
     const seconds = durationSeconds(route);
-    if (seconds == null) continue;
-    if (best == null || seconds < best) best = seconds;
+    const times = transitStopTimes(route);
+    if (seconds == null && !times.departureTime) continue;
+    const minutes = seconds == null ? null : Math.round(seconds / 60);
+    const candidate = {
+      seconds,
+      minutes: minutes > 0 ? minutes : null,
+      departureTime: times.departureTime,
+      arrivalTime: times.arrivalTime,
+    };
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+    if (candidate.seconds != null && (best.seconds == null || candidate.seconds < best.seconds)) {
+      best = candidate;
+    }
   }
-  if (best == null) return null;
-  const minutes = Math.round(best / 60);
-  return minutes > 0 ? minutes : null;
+  return best;
+}
+
+function departureClock(iso, zone) {
+  const text = String(iso || '').trim();
+  if (!text) return '';
+  let local = DateTime.fromISO(text, { setZone: true });
+  if (!local.isValid) local = DateTime.fromISO(text, { zone: 'utc' });
+  if (!local.isValid) return '';
+  local = local.setZone(zone || 'UTC');
+  if (!local.isValid) return '';
+  return `${local.hour}:${String(local.minute).padStart(2, '0')}`;
+}
+
+function departureNote(departureTime, arrivalTime, zone) {
+  const departs = departureClock(departureTime, zone);
+  if (!departs) return '';
+  const arrives = departureClock(arrivalTime, zone);
+  if (arrives) return `Departs ${departs}, arrives ${arrives}`;
+  return `Departs ${departs}`;
 }
 
 function sharpTransitDifference(proposed, maps) {
@@ -196,12 +260,16 @@ function sharpTransitDifference(proposed, maps) {
   return diff >= 15 || diff / Math.max(proposed, 1) >= 0.4;
 }
 
-function transitNote(proposed, maps) {
-  if (!Number.isInteger(maps) || maps <= 0) return '';
-  if (sharpTransitDifference(proposed, maps)) {
-    return `Proposed ${proposed}m, Maps ~${maps}m`;
+function transitNote(proposed, maps, departureText) {
+  const departure = clip(departureText, 80);
+  let duration = '';
+  if (Number.isInteger(maps) && maps > 0) {
+    duration = sharpTransitDifference(proposed, maps)
+      ? `Proposed ${proposed}m, Maps ~${maps}m`
+      : `Maps ~${maps}m`;
   }
-  return `Maps ~${maps}m`;
+  if (departure && duration) return `${departure}. ${duration}`;
+  return departure || duration;
 }
 
 function isHoursActivity(activity) {
@@ -274,7 +342,7 @@ async function searchPlaceHours(query, key, post, timeoutMs) {
   return clearPlaceMatch(textQuery.split(',')[0], places);
 }
 
-async function lookupTransitMinutes(origin, destination, departure, key, post, timeoutMs) {
+async function lookupTransitRoute(origin, destination, departure, key, post, timeoutMs) {
   if (!origin || !destination || !key) return null;
   const when = departure instanceof Date && !Number.isNaN(departure.getTime())
     ? departure
@@ -296,7 +364,7 @@ async function lookupTransitMinutes(origin, destination, departure, key, post, t
     return null;
   }
   if (!res || res.status < 200 || res.status >= 300) return null;
-  return mapsDurationMinutes(res.body);
+  return mapsTransitRoute(res.body);
 }
 
 function withNotes(activity, notes) {
@@ -346,7 +414,7 @@ async function enrichPlanDayActivities(activities, options = {}) {
         const transitLeft = deadline - Date.now();
         if (ends && transitLeft > 0) {
           const departure = activity.startTime ? new Date(activity.startTime) : new Date();
-          const maps = await lookupTransitMinutes(
+          const maps = await lookupTransitRoute(
             ends.origin,
             ends.destination,
             departure,
@@ -354,9 +422,10 @@ async function enrichPlanDayActivities(activities, options = {}) {
             post,
             transitLeft,
           );
-          if (maps != null) {
-            notes.mapsDurationMinutes = maps;
-            notes.transitNote = transitNote(activity.durationMinutes, maps);
+          if (maps) {
+            const departureText = departureNote(maps.departureTime, maps.arrivalTime, zone);
+            if (maps.minutes != null) notes.mapsDurationMinutes = maps.minutes;
+            notes.transitNote = transitNote(activity.durationMinutes, maps.minutes, departureText);
           }
         }
       }
@@ -384,8 +453,11 @@ module.exports = {
   hoursForPlace,
   hoursNoteForVisit,
   mapsDurationMinutes,
+  mapsTransitRoute,
+  departureNote,
   sharpTransitDifference,
   transitNote,
   transitEnds,
+  isTransitActivity,
   enrichPlanDayActivities,
 };

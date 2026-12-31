@@ -3,9 +3,12 @@ const {
   hoursNoteForVisit,
   hoursForPlace,
   mapsDurationMinutes,
+  mapsTransitRoute,
+  departureNote,
   sharpTransitDifference,
   transitNote,
   transitEnds,
+  isTransitActivity,
   enrichPlanDayActivities,
   SEARCH_URL,
   ROUTES_URL,
@@ -82,6 +85,23 @@ describe('plan day hours and transit notes', () => {
     expect(transitNote(45, 48)).toBe('Maps ~48m');
   });
 
+  test('a Maps departure is shown in the day zone', () => {
+    expect(departureNote(
+      '2026-10-27T21:12:00.000Z',
+      '2026-10-27T23:05:00.000Z',
+      'Australia/Sydney',
+    )).toBe('Departs 8:12, arrives 10:05');
+    expect(departureNote('2026-10-28T08:12:00.000Z', '', 'UTC')).toBe('Departs 8:12');
+    expect(transitNote(30, 55, 'Departs 8:12, arrives 10:05'))
+      .toBe('Departs 8:12, arrives 10:05. Proposed 30m, Maps ~55m');
+  });
+
+  test('ferry and public transport are transit legs', () => {
+    expect(isTransitActivity({ type: 'ferry', name: 'Ferry to Manly' })).toBe(true);
+    expect(isTransitActivity({ type: 'public_transport', name: 'Bus to the quay' })).toBe(true);
+    expect(isTransitActivity({ type: 'train', name: 'Train to Featherdale' })).toBe(true);
+  });
+
   test('a clear place match prefers the same name', () => {
     const match = clearPlaceMatch('Featherdale Wildlife Park', [
       { displayName: { text: 'Featherdale Sydney Wildlife Park' } },
@@ -104,6 +124,25 @@ describe('plan day hours and transit notes', () => {
     expect(mapsDurationMinutes({
       routes: [{ duration: '3300s' }, { duration: '3600s' }],
     })).toBe(55);
+  });
+
+  test('maps transit route reads the first departure and last arrival', () => {
+    expect(mapsTransitRoute({
+      routes: [{
+        duration: '3300s',
+        legs: [{
+          steps: [
+            { transitDetails: { stopDetails: { departureTime: '2026-10-28T08:12:00Z', arrivalTime: '2026-10-28T08:40:00Z' } } },
+            { transitDetails: { stopDetails: { departureTime: '2026-10-28T08:50:00Z', arrivalTime: '2026-10-28T09:07:00Z' } } },
+          ],
+        }],
+      }],
+    })).toEqual({
+      seconds: 3300,
+      minutes: 55,
+      departureTime: '2026-10-28T08:12:00Z',
+      arrivalTime: '2026-10-28T09:07:00Z',
+    });
   });
 
   test('a spent lookup budget leaves the proposal unchanged', async () => {
@@ -211,6 +250,72 @@ describe('plan day hours and transit notes', () => {
       expect(enriched[0].durationMinutes).toBe(30);
       expect(enriched[1].hoursNote).toBe('Opens at 10:00');
       expect(enriched[1].startTime).toBe('2026-10-28T08:30:00.000Z');
+    } finally {
+      if (previous == null) delete process.env.GOOGLE_MAPS_API_KEY;
+      else process.env.GOOGLE_MAPS_API_KEY = previous;
+    }
+  });
+
+  test('a Maps departure is attached without changing the proposed start', async () => {
+    const previous = process.env.GOOGLE_MAPS_API_KEY;
+    process.env.GOOGLE_MAPS_API_KEY = 'test-maps-key';
+    const activities = [
+      {
+        type: 'ferry',
+        name: 'Ferry to Manly',
+        location: 'Circular Quay',
+        durationMinutes: 30,
+        startTime: '2026-10-28T08:00:00.000Z',
+        endTime: '2026-10-28T08:30:00.000Z',
+      },
+      {
+        type: 'attraction',
+        name: 'Manly Beach',
+        location: 'Manly',
+        durationMinutes: 90,
+        startTime: '2026-10-28T08:30:00.000Z',
+        endTime: '2026-10-28T10:00:00.000Z',
+      },
+    ];
+    const requests = [];
+    try {
+      const enriched = await enrichPlanDayActivities(activities, {
+        zone: 'UTC',
+        destination: 'Sydney',
+        post: async (url, body) => {
+          requests.push({ url, body });
+          if (url === SEARCH_URL) {
+            return { status: 200, body: { places: [] } };
+          }
+          if (url === ROUTES_URL) {
+            return {
+              status: 200,
+              body: {
+                routes: [{
+                  duration: '3300s',
+                  legs: [{
+                    steps: [{
+                      transitDetails: {
+                        stopDetails: {
+                          departureTime: '2026-10-28T08:12:00.000Z',
+                          arrivalTime: '2026-10-28T09:07:00.000Z',
+                        },
+                      },
+                    }],
+                  }],
+                }],
+              },
+            };
+          }
+          return { status: 500, body: {} };
+        },
+      });
+      const routeCall = requests.find((call) => call.url === ROUTES_URL);
+      expect(routeCall.body.travelMode).toBe('TRANSIT');
+      expect(routeCall.body.departureTime).toBe('2026-10-28T08:00:00.000Z');
+      expect(enriched[0].transitNote).toBe('Departs 8:12, arrives 9:07. Proposed 30m, Maps ~55m');
+      expect(enriched[0].startTime).toBe('2026-10-28T08:00:00.000Z');
+      expect(enriched[0].durationMinutes).toBe(30);
     } finally {
       if (previous == null) delete process.env.GOOGLE_MAPS_API_KEY;
       else process.env.GOOGLE_MAPS_API_KEY = previous;
