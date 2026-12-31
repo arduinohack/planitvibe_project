@@ -8237,9 +8237,44 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _destinationGooglePlaceId = selection.googlePlaceId;
         _destinationMatchedText = selection.location;
       }
+      if (_storedTypeKey(_type) == 'train') {
+        _applyTrainEndpointZone(origin: origin, zone: place.timeZone);
+      }
       _error = null;
     });
     _maybeLookupFerryDuration();
+  }
+
+  /// A Train Place match with an IANA zone sets that end's zone.
+  /// A blank zone leaves the current origin or destination zone.
+  void _applyTrainEndpointZone({required bool origin, required String zone}) {
+    final next = zone.trim();
+    if (next.isEmpty) return;
+    if (origin) {
+      _startZone = next;
+      _startZonePicked = true;
+      if (!_endZoneCustom) _endZone = next;
+      return;
+    }
+    _endZone = next;
+    _endZoneCustom = true;
+    _endZonePicked = true;
+  }
+
+  void _clearTrainEndpoint({required bool origin}) {
+    if (widget.readOnly) return;
+    setState(() {
+      if (origin) {
+        _shuttleOriginController.clear();
+        _originGooglePlaceId = '';
+        _originMatchedText = '';
+      } else {
+        _shuttleDestinationController.clear();
+        _destinationGooglePlaceId = '';
+        _destinationMatchedText = '';
+      }
+      _error = null;
+    });
   }
 
   Future<void> _ensureAirports() async {
@@ -9680,6 +9715,102 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
+  Widget _trainPlaceButton({required bool origin, required bool linked}) {
+    return SizedBox(
+      width: 56,
+      child: TextButton(
+        key: ValueKey(
+          origin
+              ? (linked ? 'origin-change-place' : 'origin-find-place')
+              : (linked
+                  ? 'destination-change-place'
+                  : 'destination-find-place'),
+        ),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: Size.zero,
+          padding: EdgeInsets.zero,
+          textStyle: const TextStyle(fontSize: 9, height: 1.05, letterSpacing: 0),
+        ),
+        onPressed: _placeSelectBusy
+            ? null
+            : () => _openEndpointPlaceSearch(origin: origin),
+        child: Text(
+          linked ? 'Change\nName' : 'Find\nName',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+
+  /// Train origin or destination. Find Name / Change Name opens Place search.
+  /// Clear removes that end's name and Place ID. Text-only names stay allowed.
+  Widget _trainEndpointField({required bool origin}) {
+    final controller = origin
+        ? _shuttleOriginController
+        : _shuttleDestinationController;
+    final matched = _endpointPlaceMatched(origin: origin);
+    final linked =
+        (origin ? _originGooglePlaceId : _destinationGooglePlaceId)
+            .trim()
+            .isNotEmpty;
+    final hasValue = linked || controller.text.trim().isNotEmpty;
+    final label = origin ? 'Origin' : 'Destination';
+    final showControls = !widget.readOnly;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: _textTooltip(
+              origin
+                  ? 'Starting place (airport, station, etc.)'
+                  : 'Ending place',
+              TextField(
+                key: ValueKey(
+                  origin
+                      ? 'train-origin-location'
+                      : 'train-destination-location',
+                ),
+                controller: controller,
+                enabled: !widget.readOnly,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontStyle: matched ? FontStyle.italic : null,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: label,
+                  labelStyle: const TextStyle(fontSize: 12),
+                  floatingLabelStyle: const TextStyle(fontSize: 12),
+                ),
+                onChanged: widget.readOnly
+                    ? null
+                    : (_) => _onEndpointTextEdited(origin: origin),
+              ),
+            ),
+          ),
+          if (showControls) ...[
+            const SizedBox(width: 2),
+            _trainPlaceButton(origin: origin, linked: linked),
+            if (hasValue) ...[
+              const SizedBox(width: 4),
+              TextButton(
+                key: ValueKey(
+                  origin ? 'origin-clear-place' : 'destination-clear-place',
+                ),
+                onPressed: () => _clearTrainEndpoint(origin: origin),
+                child: const Text('Clear'),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   /// Location stays a fixed width. Find Name / Change Name sits against it,
   /// the same stacked button the flight Airport Name uses.
   Widget _locationField() {
@@ -10129,7 +10260,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             id: 'endpoint-destination-zone',
           ),
         ] else if (_usesEndpointPair) ...[
-          _inputWidget(_ActivityInput.shuttleOrigin),
+          _trainEndpointField(origin: true),
           _endpointZoneField(
             label: 'Origin time zone',
             zone: _startZone,
@@ -10137,7 +10268,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             onZone: _pickActivityStartZone,
             id: 'endpoint-origin-zone',
           ),
-          _inputWidget(_ActivityInput.shuttleDestination),
+          _trainEndpointField(origin: false),
           _endpointZoneField(
             label: 'Destination time zone',
             zone: _endZone,

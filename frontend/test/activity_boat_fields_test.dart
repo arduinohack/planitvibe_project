@@ -86,6 +86,9 @@ void main() {
     expect(find.text('Airport Code'), findsNothing);
     expect(find.text('Add leg'), findsNothing);
     expect(find.text('Search Places'), findsNothing);
+    expect(find.text('Find\nName'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('origin-find-place')), findsOneWidget);
+    expect(find.byKey(const ValueKey('destination-find-place')), findsOneWidget);
 
     final origin = tester.getTopLeft(find.text('Origin')).dy;
     final originZone = tester.getTopLeft(find.text('Origin time zone')).dy;

@@ -82,6 +82,8 @@ void main() {
       'destination',
       'originTimeZone',
       'destinationTimeZone',
+      'originGooglePlaceId',
+      'destinationGooglePlaceId',
       'serviceProvider',
     ]));
     expect(activityTypeFieldSet('train'), isNot(contains('route')));
