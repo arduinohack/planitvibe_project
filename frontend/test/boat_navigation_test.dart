@@ -71,6 +71,50 @@ void main() {
     expect(uri.queryParameters['destination_place_id'], placeId);
   });
 
+  test('Walking/Cycling directions open Google Maps in walking mode', () {
+    final withPlace = Activity(
+      planId: 'plan',
+      name: 'Riverside walk',
+      type: ActivityType.walkingOrCycling,
+      typeLabel: 'walking_or_cycling',
+      googlePlaceId: placeId,
+      location: 'Riverside Park',
+    );
+    final placed = activityMapIconUri(withPlace);
+    expect(placed, isNotNull);
+    expect(placed!.host, 'www.google.com');
+    expect(placed.path, '/maps/dir/');
+    expect(placed.queryParameters['travelmode'], 'walking');
+    expect(placed.queryParameters['destination'], 'Riverside Park');
+    expect(placed.queryParameters['destination_place_id'], placeId);
+
+    final textOnly = activityMapIconUri(
+      Activity(
+        planId: 'plan',
+        name: 'Riverside walk',
+        type: ActivityType.walkingOrCycling,
+        typeLabel: 'walking_or_cycling',
+        location: 'Riverside Park',
+      ),
+    );
+    expect(textOnly!.path, '/maps/dir/');
+    expect(textOnly.queryParameters['travelmode'], 'walking');
+    expect(textOnly.queryParameters['destination'], 'Riverside Park');
+    expect(textOnly.queryParameters['destination_place_id'], isNull);
+
+    expect(
+      activityMapIconUri(
+        Activity(
+          planId: 'plan',
+          name: 'Riverside walk',
+          type: ActivityType.walkingOrCycling,
+          typeLabel: 'walking_or_cycling',
+        ),
+      ),
+      isNull,
+    );
+  });
+
   test('a Drive activity keeps Google driving directions', () {
     final drive = Activity(
       planId: 'plan',
@@ -86,6 +130,21 @@ void main() {
     );
     expect(uri!.host, 'www.google.com');
     expect(uri.path, '/maps/dir/');
+    expect(uri.queryParameters['travelmode'], 'driving');
+    expect(uri.queryParameters['destination_place_id'], placeId);
+  });
+
+  test('Car Service keeps Google driving directions', () {
+    final carService = Activity(
+      planId: 'plan',
+      name: 'Airport transfer',
+      type: ActivityType.carService,
+      typeLabel: 'car_service',
+      googlePlaceId: placeId,
+      location: 'JFK',
+    );
+    final uri = activityMapIconUri(carService);
+    expect(uri!.path, '/maps/dir/');
     expect(uri.queryParameters['travelmode'], 'driving');
     expect(uri.queryParameters['destination_place_id'], placeId);
   });

@@ -1163,6 +1163,22 @@ Uri? _activityDirectionsUri(Activity activity, {Activity? originStop}) {
   return Uri.https('www.google.com', '/maps/dir/', query);
 }
 
+/// Walking/Cycling opens Google Maps walking directions.
+/// Location text is enough. A stored Place ID is included when present.
+Uri? _walkingDirectionsUri(Activity activity) {
+  final placeId = activity.googlePlaceId.trim();
+  final location = (activity.location ?? '').trim();
+  final destination = location.isNotEmpty ? location : placeId;
+  if (destination.isEmpty) return null;
+  final query = <String, String>{
+    'api': '1',
+    'destination': destination,
+    'travelmode': 'walking',
+  };
+  if (placeId.isNotEmpty) query['destination_place_id'] = placeId;
+  return Uri.https('www.google.com', '/maps/dir/', query);
+}
+
 String _endpointMapsText(String? text, String placeId) {
   final name = (text ?? '').trim();
   if (name.isNotEmpty) return name;
@@ -1211,7 +1227,8 @@ Uri? _endpointPairMapsUri(Activity activity) {
 }
 
 /// Map icon target. Ferry and Train open Google Maps directions or a
-/// place. Other types stay on driving directions. Boating does not use this URI.
+/// place. Walking/Cycling opens walking directions. Other types stay on
+/// driving directions. Boating does not use this URI.
 Uri? activityMapIconUri(
   Activity activity, {
   String boatNavigation = boatNavigationDefault,
@@ -1227,6 +1244,9 @@ Uri? activityMapIconUri(
   }
   if (type == 'ferry' || type == 'train') {
     return _endpointPairMapsUri(activity);
+  }
+  if (type == 'walking_or_cycling') {
+    return _walkingDirectionsUri(activity);
   }
   return _activityDirectionsUri(activity, originStop: originStop);
 }
@@ -3428,6 +3448,12 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   }
 
   Future<void> _openDirections(Activity activity) async {
+    if (_storedTypeKey(_activityStoredType(activity)) == 'walking_or_cycling') {
+      final walking = _walkingDirectionsUri(activity);
+      if (walking == null) return;
+      await _openBoatChart(walking);
+      return;
+    }
     if (_activityDirectionsUri(activity) == null) return;
     final messenger = ScaffoldMessenger.of(context);
     final userProvider = Provider.of<UserProvider>(context, listen: false);
