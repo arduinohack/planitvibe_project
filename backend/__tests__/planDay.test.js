@@ -69,27 +69,72 @@ function refinedDay() {
         name: 'Train to Featherdale',
         location: 'Sydney',
         durationMinutes: 45,
+        startTime: '2026-10-28T10:00:00.000Z',
+        endTime: '2026-10-28T10:45:00.000Z',
       },
       {
         type: 'attraction',
         name: 'Featherdale Wildlife Park',
         location: 'Doonside',
         durationMinutes: 90,
+        startTime: '2026-10-28T11:00:00.000Z',
+        endTime: '2026-10-28T12:30:00.000Z',
       },
       {
         type: 'dining',
         name: 'Lunch after Featherdale',
         location: 'Doonside',
         durationMinutes: 60,
+        startTime: '2026-10-28T12:30:00.000Z',
+        endTime: '2026-10-28T13:30:00.000Z',
       },
       {
         type: 'walking_or_cycling',
         name: 'Walk at Three Sisters',
         location: 'Katoomba',
         durationMinutes: 60,
+        startTime: '2026-10-28T13:30:00.000Z',
+        endTime: '2026-10-28T14:30:00.000Z',
       },
     ],
   };
+}
+
+function scheduledRefinedDay() {
+  return [
+    {
+      type: 'train',
+      name: 'Train to Featherdale',
+      location: 'Sydney',
+      durationMinutes: 45,
+      startTime: '2026-10-28T10:00:00.000Z',
+      endTime: '2026-10-28T10:45:00.000Z',
+    },
+    {
+      type: 'attraction',
+      name: 'Featherdale Wildlife Park',
+      location: 'Doonside',
+      durationMinutes: 90,
+      startTime: '2026-10-28T10:45:00.000Z',
+      endTime: '2026-10-28T12:15:00.000Z',
+    },
+    {
+      type: 'dining',
+      name: 'Lunch after Featherdale',
+      location: 'Doonside',
+      durationMinutes: 60,
+      startTime: '2026-10-28T12:15:00.000Z',
+      endTime: '2026-10-28T13:15:00.000Z',
+    },
+    {
+      type: 'walking_or_cycling',
+      name: 'Walk at Three Sisters',
+      location: 'Katoomba',
+      durationMinutes: 60,
+      startTime: '2026-10-28T13:15:00.000Z',
+      endTime: '2026-10-28T14:15:00.000Z',
+    },
+  ];
 }
 
 function xaiCalls() {
@@ -104,21 +149,56 @@ function proposedDay() {
         name: 'Train to Featherdale',
         location: 'Sydney',
         durationMinutes: 45,
+        startTime: '2026-10-28T09:00:00.000Z',
+        endTime: '2026-10-28T09:45:00.000Z',
       },
       {
         type: 'attraction',
         name: 'Featherdale Wildlife Park',
         location: 'Doonside',
         durationMinutes: 120,
+        startTime: '2026-10-28T09:45:00.000Z',
+        endTime: '2026-10-28T11:45:00.000Z',
       },
       {
         type: 'walking',
         name: 'Walk at Three Sisters',
         location: 'Katoomba',
         durationMinutes: 60,
+        startTime: '2026-10-28T11:45:00.000Z',
+        endTime: '2026-10-28T12:45:00.000Z',
       },
     ],
   };
+}
+
+function scheduledProposedDay() {
+  return [
+    {
+      type: 'train',
+      name: 'Train to Featherdale',
+      location: 'Sydney',
+      durationMinutes: 45,
+      startTime: '2026-10-28T09:00:00.000Z',
+      endTime: '2026-10-28T09:45:00.000Z',
+    },
+    {
+      type: 'attraction',
+      name: 'Featherdale Wildlife Park',
+      location: 'Doonside',
+      durationMinutes: 120,
+      startTime: '2026-10-28T09:45:00.000Z',
+      endTime: '2026-10-28T11:45:00.000Z',
+    },
+    {
+      type: 'walking_or_cycling',
+      name: 'Walk at Three Sisters',
+      location: 'Katoomba',
+      durationMinutes: 60,
+      startTime: '2026-10-28T11:45:00.000Z',
+      endTime: '2026-10-28T12:45:00.000Z',
+    },
+  ];
 }
 
 async function registerAndLogin(email, firstName) {
@@ -244,26 +324,7 @@ describe('Plan a day', () => {
       .set(bearer(owner.token))
       .send({ description: DESCRIPTION });
     expect(proposed.status).toBe(200);
-    expect(proposed.body.activities).toEqual([
-      {
-        type: 'train',
-        name: 'Train to Featherdale',
-        location: 'Sydney',
-        durationMinutes: 45,
-      },
-      {
-        type: 'attraction',
-        name: 'Featherdale Wildlife Park',
-        location: 'Doonside',
-        durationMinutes: 120,
-      },
-      {
-        type: 'walking_or_cycling',
-        name: 'Walk at Three Sisters',
-        location: 'Katoomba',
-        durationMinutes: 60,
-      },
-    ]);
+    expect(proposed.body.activities).toEqual(scheduledProposedDay());
     expect(proposed.body.defaultStart).toBe('2026-10-28T09:00:00.000Z');
     expect(await Event.countDocuments({ planId })).toBe(1);
     const stored = await Event.findById(hotel._id).lean();
@@ -275,6 +336,9 @@ describe('Plan a day', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0][1].model).toBe('grok-4.7');
     expect(calls[0][1].input).toContain(DESCRIPTION);
+    expect(calls[0][1].input).toContain('startTime and endTime are ISO-8601 instants.');
+    expect(calls[0][1].input).toContain('2026-10-28T08:00:00.000Z');
+    expect(calls[0][1].input).toContain('2026-10-28T09:00:00.000Z');
     expect(calls[0][2].headers.Authorization).toBe(`Bearer ${SERVER_KEY}`);
     const rows = await AiUsage.find({ feature: 'planDay' }).lean();
     expect(rows).toHaveLength(1);
@@ -508,7 +572,7 @@ describe('Plan a day', () => {
         startTime: proposed.body.defaultStart,
       });
     expect(refined.status).toBe(200);
-    expect(refined.body.activities).toEqual(refinedDay().activities);
+    expect(refined.body.activities).toEqual(scheduledRefinedDay());
     expect(refined.body.defaultStart).toBe('2026-10-28T10:00:00.000Z');
     expect(await Event.countDocuments({ planId })).toBe(1);
     const stored = await Event.findById(hotel._id).lean();
@@ -521,6 +585,7 @@ describe('Plan a day', () => {
     expect(calls[1][1].input).toContain('Featherdale Wildlife Park');
     expect(calls[1][1].input).toContain('make the park 90 minutes and add lunch after Featherdale, start an hour later');
     expect(calls[1][1].input).toContain('2026-10-28T09:00:00.000Z');
+    expect(calls[1][1].input).toContain('2026-10-28T09:45:00.000Z');
     expect(calls[1][1].text.format.name).toBe('plan_day_refine');
 
     const inserted = await request(app)
@@ -617,6 +682,72 @@ describe('Plan a day', () => {
     expect(await getBalance(owner.userId)).toBe(2);
     expect(await Event.countDocuments({ planId })).toBe(0);
     expect(xaiCalls()).toHaveLength(1);
+  });
+
+  test('a proposal uses the model start and chains later ends from duration', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-times@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    await addHotel(owner.token, planId);
+    mockModel({
+      activities: [
+        {
+          type: 'train',
+          name: 'Train to Featherdale',
+          location: 'Sydney',
+          startTime: '2026-10-28T10:00:00.000Z',
+          endTime: '2026-10-28T10:45:00.000Z',
+        },
+        {
+          type: 'attraction',
+          name: 'Featherdale Wildlife Park',
+          location: 'Doonside',
+          durationMinutes: 90,
+          startTime: '2026-10-28T11:00:00.000Z',
+          endTime: '2026-10-28T12:30:00.000Z',
+        },
+      ],
+    });
+
+    const proposed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(proposed.status).toBe(200);
+    expect(proposed.body.defaultStart).toBe('2026-10-28T10:00:00.000Z');
+    expect(proposed.body.activities).toEqual([
+      {
+        type: 'train',
+        name: 'Train to Featherdale',
+        location: 'Sydney',
+        durationMinutes: 45,
+        startTime: '2026-10-28T10:00:00.000Z',
+        endTime: '2026-10-28T10:45:00.000Z',
+      },
+      {
+        type: 'attraction',
+        name: 'Featherdale Wildlife Park',
+        location: 'Doonside',
+        durationMinutes: 90,
+        startTime: '2026-10-28T10:45:00.000Z',
+        endTime: '2026-10-28T12:15:00.000Z',
+      },
+    ]);
+    expect(await Event.countDocuments({ planId })).toBe(1);
+
+    const inserted = await request(app)
+      .post(`/api/plans/${planId}/plan-day/insert`)
+      .set(bearer(owner.token))
+      .send({
+        startTime: proposed.body.defaultStart,
+        activities: proposed.body.activities,
+      });
+    expect(inserted.status).toBe(201);
+    expect(new Date(inserted.body.activities[0].startTime).toISOString()).toBe('2026-10-28T10:00:00.000Z');
+    expect(new Date(inserted.body.activities[0].endTime).toISOString()).toBe('2026-10-28T10:45:00.000Z');
+    expect(new Date(inserted.body.activities[1].startTime).toISOString()).toBe('2026-10-28T10:45:00.000Z');
+    expect(new Date(inserted.body.activities[1].endTime).toISOString()).toBe('2026-10-28T12:15:00.000Z');
   });
 
   test('a guest cannot refine a planned day', async () => {

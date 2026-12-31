@@ -27,6 +27,7 @@ import '../utils/activity_chain.dart';
 import '../utils/activity_type_icon.dart';
 import '../utils/activity_link.dart';
 import '../utils/activity_clock_sheet.dart';
+import '../utils/plan_day_times.dart';
 import '../utils/activity_duration_format.dart';
 import '../utils/activity_time.dart';
 import '../utils/clock_format.dart';
@@ -4906,12 +4907,16 @@ class _PlanDayReviewItem {
   final String location;
   final TextEditingController name;
   final TextEditingController duration;
+  DateTime? start;
+  DateTime? end;
 
   _PlanDayReviewItem({
     required this.type,
     required this.location,
     required String name,
     required int durationMinutes,
+    this.start,
+    this.end,
   })  : included = true,
         name = TextEditingController(text: name),
         duration = TextEditingController(text: durationMinutes.toString());
@@ -4994,6 +4999,52 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     return '$date  ${formatClock(clock.hour, clock.minute, widget.timeFormat)}';
   }
 
+  String _clockLabel(DateTime? instant) {
+    if (instant == null) return 'not set';
+    return itineraryClockLabel(
+      instant,
+      _planZone,
+      timeFormat: widget.timeFormat,
+      planTimeZone: widget.planTimeZone,
+    );
+  }
+
+  void _rechainTimes() {
+    final clocks = chainPlanDayClocks(
+      dayStart: _startTime,
+      items: [
+        for (final item in _items)
+          PlanDayClockInput(
+            included: item.included,
+            durationMinutes: int.tryParse(item.duration.text.trim()),
+          ),
+      ],
+    );
+    for (var index = 0; index < _items.length; index++) {
+      _items[index].start = clocks[index]?.start;
+      _items[index].end = clocks[index]?.end;
+    }
+  }
+
+  void _addReviewItems(List<PlanDayActivity> activities) {
+    for (final activity in activities) {
+      final type = activityTypes.contains(activity.type)
+          ? activity.type
+          : 'activity';
+      _items.add(
+        _PlanDayReviewItem(
+          type: type,
+          location: activity.location,
+          name: activity.name,
+          durationMinutes: activity.durationMinutes,
+          start: activity.startTime,
+          end: activity.endTime,
+        ),
+      );
+    }
+    _rechainTimes();
+  }
+
   Future<void> _propose() async {
     if (_loading) return;
     final description = _descriptionController.text.trim();
@@ -5046,19 +5097,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       _error = null;
       _startTime = result.defaultStart;
       _clearItems();
-      for (final activity in result.activities) {
-        final type = activityTypes.contains(activity.type)
-            ? activity.type
-            : 'activity';
-        _items.add(
-          _PlanDayReviewItem(
-            type: type,
-            location: activity.location,
-            name: activity.name,
-            durationMinutes: activity.durationMinutes,
-          ),
-        );
-      }
+      _addReviewItems(result.activities);
     });
   }
 
@@ -5068,19 +5107,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       _error = null;
       _startTime = result.defaultStart ?? _startTime;
       _clearItems();
-      for (final activity in result.activities) {
-        final type = activityTypes.contains(activity.type)
-            ? activity.type
-            : 'activity';
-        _items.add(
-          _PlanDayReviewItem(
-            type: type,
-            location: activity.location,
-            name: activity.name,
-            durationMinutes: activity.durationMinutes,
-          ),
-        );
-      }
+      _addReviewItems(result.activities);
     });
   }
 
@@ -5096,6 +5123,8 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
           name: name,
           location: item.location,
           durationMinutes: minutes,
+          startTime: item.start,
+          endTime: item.end,
         ),
       );
     }
@@ -5170,7 +5199,10 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       planTimeZone: _planZone,
     );
     if (!mounted || picked == null) return;
-    setState(() => _startTime = picked.toUtc());
+    setState(() {
+      _startTime = picked.toUtc();
+      _rechainTimes();
+    });
   }
 
   Future<void> _insert() async {
@@ -5195,6 +5227,8 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
           name: name,
           location: item.location,
           durationMinutes: minutes,
+          startTime: item.start,
+          endTime: item.end,
         ),
       );
     }
@@ -5359,7 +5393,10 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
                 onChanged: _loading
                     ? null
                     : (checked) {
-                        setState(() => item.included = checked == true);
+                        setState(() {
+                          item.included = checked == true;
+                          _rechainTimes();
+                        });
                       },
               ),
               Expanded(
@@ -5376,6 +5413,20 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
               padding: const EdgeInsets.only(left: 48, top: 4),
               child: Text(item.location),
             ),
+          Padding(
+            padding: const EdgeInsets.only(left: 48, top: 4),
+            child: Text(
+              'Start: ${_clockLabel(item.start)}',
+              key: ValueKey('plan-day-start|$index'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 48, top: 2),
+            child: Text(
+              'End: ${_clockLabel(item.end)}',
+              key: ValueKey('plan-day-end|$index'),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(left: 48, top: 8),
             child: Row(
@@ -5411,6 +5462,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
                     decoration: const InputDecoration(
                       labelText: 'Minutes',
                     ),
+                    onChanged: (_) => setState(_rechainTimes),
                   ),
                 ),
               ],

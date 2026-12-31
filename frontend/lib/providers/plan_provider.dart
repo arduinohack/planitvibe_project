@@ -650,12 +650,16 @@ class PlanDayActivity {
   final String name;
   final String location;
   final int durationMinutes;
+  final DateTime? startTime;
+  final DateTime? endTime;
 
   const PlanDayActivity({
     required this.type,
     required this.name,
     required this.location,
     required this.durationMinutes,
+    this.startTime,
+    this.endTime,
   });
 
   Map<String, dynamic> toJson() => {
@@ -663,7 +667,39 @@ class PlanDayActivity {
     'name': name,
     'location': location,
     'durationMinutes': durationMinutes,
+    if (startTime != null) 'startTime': startTime!.toUtc().toIso8601String(),
+    if (endTime != null) 'endTime': endTime!.toUtc().toIso8601String(),
   };
+}
+
+DateTime? planDayInstant(dynamic value) {
+  final text = (value ?? '').toString().trim();
+  if (text.isEmpty) return null;
+  return DateTime.tryParse(text)?.toUtc();
+}
+
+PlanDayActivity? planDayActivityFromJson(dynamic item) {
+  if (item is! Map) return null;
+  final name = (item['name'] ?? '').toString().trim();
+  final minutes = item['durationMinutes'];
+  final start = planDayInstant(item['startTime']);
+  final end = planDayInstant(item['endTime']);
+  int? duration;
+  if (minutes is num) {
+    duration = minutes.round();
+  } else if (start != null && end != null && !end.isBefore(start)) {
+    duration = end.difference(start).inMinutes;
+  }
+  if (name.isEmpty || duration == null || duration < 0) return null;
+  return PlanDayActivity(
+    type: (item['type'] ?? 'activity').toString().trim(),
+    name: name,
+    location: (item['location'] ?? '').toString().trim(),
+    durationMinutes: duration,
+    startTime: start,
+    endTime: end ??
+        (start == null ? null : start.add(Duration(minutes: duration))),
+  );
 }
 
 class PlanDayProposal {
@@ -3473,18 +3509,9 @@ class PlanProvider extends ChangeNotifier {
       }
       final activities = <PlanDayActivity>[];
       for (final item in data['activities'] as List) {
-        if (item is! Map) continue;
-        final name = (item['name'] ?? '').toString().trim();
-        final minutes = item['durationMinutes'];
-        if (name.isEmpty || minutes is! num) continue;
-        activities.add(
-          PlanDayActivity(
-            type: (item['type'] ?? 'activity').toString().trim(),
-            name: name,
-            location: (item['location'] ?? '').toString().trim(),
-            durationMinutes: minutes.round(),
-          ),
-        );
+        final activity = planDayActivityFromJson(item);
+        if (activity == null) continue;
+        activities.add(activity);
       }
       if (activities.isEmpty) {
         return const PlanDayProposal(
@@ -3545,18 +3572,9 @@ class PlanProvider extends ChangeNotifier {
       }
       final next = <PlanDayActivity>[];
       for (final item in data['activities'] as List) {
-        if (item is! Map) continue;
-        final name = (item['name'] ?? '').toString().trim();
-        final minutes = item['durationMinutes'];
-        if (name.isEmpty || minutes is! num) continue;
-        next.add(
-          PlanDayActivity(
-            type: (item['type'] ?? 'activity').toString().trim(),
-            name: name,
-            location: (item['location'] ?? '').toString().trim(),
-            durationMinutes: minutes.round(),
-          ),
-        );
+        final activity = planDayActivityFromJson(item);
+        if (activity == null) continue;
+        next.add(activity);
       }
       if (next.isEmpty) {
         return const PlanDayProposal(

@@ -43,12 +43,14 @@ const ALLOWED_TYPES = new Set([...ACTIVITY_TYPES, 'activity']);
 const ACTIVITY_ITEM_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['type', 'name', 'location', 'durationMinutes'],
+  required: ['type', 'name', 'location', 'durationMinutes', 'startTime', 'endTime'],
   properties: {
     type: { type: 'string' },
     name: { type: 'string' },
     location: { type: 'string' },
     durationMinutes: { type: 'integer' },
+    startTime: { type: 'string' },
+    endTime: { type: 'string' },
   },
 };
 
@@ -127,32 +129,123 @@ function durationMinutes(value) {
   return number;
 }
 
+function parseInstant(value) {
+  if (value == null || value === '') return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date;
+}
+
+function instantText(value) {
+  const date = parseInstant(value);
+  return date ? date.toISOString() : '';
+}
+
+function minutesBetween(start, end) {
+  if (!start || !end) return null;
+  const minutes = Math.round((end.getTime() - start.getTime()) / 60000);
+  if (!Number.isInteger(minutes) || minutes < 0) return null;
+  return minutes;
+}
+
+function proposedDuration(row) {
+  const minutes = durationMinutes(row && row.durationMinutes);
+  if (minutes != null) return minutes;
+  return minutesBetween(parseInstant(row && row.startTime), parseInstant(row && row.endTime));
+}
+
 function proposedActivities(raw) {
   const rows = raw && Array.isArray(raw.activities) ? raw.activities : [];
   const activities = [];
   for (const row of rows) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
     const name = clip(row.name, 120);
-    const minutes = durationMinutes(row.durationMinutes);
+    const minutes = proposedDuration(row);
     if (!name || minutes == null) continue;
+    const start = parseInstant(row.startTime);
+    const end = parseInstant(row.endTime);
     activities.push({
       type: storedType(row.type),
       name,
       location: clip(row.location, 200),
       durationMinutes: minutes,
+      startTime: start ? start.toISOString() : null,
+      endTime: end
+        ? end.toISOString()
+        : (start ? new Date(start.getTime() + minutes * 60000).toISOString() : null),
     });
     if (activities.length >= MAX_ACTIVITIES) break;
   }
   return activities;
 }
 
+// Review times follow the insert chain: the first start, then each later
+// activity at the previous end. Duration stays as proposed.
+function scheduleProposedActivities(activities, start) {
+  const rows = Array.isArray(activities) ? activities : [];
+  const firstStart = parseInstant(rows[0] && rows[0].startTime);
+  let cursor = firstStart || parseInstant(start);
+  if (!cursor) {
+    return rows.map((activity) => ({ ...activity }));
+  }
+  return rows.map((activity) => {
+    const startTime = cursor.toISOString();
+    const end = new Date(cursor.getTime() + activity.durationMinutes * 60000);
+    cursor = end;
+    return {
+      type: activity.type,
+      name: activity.name,
+      location: activity.location,
+      durationMinutes: activity.durationMinutes,
+      startTime,
+      endTime: end.toISOString(),
+    };
+  });
+}
+
+function proposalStart(activities, fallback) {
+  const first = parseInstant(activities && activities[0] && activities[0].startTime);
+  if (first) return first.toISOString();
+  return fallback || null;
+}
+
+function planDateText(value) {
+  const date = parseInstant(value);
+  return date ? date.toISOString() : '';
+}
+
+function existingActivityLine(activity) {
+  return [
+    clip(activity.name, 80),
+    clip(activity.type, 40),
+    clip(activity.location, 80),
+    instantText(activity.startTime) || '(no start)',
+    instantText(activity.endTime) || '(no end)',
+  ].join(' | ');
+}
+
+function proposedActivityLine(activity) {
+  return [
+    clip(activity.type, 40),
+    clip(activity.name, 80),
+    clip(activity.location, 80),
+    String(activity.durationMinutes),
+    instantText(activity.startTime) || '(no start)',
+    instantText(activity.endTime) || '(no end)',
+  ].join(' | ');
+}
+
 function planDayPrompt(plan, activities, description) {
   const lines = [
     'You propose one day of activities. Return JSON only.',
     'activities is the sequence in visit order.',
-    'Each item has type, name, location, and durationMinutes.',
+    'Each item has type, name, location, durationMinutes, startTime, and endTime.',
     `type is one of: activity, ${ACTIVITY_TYPES.join(', ')}.`,
     'durationMinutes is a whole number of minutes.',
+    'startTime and endTime are ISO-8601 instants.',
+    'endTime is startTime plus durationMinutes.',
+    'The first start should follow the last existing activity when one is present.',
+    'Each later start should be the previous end.',
     'location is place text. Do not invent a Google Place ID.',
     'Include travel the description asks for, such as train or walking.',
     'Do not change or repeat activities that are already on the plan unless the description asks to go there.',
@@ -160,13 +253,11 @@ function planDayPrompt(plan, activities, description) {
     `Plan: ${clip(plan && plan.name, 120)}`,
     `Destination: ${clip(plan && plan.destination, 120)}`,
     `Time zone: ${clip(plan && plan.timeZone, 80)}`,
-    'Existing activities (name | type | location):',
+    `Plan start: ${planDateText(plan && plan.startDate) || '(none)'}`,
+    `Plan end: ${planDateText(plan && plan.endDate) || '(none)'}`,
+    'Existing activities (name | type | location | startTime | endTime):',
   ];
-  const rows = (activities || []).slice(0, 80).map((activity) => [
-    clip(activity.name, 80),
-    clip(activity.type, 40),
-    clip(activity.location, 80),
-  ].join(' | '));
+  const rows = (activities || []).slice(0, 80).map(existingActivityLine);
   if (!rows.length) lines.push('(none)');
   else lines.push(...rows);
   lines.push('', `Description: ${description}`);
@@ -177,9 +268,12 @@ function planDayRefinePrompt(plan, existing, proposed, instruction, startTime) {
   const lines = [
     'You update a proposed day of activities. Return JSON only.',
     'activities is the updated sequence in visit order.',
-    'Each item has type, name, location, and durationMinutes.',
+    'Each item has type, name, location, durationMinutes, startTime, and endTime.',
     `type is one of: activity, ${ACTIVITY_TYPES.join(', ')}.`,
     'durationMinutes is a whole number of minutes.',
+    'startTime and endTime are ISO-8601 instants.',
+    'endTime is startTime plus durationMinutes.',
+    'Each later start should be the previous end.',
     'location is place text. Do not invent a Google Place ID.',
     'Apply the instruction to the current proposed list.',
     'startTime is the ISO-8601 start of the first activity.',
@@ -189,22 +283,15 @@ function planDayRefinePrompt(plan, existing, proposed, instruction, startTime) {
     `Plan: ${clip(plan && plan.name, 120)}`,
     `Destination: ${clip(plan && plan.destination, 120)}`,
     `Time zone: ${clip(plan && plan.timeZone, 80)}`,
-    'Existing activities (name | type | location):',
+    `Plan start: ${planDateText(plan && plan.startDate) || '(none)'}`,
+    `Plan end: ${planDateText(plan && plan.endDate) || '(none)'}`,
+    'Existing activities (name | type | location | startTime | endTime):',
   ];
-  const stored = (existing || []).slice(0, 80).map((activity) => [
-    clip(activity.name, 80),
-    clip(activity.type, 40),
-    clip(activity.location, 80),
-  ].join(' | '));
+  const stored = (existing || []).slice(0, 80).map(existingActivityLine);
   if (!stored.length) lines.push('(none)');
   else lines.push(...stored);
-  lines.push('', 'Current proposed activities (type | name | location | durationMinutes):');
-  const current = (proposed || []).map((activity) => [
-    clip(activity.type, 40),
-    clip(activity.name, 80),
-    clip(activity.location, 80),
-    String(activity.durationMinutes),
-  ].join(' | '));
+  lines.push('', 'Current proposed activities (type | name | location | durationMinutes | startTime | endTime):');
+  const current = (proposed || []).map(proposedActivityLine);
   if (!current.length) lines.push('(none)');
   else lines.push(...current);
   lines.push('', `Current start: ${clip(startTime, 40) || '(none)'}`);
@@ -317,7 +404,9 @@ async function proposePlanDay({ plan, description, aiClient, userId }) {
     modelKey,
     { userId, planId },
   );
-  const activities = asked.ok ? proposedActivities(asked.parsed) : [];
+  const parsed = asked.ok ? proposedActivities(asked.parsed) : [];
+  const fallbackStart = await defaultPlanDayStart(planId);
+  const activities = scheduleProposedActivities(parsed, fallbackStart);
   if (!activities.length) {
     await logModelAttempt(usage, {
       aiClient,
@@ -348,7 +437,7 @@ async function proposePlanDay({ plan, description, aiClient, userId }) {
   return {
     status: 200,
     activities,
-    defaultStart: await defaultPlanDayStart(planId),
+    defaultStart: proposalStart(activities, fallbackStart),
   };
 }
 
@@ -398,7 +487,12 @@ async function refinePlanDay({ plan, instruction, activities, startTime, aiClien
     PLAN_DAY_REFINE_SCHEMA,
     'plan_day_refine',
   );
-  const next = asked.ok ? proposedActivities(asked.parsed) : [];
+  const parsed = asked.ok ? proposedActivities(asked.parsed) : [];
+  const fallbackStart = await defaultPlanDayStart(planId);
+  const dayStart = parsed[0] && parsed[0].startTime
+    ? parsed[0].startTime
+    : refinedStart(asked.parsed && asked.parsed.startTime, startTime, fallbackStart);
+  const next = scheduleProposedActivities(parsed, dayStart);
   if (!next.length) {
     await logModelAttempt(usage, {
       aiClient,
@@ -426,11 +520,10 @@ async function refinePlanDay({ plan, instruction, activities, startTime, aiClien
     success: true,
     secret: modelKey,
   });
-  const fallbackStart = await defaultPlanDayStart(planId);
   return {
     status: 200,
     activities: next,
-    defaultStart: refinedStart(asked.parsed && asked.parsed.startTime, startTime, fallbackStart),
+    defaultStart: proposalStart(next, dayStart),
   };
 }
 
@@ -449,11 +542,15 @@ function reviewedActivities(raw) {
     if (!name || minutes == null) {
       return { error: 'Each activity needs a name, type, and duration' };
     }
+    const start = parseInstant(row.startTime);
+    const end = parseInstant(row.endTime);
     activities.push({
       type,
       name,
       location: clip(row.location, 200),
       durationMinutes: minutes,
+      startTime: start ? start.toISOString() : null,
+      endTime: end ? end.toISOString() : null,
     });
   }
   return { activities };
@@ -524,4 +621,5 @@ module.exports = {
   refinePlanDay,
   insertPlanDay,
   proposedActivities,
+  scheduleProposedActivities,
 };
