@@ -13,12 +13,32 @@ void main() {
     expect(planDayWaitLabel(planDayProposeSteps, 3), 'Planning the sequence…');
     expect(planDayWaitLabel(planDayProposeSteps, 6), 'Checking times…');
     expect(planDayWaitLabel(planDayProposeSteps, 9), 'Almost done…');
-    expect(planDayWaitLabel(planDayProposeSteps, 30), 'Almost done…');
+    expect(planDayWaitLabel(planDayProposeSteps, 11), 'Almost done…');
+  });
+
+  test('after the initial steps the sheet waits on the model with elapsed seconds', () {
+    expect(
+      planDayWaitLabel(planDayProposeSteps, 12),
+      'Waiting for the model… 12s',
+    );
+    expect(
+      planDayWaitLabel(planDayProposeSteps, 25),
+      'Waiting for the model… 25s',
+    );
+    expect(
+      planDayWaitLabel(planDayProposeSteps, 26),
+      'Waiting for the model… 26s',
+    );
+    expect(
+      planDayWaitLabel(planDayRefineSteps, 12),
+      'Waiting for the model… 12s',
+    );
   });
 
   test('refinement starts with the adjustment status', () {
     expect(planDayWaitLabel(planDayRefineSteps, 0), 'Sending your adjustment…');
     expect(planDayWaitLabel(planDayRefineSteps, 3), 'Planning the sequence…');
+    expect(planDayWaitLabel(planDayRefineSteps, 9), 'Almost done…');
   });
 
   test('timeout uses the retry message', () {

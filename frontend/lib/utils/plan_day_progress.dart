@@ -1,9 +1,12 @@
 /// Waiting steps and failure text for Plan a day.
 ///
 /// Status advances every [planDayWaitStepSeconds] while a proposal or
-/// refinement is running. The last step stays until the call finishes.
-/// These steps are display-only and do not control the timeout.
+/// refinement is running. After the initial steps, the sheet shows that it is
+/// waiting on the model, with elapsed seconds. These labels are display-only
+/// and do not control the timeout.
 const int planDayWaitStepSeconds = 3;
+
+const String planDayWaitingForModel = 'Waiting for the model…';
 
 const String planDayTimeoutMessage =
     'Plan a day timed out. You can try again or adjust the description.';
@@ -27,13 +30,19 @@ String planDayWaitLabel(
   int elapsedSeconds, {
   int stepSeconds = planDayWaitStepSeconds,
 }) {
-  if (steps.isEmpty) return 'Planning the sequence…';
   final interval = stepSeconds < 1 ? 1 : stepSeconds;
   var elapsed = elapsedSeconds;
   if (elapsed < 0) elapsed = 0;
-  var index = elapsed ~/ interval;
-  if (index >= steps.length) index = steps.length - 1;
-  return steps[index];
+  if (steps.isEmpty) {
+    return elapsed == 0
+        ? 'Planning the sequence…'
+        : '$planDayWaitingForModel ${elapsed}s';
+  }
+  final stepWindow = steps.length * interval;
+  if (elapsed < stepWindow) {
+    return steps[elapsed ~/ interval];
+  }
+  return '$planDayWaitingForModel ${elapsed}s';
 }
 
 bool planDayTimedOut({String? error, int? status}) {
