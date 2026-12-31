@@ -3487,14 +3487,16 @@ class PlanProvider extends ChangeNotifier {
       if (token == null || token.isEmpty) {
         return const PlanDayProposal(status: 401);
       }
-      final response = await http.post(
-        Uri.parse(backendBaseUrl + apiPlanDay.replaceAll('{planId}', planId)),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: json.encode({'description': description.trim()}),
-      );
+      final response = await http
+          .post(
+            Uri.parse(backendBaseUrl + apiPlanDay.replaceAll('{planId}', planId)),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: json.encode({'description': description.trim()}),
+          )
+          .timeout(const Duration(seconds: planDayTimeoutSeconds));
       if (response.statusCode != 200) {
         final serverMessage = _apiErrorMessage(response.body);
         return PlanDayProposal(
@@ -3551,20 +3553,23 @@ class PlanProvider extends ChangeNotifier {
       if (token == null || token.isEmpty) {
         return const PlanDayProposal(status: 401);
       }
-      final response = await http.post(
-        Uri.parse(
-          backendBaseUrl + apiPlanDayRefine.replaceAll('{planId}', planId),
-        ),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: json.encode({
-          'instruction': instruction.trim(),
-          'activities': [for (final activity in activities) activity.toJson()],
-          if (startTime != null) 'startTime': startTime.toUtc().toIso8601String(),
-        }),
-      );
+      final response = await http
+          .post(
+            Uri.parse(
+              backendBaseUrl + apiPlanDayRefine.replaceAll('{planId}', planId),
+            ),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: json.encode({
+              'instruction': instruction.trim(),
+              'activities': [for (final activity in activities) activity.toJson()],
+              if (startTime != null)
+                'startTime': startTime.toUtc().toIso8601String(),
+            }),
+          )
+          .timeout(const Duration(seconds: planDayTimeoutSeconds));
       if (response.statusCode != 200) {
         final serverMessage = _apiErrorMessage(response.body);
         return PlanDayProposal(

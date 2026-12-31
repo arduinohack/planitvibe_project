@@ -16,7 +16,7 @@ const Invitation = require('../models/Invitation');
 const { Event } = require('../models/Event');
 const AiUsage = require('../models/AiUsage');
 const { getBalance } = require('../utils/aiCredits');
-const { XAI_ENDPOINT } = require('../utils/planDay');
+const { XAI_ENDPOINT, PLAN_DAY_TIMEOUT } = require('../utils/planDay');
 
 jest.setTimeout(30000);
 
@@ -335,6 +335,8 @@ describe('Plan a day', () => {
     const calls = xaiCalls();
     expect(calls).toHaveLength(1);
     expect(calls[0][1].model).toBe('grok-4.7');
+    expect(calls[0][2].timeout).toBe(PLAN_DAY_TIMEOUT);
+    expect(PLAN_DAY_TIMEOUT).toBe(90000);
     expect(calls[0][1].input).toContain(DESCRIPTION);
     expect(calls[0][1].input).toContain('startTime and endTime are ISO-8601 instants.');
     expect(calls[0][1].input).toContain('2026-10-28T08:00:00.000Z');
@@ -711,7 +713,7 @@ describe('Plan a day', () => {
     const owner = await registerAndLogin('ada-plan-day-timeout@example.com', 'Ada');
     const planId = await createPlan(owner.token);
     await setCredits(owner.userId, 2);
-    const timeout = new Error('timeout of 60000ms exceeded');
+    const timeout = new Error('timeout of 90000ms exceeded');
     timeout.code = 'ECONNABORTED';
     axios.post.mockRejectedValue(timeout);
 

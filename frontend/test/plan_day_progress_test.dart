@@ -1,7 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:planitvibe_frontend/config/constants.dart';
 import 'package:planitvibe_frontend/utils/plan_day_progress.dart';
 
 void main() {
+  test('the client timeout is at least 90 seconds', () {
+    expect(planDayTimeoutSeconds, greaterThanOrEqualTo(90));
+  });
+
   test('proposal status advances every few seconds', () {
     expect(planDayWaitLabel(planDayProposeSteps, 0), 'Sending your description…');
     expect(planDayWaitLabel(planDayProposeSteps, 2), 'Sending your description…');

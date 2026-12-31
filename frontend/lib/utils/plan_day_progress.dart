@@ -2,6 +2,7 @@
 ///
 /// Status advances every [planDayWaitStepSeconds] while a proposal or
 /// refinement is running. The last step stays until the call finishes.
+/// These steps are display-only and do not control the timeout.
 const int planDayWaitStepSeconds = 3;
 
 const String planDayTimeoutMessage =

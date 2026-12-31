@@ -16,6 +16,7 @@ const { compareStoredOrder } = require('./activityTimes');
 const XAI_ENDPOINT = 'https://api.x.ai/v1/responses';
 const XAI_MODEL = 'grok-4.7';
 const PLAN_DAY_CREDIT_COST = 1;
+const PLAN_DAY_TIMEOUT = 90000;
 const NOT_CONFIGURED = 'AI is not configured';
 const UNREADABLE = 'Could not plan this day';
 const TIMED_OUT = 'Plan a day timed out. You can try again or adjust the description.';
@@ -323,7 +324,7 @@ async function askPlanDayModel(prompt, apiKey, context, schema, schemaName) {
         Authorization: `Bearer ${key}`,
         'Content-Type': 'application/json',
       },
-      timeout: 60000,
+      timeout: PLAN_DAY_TIMEOUT,
       validateStatus: () => true,
       userId: context && context.userId,
       planId: context && context.planId,
@@ -629,6 +630,7 @@ module.exports = {
   XAI_ENDPOINT,
   XAI_MODEL,
   PLAN_DAY_CREDIT_COST,
+  PLAN_DAY_TIMEOUT,
   DESCRIPTION_MAX,
   proposePlanDay,
   refinePlanDay,

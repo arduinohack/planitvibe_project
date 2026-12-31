@@ -4952,11 +4952,14 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   String? _error;
   DateTime? _startTime;
   Timer? _waitTimer;
+  Timer? _timeoutTimer;
   var _waitElapsed = 0;
+  var _callId = 0;
   List<String> _waitSteps = planDayProposeSteps;
 
   @override
   void dispose() {
+    _callId += 1;
     _stopWaiting();
     _descriptionController.dispose();
     _followUpController.dispose();
@@ -4964,16 +4967,26 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     super.dispose();
   }
 
-  void _startWaiting(List<String> steps) {
+  void _startWaiting(List<String> steps, int callId) {
     _stopWaiting();
     _waitSteps = steps;
     _waitElapsed = 0;
     _waiting = planDayWaitLabel(steps, 0);
     _waitTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !_loading) return;
+      if (!mounted || !_loading || callId != _callId) return;
       setState(() {
         _waitElapsed += 1;
         _waiting = planDayWaitLabel(_waitSteps, _waitElapsed);
+      });
+    });
+    _timeoutTimer = Timer(const Duration(seconds: planDayTimeoutSeconds), () {
+      if (!mounted || !_loading || callId != _callId) return;
+      _callId += 1;
+      _stopWaiting();
+      setState(() {
+        _loading = false;
+        _waiting = null;
+        _error = planDayTimeoutMessage;
       });
     });
   }
@@ -4981,7 +4994,11 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   void _stopWaiting() {
     _waitTimer?.cancel();
     _waitTimer = null;
+    _timeoutTimer?.cancel();
+    _timeoutTimer = null;
   }
+
+  bool _callStillOpen(int callId) => mounted && callId == _callId;
 
   void _clearItems() {
     for (final item in _items) {
@@ -5071,17 +5088,18 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     }
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final callId = ++_callId;
     setState(() {
       _loading = true;
       _error = null;
-      _startWaiting(planDayProposeSteps);
+      _startWaiting(planDayProposeSteps, callId);
     });
     final result = await planProvider.proposePlanDay(
       planId: widget.planId,
       description: description,
       token: userProvider.token,
     );
-    if (!mounted) return;
+    if (!_callStillOpen(callId)) return;
     _stopWaiting();
     if (result.status == 401) {
       Navigator.pop(context, 'unauthorized');
@@ -5091,6 +5109,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       if (result.error == 'Insufficient AI credits') {
         setState(() {
           _loading = false;
+          _waiting = null;
           _error = 'Not enough AI credits.';
         });
         return;
@@ -5100,18 +5119,24 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
         message: result.error ?? 'Upgrade to Plus to use AI.',
         token: userProvider.token,
       );
-      setState(() => _loading = false);
+      if (!_callStillOpen(callId)) return;
+      setState(() {
+        _loading = false;
+        _waiting = null;
+      });
       return;
     }
     if (result.status != 200 || result.activities.isEmpty) {
       setState(() {
         _loading = false;
+        _waiting = null;
         _error = _planDayFailure(result);
       });
       return;
     }
     setState(() {
       _loading = false;
+      _waiting = null;
       _error = null;
       _startTime = result.defaultStart;
       _clearItems();
@@ -5123,6 +5148,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     _stopWaiting();
     setState(() {
       _loading = false;
+      _waiting = null;
       _error = null;
       _startTime = result.defaultStart ?? _startTime;
       _clearItems();
@@ -5164,10 +5190,11 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     }
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final callId = ++_callId;
     setState(() {
       _loading = true;
       _error = null;
-      _startWaiting(planDayRefineSteps);
+      _startWaiting(planDayRefineSteps, callId);
     });
     final result = await planProvider.refinePlanDay(
       planId: widget.planId,
@@ -5176,7 +5203,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       startTime: _startTime,
       token: userProvider.token,
     );
-    if (!mounted) return;
+    if (!_callStillOpen(callId)) return;
     _stopWaiting();
     if (result.status == 401) {
       Navigator.pop(context, 'unauthorized');
@@ -5186,6 +5213,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       if (result.error == 'Insufficient AI credits') {
         setState(() {
           _loading = false;
+          _waiting = null;
           _error = 'Not enough AI credits.';
         });
         return;
@@ -5195,12 +5223,17 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
         message: result.error ?? 'Upgrade to Plus to use AI.',
         token: userProvider.token,
       );
-      setState(() => _loading = false);
+      if (!_callStillOpen(callId)) return;
+      setState(() {
+        _loading = false;
+        _waiting = null;
+      });
       return;
     }
     if (result.status != 200 || result.activities.isEmpty) {
       setState(() {
         _loading = false;
+        _waiting = null;
         _error = _planDayFailure(result);
       });
       return;
