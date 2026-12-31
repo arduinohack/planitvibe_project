@@ -825,6 +825,86 @@ async function deleteActivity(callerId, activityId) {
   }
 }
 
+const BULK_DELETE_MAX = 200;
+const LINKED_DELETE_NOTE = 'Linked activities were not deleted.';
+
+function bulkDeleteIds(raw) {
+  if (!Array.isArray(raw)) return { error: 'Choose at least one activity' };
+  const ids = [];
+  const seen = new Set();
+  for (const value of raw) {
+    const id = String(value || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  if (!ids.length) return { error: 'Choose at least one activity' };
+  if (ids.length > BULK_DELETE_MAX) return { error: 'Too many activities' };
+  return { ids };
+}
+
+// Deletes selected activities on one plan. Each delete uses the single-delete
+// path, so revisions, reactions, and plan dates follow that same rule.
+// Activities that belong to another plan, including linked rows, are skipped.
+async function bulkDeleteActivities(callerId, planId, activityIds) {
+  const parsed = bulkDeleteIds(activityIds);
+  if (parsed.error) return { status: 400, body: { message: parsed.error } };
+  const id = String(planId || '').trim();
+  if (!id) return { status: 400, body: { message: 'Plan is required' } };
+  try {
+    const archived = await archivedMemberResult(id, callerId);
+    if (archived) return archived;
+    const allowed = await callerMayEditActivities(id, callerId);
+    if (!allowed) {
+      return {
+        status: 403,
+        body: { message: 'Only Owner or Collaborator can change activities' },
+      };
+    }
+    const blocked = await editGate(callerId, id);
+    if (blocked) return blocked;
+
+    const deleted = [];
+    const skipped = [];
+    for (const activityId of parsed.ids) {
+      const event = await Event.findById(activityId);
+      if (!event) {
+        skipped.push({ id: activityId, reason: 'missing' });
+        continue;
+      }
+      if (String(event.planId) !== id) {
+        skipped.push({ id: activityId, reason: 'linked' });
+        continue;
+      }
+      const result = await deleteActivity(callerId, activityId);
+      if (result.status === 200) deleted.push(activityId);
+      else skipped.push({ id: activityId, reason: 'failed', status: result.status });
+    }
+    const linkedSkipped = skipped.some((row) => row.reason === 'linked');
+    return {
+      status: 200,
+      body: {
+        deleted,
+        skipped,
+        message: linkedSkipped ? LINKED_DELETE_NOTE : 'Activities deleted',
+      },
+    };
+  } catch (error) {
+    return { status: 500, body: { message: 'Server error' } };
+  }
+}
+
+// POST /api/activities/bulk-delete { planId, activityIds }
+router.post('/bulk-delete', authMiddleware, async (req, res) => {
+  const callerId = req.user.userId || req.user.id;
+  const result = await bulkDeleteActivities(
+    callerId,
+    req.body && req.body.planId,
+    req.body && req.body.activityIds,
+  );
+  return res.status(result.status).json(result.body);
+});
+
 // DELETE event
 router.delete('/:id', authMiddleware, async (req, res) => {
   const callerId = req.user.userId || req.user.id;
@@ -836,3 +916,4 @@ module.exports = router;
 module.exports.createActivity = createActivity;
 module.exports.updateActivity = updateActivity;
 module.exports.deleteActivity = deleteActivity;
+module.exports.bulkDeleteActivities = bulkDeleteActivities;

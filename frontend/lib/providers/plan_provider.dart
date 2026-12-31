@@ -258,6 +258,20 @@ class PlanDeleteResult {
   });
 }
 
+class ActivityBulkDeleteResult {
+  final int? status;
+  final int deletedCount;
+  final bool skippedLinked;
+  final String? message;
+
+  const ActivityBulkDeleteResult({
+    this.status,
+    this.deletedCount = 0,
+    this.skippedLinked = false,
+    this.message,
+  });
+}
+
 class PlanUpdateResult {
   final int? status;
   final Plan? plan;
@@ -4061,6 +4075,74 @@ class PlanProvider extends ChangeNotifier {
     } catch (e) {
       logger.e('Error deleting plan: $e');
       return const PlanDeleteResult();
+    }
+  }
+
+  /// POST /api/activities/bulk-delete. Deletes the selected rows on one plan.
+  Future<ActivityBulkDeleteResult> deleteActivities({
+    required String planId,
+    required List<String> activityIds,
+    required String? token,
+  }) async {
+    try {
+      if (token == null || token.isEmpty) {
+        return const ActivityBulkDeleteResult(status: 401);
+      }
+      final response = await http.post(
+        Uri.parse('$backendBaseUrl$apiActivitiesBulkDelete'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'planId': planId,
+          'activityIds': activityIds,
+        }),
+      );
+      if (response.statusCode != 200) {
+        _writeMessage = _apiErrorMessage(response.body);
+        return ActivityBulkDeleteResult(status: response.statusCode);
+      }
+      _writeMessage = null;
+      final decoded = jsonDecode(response.body);
+      final deleted = <String>{};
+      String? message;
+      var skippedLinked = false;
+      if (decoded is Map) {
+        final rows = decoded['deleted'];
+        if (rows is List) {
+          for (final row in rows) {
+            final id = row.toString().trim();
+            if (id.isNotEmpty) deleted.add(id);
+          }
+        }
+        final skipped = decoded['skipped'];
+        if (skipped is List) {
+          skippedLinked = skipped.any(
+            (row) => row is Map && row['reason'] == 'linked',
+          );
+        }
+        final text = (decoded['message'] ?? '').toString().trim();
+        if (text.isNotEmpty) message = text;
+      }
+      _itinerary = [
+        for (final activity in _itinerary)
+          if (!deleted.contains(activity.id)) activity,
+      ];
+      _activities = List<Activity>.from(_itinerary);
+      await _loadActivityWarnings(planId, token);
+      await _loadActivityReactions(token);
+      notifyListeners();
+      if (planId.isNotEmpty) await _reloadPlan(planId, token);
+      return ActivityBulkDeleteResult(
+        status: 200,
+        deletedCount: deleted.length,
+        skippedLinked: skippedLinked,
+        message: message,
+      );
+    } catch (e) {
+      logger.e('Error deleting activities: $e');
+      return const ActivityBulkDeleteResult();
     }
   }
 

@@ -71,6 +71,7 @@ const String apiAirports = '/api/airports';
 const String apiAirlines = '/api/airlines';
 const String apiLinkTitle = '/api/link-title';
 const String apiActivities = '/api/activities';
+const String apiActivitiesBulkDelete = '/api/activities/bulk-delete';
 const String apiAttachments = '/api/attachments';
 const String apiActivitiesAlias = '/api/events';
 const String apiInvites = '/api/invites';

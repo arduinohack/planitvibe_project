@@ -1014,6 +1014,28 @@ bool activityFormIsReadOnly({required bool canChange, required bool linked}) {
   return !canChange || linked;
 }
 
+/// Select mode is for Owner or Collaborator while the plan can still be edited.
+bool activitySelectVisible({
+  required String? storedRole,
+  required bool trialReadOnly,
+  required bool readOnly,
+}) {
+  return canAddActivity(storedRole) && !trialReadOnly && !readOnly;
+}
+
+/// Linked activities stay read-only and cannot be marked for delete.
+bool activityCanSelectForDelete({
+  required bool canChange,
+  required bool linked,
+}) {
+  return canChange && !linked;
+}
+
+String deleteActivitiesConfirmText(int count) {
+  if (count == 1) return 'Delete 1 activity?';
+  return 'Delete $count activities?';
+}
+
 /// Card body. [onEdit] opens the activity form. Child controls keep their own taps.
 class ItineraryCardBody extends StatelessWidget {
   final VoidCallback? onEdit;
@@ -1729,6 +1751,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   List<PlanMember> _linkedPlanners = const [];
   int? _itineraryDay;
   String? _roomFilter;
+  bool _selecting = false;
+  bool _deletingSelection = false;
+  final Set<String> _selectedIds = <String>{};
   bool _presenceStarted = false;
   PlanPresenceConnection? _presence;
   List<PlanViewer> _viewers = const [];
@@ -1743,9 +1768,100 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
 
   @override
   void dispose() {
+    _selectedIds.clear();
+    _selecting = false;
     _presence?.close();
     _presence = null;
     super.dispose();
+  }
+
+  void _clearSelection() {
+    _selecting = false;
+    _deletingSelection = false;
+    _selectedIds.clear();
+  }
+
+  void _beginSelect(Activity activity) {
+    final activityId = activity.id;
+    if (activityId == null || activityId.isEmpty || activity.linked) return;
+    setState(() {
+      _selecting = true;
+      _selectedIds.add(activityId);
+    });
+  }
+
+  void _toggleSelect(Activity activity) {
+    final activityId = activity.id;
+    if (activityId == null || activityId.isEmpty || activity.linked) return;
+    setState(() {
+      if (!_selectedIds.add(activityId)) _selectedIds.remove(activityId);
+    });
+  }
+
+  Future<void> _deleteSelection() async {
+    if (_deletingSelection || _selectedIds.isEmpty) return;
+    final count = _selectedIds.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete activities'),
+        content: Text(deleteActivitiesConfirmText(count)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final planProvider = Provider.of<PlanProvider>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _deletingSelection = true);
+    final result = await planProvider.deleteActivities(
+      planId: widget.plan.id,
+      activityIds: _selectedIds.toList(),
+      token: userProvider.token,
+    );
+    if (!mounted) return;
+    setState(() => _deletingSelection = false);
+    if (result.status == 401) {
+      await _endSession(
+        userProvider,
+        planProvider,
+        Navigator.of(context),
+      );
+      return;
+    }
+    if (result.status == 403) {
+      messenger.showSnackBar(const SnackBar(content: Text('Not allowed')));
+      return;
+    }
+    if (result.status == 402) {
+      await showPlusUpgradeDialog(
+        context,
+        message: planProvider.writeMessage ?? 'Upgrade to Plus to edit this plan.',
+        token: userProvider.token,
+      );
+      return;
+    }
+    if (result.status != 200) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not delete activities')),
+      );
+      return;
+    }
+    setState(_clearSelection);
+    if (result.skippedLinked) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Linked activities were not deleted.')),
+      );
+    }
   }
 
   void _startPresence(String? token) {
@@ -2478,11 +2594,12 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     required bool showAiEdit,
     required bool showAdd,
     required bool showOptimize,
+    required bool showSelect,
     required int? optimizeDay,
     required String? storedRole,
     required bool trialReadOnly,
   }) {
-    if (!showAiEdit && !showAdd && !showOptimize) {
+    if (!showAiEdit && !showAdd && !showOptimize && !showSelect) {
       return const SizedBox.shrink();
     }
     return SizedBox(
@@ -2523,6 +2640,15 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               TextButton(
                 onPressed: () => _addActivity(),
                 child: const Text('Add Activity'),
+              ),
+            ),
+          if (showSelect && !_selecting)
+            _fieldTooltip(
+              'Select activities to delete',
+              TextButton(
+                key: const ValueKey('activity-select-mode'),
+                onPressed: () => setState(() => _selecting = true),
+                child: const Text('Select'),
               ),
             ),
           if (showOptimize && optimizeDay != null)
@@ -2997,6 +3123,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     );
     final canEditCard = hasId && !readOnlyForm && dragIndex != null;
     final canOpenForm = hasId && (canEditCard || readOnlyForm);
+    final canSelect = hasId &&
+        activityCanSelectForDelete(canChange: canChange, linked: activity.linked);
+    final selectingThis = canSelect && _selectedIds.contains(activityId);
     return Column(
       key: blockKey,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3009,12 +3138,16 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
           ),
-        Card(
-          clipBehavior: canOpenForm ? Clip.antiAlias : Clip.none,
+        GestureDetector(
+          onLongPress: canSelect ? () => _beginSelect(activity) : null,
+          child: Card(
+          clipBehavior: canOpenForm || canSelect ? Clip.antiAlias : Clip.none,
           child: ItineraryCardBody(
-            onEdit: canOpenForm
-                ? () => _openActivityEdit(activity, readOnly: readOnlyForm)
-                : null,
+            onEdit: _selecting && canSelect
+                ? () => _toggleSelect(activity)
+                : (canOpenForm
+                    ? () => _openActivityEdit(activity, readOnly: readOnlyForm)
+                    : null),
             child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Column(
@@ -3025,7 +3158,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     final narrow = constraints.maxWidth < 600;
                     final storedType = _activityStoredType(activity);
                     final heading = ItineraryActivityHeading(
-                      dragIndex: dragIndex != null && !activity.linked
+                      dragIndex: dragIndex != null && !activity.linked && !_selecting
                           ? dragIndex
                           : null,
                       icon: activityTypeIcon(storedType),
@@ -3035,6 +3168,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     );
                     final showFlightPath = pathStops.length >= 2;
                     final actions = <Widget>[
+                      if (_selecting && canSelect)
+                        Checkbox(
+                          key: ValueKey('activity-select|$activityId'),
+                          value: selectingThis,
+                          onChanged: _deletingSelection
+                              ? null
+                              : (_) => _toggleSelect(activity),
+                        ),
                       if (showFlightPath || showBoatMap || mapUri != null)
                         IconButton(
                           tooltip: showFlightPath
@@ -3182,6 +3323,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
             ),
           ),
           ),
+        ),
         ),
       ],
     );
@@ -3899,10 +4041,16 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
 
           final showAiEdit = canChange && !trialReadOnly;
           final showAdd = canChange && !readOnly && !trialReadOnly;
+          final showSelect = activitySelectVisible(
+            storedRole: storedRole,
+            trialReadOnly: trialReadOnly,
+            readOnly: readOnly,
+          );
           final showOptimize =
               showAdd && daySpan.isNotEmpty;
           final barExtent = 48.0 +
-              (showAiEdit || showAdd || showOptimize ? 48.0 : 0) +
+              (showAiEdit || showAdd || showOptimize || showSelect ? 48.0 : 0) +
+              (_selecting ? 48.0 : 0) +
               (showFilters ? 56.0 : 0);
           return CustomScrollView(
             slivers: [
@@ -4041,11 +4189,39 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           showAiEdit: showAiEdit,
                           showAdd: showAdd,
                           showOptimize: showOptimize,
+                          showSelect: showSelect,
                           optimizeDay: selectedDay ??
                               (daySpan.isEmpty ? null : daySpan.first.number),
                           storedRole: storedRole,
                           trialReadOnly: trialReadOnly,
                         ),
+                        if (_selecting && showSelect)
+                          SizedBox(
+                            height: 48,
+                            child: Row(
+                              children: [
+                                Text(
+                                  '${_selectedIds.length} selected',
+                                  key: const ValueKey('activity-selection-count'),
+                                ),
+                                const Spacer(),
+                                TextButton(
+                                  key: const ValueKey('activity-selection-delete'),
+                                  onPressed: _selectedIds.isEmpty || _deletingSelection
+                                      ? null
+                                      : _deleteSelection,
+                                  child: const Text('Delete'),
+                                ),
+                                TextButton(
+                                  key: const ValueKey('activity-selection-cancel'),
+                                  onPressed: _deletingSelection
+                                      ? null
+                                      : () => setState(_clearSelection),
+                                  child: const Text('Cancel'),
+                                ),
+                              ],
+                            ),
+                          ),
                         if (showFilters)
                           Row(
                             children: [
