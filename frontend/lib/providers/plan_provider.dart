@@ -22,6 +22,7 @@ import '../models/activity_type.dart';
 import '../models/itinerary_ads.dart';
 import '../models/user.dart'; // Your User model
 import '../utils/activity_attachment.dart';
+import '../utils/plan_day_progress.dart';
 import '../utils/logger.dart';
 
 Map<String, dynamic> _itineraryActivityJson(Map source) {
@@ -3495,16 +3496,20 @@ class PlanProvider extends ChangeNotifier {
         body: json.encode({'description': description.trim()}),
       );
       if (response.statusCode != 200) {
+        final serverMessage = _apiErrorMessage(response.body);
         return PlanDayProposal(
           status: response.statusCode,
-          error: _apiErrorMessage(response.body) ?? 'Could not plan this day',
+          error: response.statusCode == 504
+              ? planDayTimeoutMessage
+              : (serverMessage ??
+                  planDayFailureMessage(status: response.statusCode)),
         );
       }
       final data = json.decode(response.body);
       if (data is! Map || data['activities'] is! List) {
         return const PlanDayProposal(
           status: 200,
-          error: 'Could not plan this day',
+          error: 'The model response could not be read',
         );
       }
       final activities = <PlanDayActivity>[];
@@ -3527,7 +3532,10 @@ class PlanProvider extends ChangeNotifier {
       );
     } catch (e) {
       logger.e('Error planning a day: $e');
-      return const PlanDayProposal(error: 'Could not plan this day');
+      if (planDayTimedOut(error: e.toString())) {
+        return const PlanDayProposal(status: 504, error: planDayTimeoutMessage);
+      }
+      return const PlanDayProposal(error: 'Could not reach Plan a day');
     }
   }
 
@@ -3558,16 +3566,20 @@ class PlanProvider extends ChangeNotifier {
         }),
       );
       if (response.statusCode != 200) {
+        final serverMessage = _apiErrorMessage(response.body);
         return PlanDayProposal(
           status: response.statusCode,
-          error: _apiErrorMessage(response.body) ?? 'Could not plan this day',
+          error: response.statusCode == 504
+              ? planDayTimeoutMessage
+              : (serverMessage ??
+                  planDayFailureMessage(status: response.statusCode)),
         );
       }
       final data = json.decode(response.body);
       if (data is! Map || data['activities'] is! List) {
         return const PlanDayProposal(
           status: 200,
-          error: 'Could not plan this day',
+          error: 'The model response could not be read',
         );
       }
       final next = <PlanDayActivity>[];
@@ -3590,7 +3602,10 @@ class PlanProvider extends ChangeNotifier {
       );
     } catch (e) {
       logger.e('Error refining a planned day: $e');
-      return const PlanDayProposal(error: 'Could not plan this day');
+      if (planDayTimedOut(error: e.toString())) {
+        return const PlanDayProposal(status: 504, error: planDayTimeoutMessage);
+      }
+      return const PlanDayProposal(error: 'Could not reach Plan a day');
     }
   }
 

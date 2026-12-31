@@ -28,6 +28,7 @@ import '../utils/activity_type_icon.dart';
 import '../utils/activity_link.dart';
 import '../utils/activity_clock_sheet.dart';
 import '../utils/plan_day_times.dart';
+import '../utils/plan_day_progress.dart';
 import '../utils/activity_duration_format.dart';
 import '../utils/activity_time.dart';
 import '../utils/clock_format.dart';
@@ -4950,13 +4951,36 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   String? _waiting;
   String? _error;
   DateTime? _startTime;
+  Timer? _waitTimer;
+  var _waitElapsed = 0;
+  List<String> _waitSteps = planDayProposeSteps;
 
   @override
   void dispose() {
+    _stopWaiting();
     _descriptionController.dispose();
     _followUpController.dispose();
     _clearItems();
     super.dispose();
+  }
+
+  void _startWaiting(List<String> steps) {
+    _stopWaiting();
+    _waitSteps = steps;
+    _waitElapsed = 0;
+    _waiting = planDayWaitLabel(steps, 0);
+    _waitTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_loading) return;
+      setState(() {
+        _waitElapsed += 1;
+        _waiting = planDayWaitLabel(_waitSteps, _waitElapsed);
+      });
+    });
+  }
+
+  void _stopWaiting() {
+    _waitTimer?.cancel();
+    _waitTimer = null;
   }
 
   void _clearItems() {
@@ -4972,14 +4996,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   }
 
   String _planDayFailure(PlanDayProposal result) {
-    final text = (result.error ?? '').trim();
-    if (text == 'Insufficient AI credits') return 'Not enough AI credits.';
-    final lower = text.toLowerCase();
-    if (lower.contains('timed out') || lower.contains('timeout')) {
-      return 'Plan a day timed out';
-    }
-    if (text.isNotEmpty) return text;
-    return 'No usable activities were proposed';
+    return planDayFailureMessage(error: result.error, status: result.status);
   }
 
   String _startLabel() {
@@ -5056,8 +5073,8 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     setState(() {
       _loading = true;
-      _waiting = 'Planning the day…';
       _error = null;
+      _startWaiting(planDayProposeSteps);
     });
     final result = await planProvider.proposePlanDay(
       planId: widget.planId,
@@ -5065,6 +5082,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       token: userProvider.token,
     );
     if (!mounted) return;
+    _stopWaiting();
     if (result.status == 401) {
       Navigator.pop(context, 'unauthorized');
       return;
@@ -5102,6 +5120,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
   }
 
   void _showProposal(PlanDayProposal result) {
+    _stopWaiting();
     setState(() {
       _loading = false;
       _error = null;
@@ -5147,8 +5166,8 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
     setState(() {
       _loading = true;
-      _waiting = 'Updating the plan…';
       _error = null;
+      _startWaiting(planDayRefineSteps);
     });
     final result = await planProvider.refinePlanDay(
       planId: widget.planId,
@@ -5158,6 +5177,7 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
       token: userProvider.token,
     );
     if (!mounted) return;
+    _stopWaiting();
     if (result.status == 401) {
       Navigator.pop(context, 'unauthorized');
       return;
@@ -5363,7 +5383,10 @@ class _PlanDaySheetState extends State<_PlanDaySheet> {
             if (_loading) ...[
               const LinearProgressIndicator(),
               const SizedBox(height: 8),
-              Text(_waiting ?? 'Planning the day…'),
+              Text(
+                _waiting ?? planDayWaitLabel(planDayProposeSteps, 0),
+                key: const ValueKey('plan-day-wait'),
+              ),
             ],
             if (_error != null)
               Padding(

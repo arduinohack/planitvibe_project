@@ -359,7 +359,7 @@ describe('Plan a day', () => {
       .set(bearer(owner.token))
       .send({ description: DESCRIPTION });
     expect(failed.status).toBe(502);
-    expect(failed.body.message).toBe('Could not plan this day');
+    expect(failed.body.message).toBe('No usable activities were proposed');
     expect(await getBalance(owner.userId)).toBe(2);
     expect(await Event.countDocuments({ planId })).toBe(0);
     expect(xaiCalls()).toHaveLength(1);
@@ -629,7 +629,7 @@ describe('Plan a day', () => {
         startTime: proposed.body.defaultStart,
       });
     expect(failed.status).toBe(502);
-    expect(failed.body.message).toBe('Could not plan this day');
+    expect(failed.body.message).toBe('No usable activities were proposed');
     expect(await getBalance(owner.userId)).toBe(1);
     expect(await Event.countDocuments({ planId })).toBe(0);
     expect(xaiCalls()).toHaveLength(2);
@@ -664,6 +664,48 @@ describe('Plan a day', () => {
     expect(await Event.countDocuments({ planId })).toBe(0);
   });
 
+  test('an unreadable model response returns a specific failure', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-unreadable@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    axios.post.mockImplementation((url) => {
+      if (url === XAI_ENDPOINT) {
+        return Promise.resolve({ status: 200, data: { output_text: 'not json' } });
+      }
+      return Promise.resolve({ status: 500, data: {} });
+    });
+
+    const failed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(failed.status).toBe(502);
+    expect(failed.body.message).toBe('The model response could not be read');
+    expect(await getBalance(owner.userId)).toBe(2);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
+  test('a model service error returns the service status', async () => {
+    process.env.XAI_API_KEY = SERVER_KEY;
+    const owner = await registerAndLogin('ada-plan-day-status@example.com', 'Ada');
+    const planId = await createPlan(owner.token);
+    await setCredits(owner.userId, 2);
+    axios.post.mockImplementation((url) => {
+      if (url === XAI_ENDPOINT) return Promise.resolve({ status: 503, data: {} });
+      return Promise.resolve({ status: 500, data: {} });
+    });
+
+    const failed = await request(app)
+      .post(`/api/plans/${planId}/plan-day`)
+      .set(bearer(owner.token))
+      .send({ description: DESCRIPTION });
+    expect(failed.status).toBe(502);
+    expect(failed.body.message).toBe('The AI service returned status 503');
+    expect(await getBalance(owner.userId)).toBe(2);
+    expect(await Event.countDocuments({ planId })).toBe(0);
+  });
+
   test('a timeout does not deduct a credit or write activities', async () => {
     process.env.XAI_API_KEY = SERVER_KEY;
     const owner = await registerAndLogin('ada-plan-day-timeout@example.com', 'Ada');
@@ -678,7 +720,7 @@ describe('Plan a day', () => {
       .set(bearer(owner.token))
       .send({ description: DESCRIPTION });
     expect(failed.status).toBe(504);
-    expect(failed.body.message).toBe('Plan a day timed out');
+    expect(failed.body.message).toBe('Plan a day timed out. You can try again or adjust the description.');
     expect(await getBalance(owner.userId)).toBe(2);
     expect(await Event.countDocuments({ planId })).toBe(0);
     expect(xaiCalls()).toHaveLength(1);

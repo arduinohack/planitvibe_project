@@ -18,7 +18,9 @@ const XAI_MODEL = 'grok-4.7';
 const PLAN_DAY_CREDIT_COST = 1;
 const NOT_CONFIGURED = 'AI is not configured';
 const UNREADABLE = 'Could not plan this day';
-const TIMED_OUT = 'Plan a day timed out';
+const TIMED_OUT = 'Plan a day timed out. You can try again or adjust the description.';
+const NO_ACTIVITIES = 'No usable activities were proposed';
+const UNREADABLE_RESPONSE = 'The model response could not be read';
 const MAX_ACTIVITIES = 16;
 const DESCRIPTION_MAX = 2000;
 
@@ -351,6 +353,17 @@ async function askPlanDayModel(prompt, apiKey, context, schema, schemaName) {
 
 function failedPlanDay(asked) {
   if (asked && asked.timeout) return { status: 504, message: TIMED_OUT };
+  if (asked && asked.ok) return { status: 502, message: NO_ACTIVITIES };
+  const detail = clip(asked && asked.error, 160);
+  if (detail === 'invalid model response') {
+    return { status: 502, message: UNREADABLE_RESPONSE };
+  }
+  if (/^status \d+$/.test(detail)) {
+    return { status: 502, message: `The AI service returned ${detail}` };
+  }
+  if (detail && detail !== UNREADABLE) {
+    return { status: 502, message: detail };
+  }
   return { status: 502, message: UNREADABLE };
 }
 
