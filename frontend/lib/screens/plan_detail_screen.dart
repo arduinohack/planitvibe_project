@@ -991,6 +991,62 @@ Activity? _priorDirectionsStop(List<Activity> sorted, Activity activity) {
   return null;
 }
 
+/// Place a walk can start from. A train, ferry, or other endpoint type uses
+/// the arrival, then the departure. Other types use Location or the Place ID.
+({String text, String placeId})? walkingOriginPlace(Activity activity) {
+  final type = _activityStoredType(activity);
+  if (_typeUsesFlightFields(type)) {
+    for (var index = activity.legs.length - 1; index >= 0; index--) {
+      final arrival = activity.legs[index].destination.trim();
+      if (arrival.isNotEmpty) return (text: arrival, placeId: '');
+    }
+    for (final leg in activity.legs) {
+      final departure = leg.origin.trim();
+      if (departure.isNotEmpty) return (text: departure, placeId: '');
+    }
+  } else if (_typeKeepsEndpointPlaceIds(type) || _typeUsesEndpointPair(type)) {
+    final destinationId = activity.destinationGooglePlaceId.trim();
+    final destination = (activity.destination ?? '').trim();
+    if (destination.isNotEmpty || destinationId.isNotEmpty) {
+      return (
+        text: destination.isNotEmpty ? destination : destinationId,
+        placeId: destinationId,
+      );
+    }
+    final originId = activity.originGooglePlaceId.trim();
+    final origin = (activity.origin ?? '').trim();
+    if (origin.isNotEmpty || originId.isNotEmpty) {
+      return (
+        text: origin.isNotEmpty ? origin : originId,
+        placeId: originId,
+      );
+    }
+  }
+  final placeId = activity.googlePlaceId.trim();
+  final location = (activity.location ?? '').trim();
+  if (location.isEmpty && placeId.isEmpty) return null;
+  return (
+    text: location.isNotEmpty ? location : placeId,
+    placeId: placeId,
+  );
+}
+
+/// Nearest earlier row that has a usable walking origin.
+Activity? priorWalkingDirectionsStop(List<Activity> sorted, Activity activity) {
+  final id = activity.id?.trim() ?? '';
+  var index = id.isEmpty
+      ? -1
+      : sorted.lastIndexWhere((item) => (item.id?.trim() ?? '') == id);
+  if (index < 0) {
+    index = sorted.lastIndexWhere((item) => identical(item, activity));
+  }
+  if (index < 0) return null;
+  for (var earlier = index - 1; earlier >= 0; earlier--) {
+    if (walkingOriginPlace(sorted[earlier]) != null) return sorted[earlier];
+  }
+  return null;
+}
+
 /// True when Maps should start from the device. That is no prior stop, no
 /// start time, or now is inside the pre-visit and post-visit window.
 bool _directionsFromCurrentLocation({
@@ -1187,7 +1243,8 @@ Uri? _activityDirectionsUri(Activity activity, {Activity? originStop}) {
 
 /// Walking/Cycling opens Google Maps walking directions.
 /// Location text is enough. A stored Place ID is included when present.
-Uri? _walkingDirectionsUri(Activity activity) {
+/// [originStop] adds that earlier place as the walking origin.
+Uri? _walkingDirectionsUri(Activity activity, {Activity? originStop}) {
   final placeId = activity.googlePlaceId.trim();
   final location = (activity.location ?? '').trim();
   final destination = location.isNotEmpty ? location : placeId;
@@ -1198,6 +1255,13 @@ Uri? _walkingDirectionsUri(Activity activity) {
     'travelmode': 'walking',
   };
   if (placeId.isNotEmpty) query['destination_place_id'] = placeId;
+  if (originStop != null) {
+    final origin = walkingOriginPlace(originStop);
+    if (origin != null) {
+      query['origin'] = origin.text;
+      if (origin.placeId.isNotEmpty) query['origin_place_id'] = origin.placeId;
+    }
+  }
   return Uri.https('www.google.com', '/maps/dir/', query);
 }
 
@@ -1268,7 +1332,7 @@ Uri? activityMapIconUri(
     return _endpointPairMapsUri(activity);
   }
   if (type == 'walking_or_cycling') {
-    return _walkingDirectionsUri(activity);
+    return _walkingDirectionsUri(activity, originStop: originStop);
   }
   return _activityDirectionsUri(activity, originStop: originStop);
 }
@@ -3590,13 +3654,13 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   }
 
   Future<void> _openDirections(Activity activity) async {
-    if (_storedTypeKey(_activityStoredType(activity)) == 'walking_or_cycling') {
-      final walking = _walkingDirectionsUri(activity);
-      if (walking == null) return;
-      await _openBoatChart(walking);
+    final walking =
+        _storedTypeKey(_activityStoredType(activity)) == 'walking_or_cycling';
+    if (walking) {
+      if (_walkingDirectionsUri(activity) == null) return;
+    } else if (_activityDirectionsUri(activity) == null) {
       return;
     }
-    if (_activityDirectionsUri(activity) == null) return;
     final messenger = ScaffoldMessenger.of(context);
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final planProvider = Provider.of<PlanProvider>(context, listen: false);
@@ -3619,7 +3683,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       userHours: userPost,
     );
     final sorted = activitiesByUtcStart(planProvider.itineraryActivities);
-    final prior = _priorDirectionsStop(sorted, activity);
+    final prior = walking
+        ? priorWalkingDirectionsStop(sorted, activity)
+        : _priorDirectionsStop(sorted, activity);
     final fromCurrent = _directionsFromCurrentLocation(
       activity: activity,
       prior: prior,
@@ -3627,9 +3693,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
       postVisitHours: postVisitHours,
       now: DateTime.now(),
     );
-    final uri = fromCurrent
-        ? _activityDirectionsUri(activity)
-        : _activityDirectionsUri(activity, originStop: prior);
+    final uri = walking
+        ? _walkingDirectionsUri(
+            activity,
+            originStop: fromCurrent ? null : prior,
+          )
+        : (fromCurrent
+            ? _activityDirectionsUri(activity)
+            : _activityDirectionsUri(activity, originStop: prior));
     if (uri == null) return;
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
