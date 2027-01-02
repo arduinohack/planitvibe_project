@@ -1312,9 +1312,43 @@ Uri? _endpointPairMapsUri(Activity activity) {
   return null;
 }
 
+/// Shuttle opens Google driving directions from origin to destination.
+/// Place IDs are included when stored. Text-only ends still open directions.
+/// A Shuttle with neither end falls back to the stored location Place ID.
+Uri? _shuttleMapsUri(Activity activity) {
+  final originId = activity.originGooglePlaceId.trim();
+  final destinationId = activity.destinationGooglePlaceId.trim();
+  final origin = _endpointMapsText(activity.origin, originId);
+  final destination = _endpointMapsText(activity.destination, destinationId);
+  if (origin.isNotEmpty && destination.isNotEmpty) {
+    final query = <String, String>{
+      'api': '1',
+      'origin': origin,
+      'destination': destination,
+      'travelmode': 'driving',
+    };
+    if (originId.isNotEmpty) query['origin_place_id'] = originId;
+    if (destinationId.isNotEmpty) {
+      query['destination_place_id'] = destinationId;
+    }
+    return Uri.https('www.google.com', '/maps/dir/', query);
+  }
+  final place = destination.isNotEmpty ? destination : origin;
+  final placeId = destination.isNotEmpty ? destinationId : originId;
+  if (place.isEmpty) return _activityDirectionsUri(activity);
+  final query = <String, String>{
+    'api': '1',
+    'destination': place,
+    'travelmode': 'driving',
+  };
+  if (placeId.isNotEmpty) query['destination_place_id'] = placeId;
+  return Uri.https('www.google.com', '/maps/dir/', query);
+}
+
 /// Map icon target. Ferry and Train open Google Maps directions or a
-/// place. Walking/Cycling opens walking directions. Other types stay on
-/// driving directions. Boating does not use this URI.
+/// place. Shuttle opens driving directions. Walking/Cycling opens walking
+/// directions. Other types stay on driving directions. Boating does not
+/// use this URI.
 Uri? activityMapIconUri(
   Activity activity, {
   String boatNavigation = boatNavigationDefault,
@@ -1330,6 +1364,9 @@ Uri? activityMapIconUri(
   }
   if (type == 'ferry' || type == 'train') {
     return _endpointPairMapsUri(activity);
+  }
+  if (type == 'shuttle') {
+    return _shuttleMapsUri(activity);
   }
   if (type == 'walking_or_cycling') {
     return _walkingDirectionsUri(activity, originStop: originStop);
@@ -3259,7 +3296,8 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                                 unavailableMessage: 'Could not load the map.',
                               );
                             } else if (storedKey == 'ferry' ||
-                                storedKey == 'train') {
+                                storedKey == 'train' ||
+                                storedKey == 'shuttle') {
                               _openBoatChart(mapUri!);
                             } else {
                               _openDirections(activity);
@@ -8532,7 +8570,8 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _destinationGooglePlaceId = selection.googlePlaceId;
         _destinationMatchedText = selection.location;
       }
-      if (_storedTypeKey(_type) == 'train') {
+      final endpointType = _storedTypeKey(_type);
+      if (endpointType == 'train' || endpointType == 'shuttle') {
         _applyTrainEndpointZone(origin: origin, zone: place.timeZone);
       }
       _error = null;
@@ -10039,9 +10078,14 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     );
   }
 
-  /// Train origin or destination. Find Name / Change Name opens Place search.
-  /// Clear removes that end's name and Place ID. Text-only names stay allowed.
-  Widget _trainEndpointField({required bool origin}) {
+  /// Train or Shuttle origin or destination. Find Name / Change Name opens
+  /// Place search. Clear removes that end's name and Place ID. Text-only
+  /// names stay allowed.
+  Widget _trainEndpointField({
+    required bool origin,
+    String keyPrefix = 'train',
+    String? tooltip,
+  }) {
     final controller = origin
         ? _shuttleOriginController
         : _shuttleDestinationController;
@@ -10060,14 +10104,15 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         children: [
           Expanded(
             child: _textTooltip(
-              origin
-                  ? 'Starting place (airport, station, etc.)'
-                  : 'Ending place',
+              tooltip ??
+                  (origin
+                      ? 'Starting place (airport, station, etc.)'
+                      : 'Ending place'),
               TextField(
                 key: ValueKey(
                   origin
-                      ? 'train-origin-location'
-                      : 'train-destination-location',
+                      ? '$keyPrefix-origin-location'
+                      : '$keyPrefix-destination-location',
                 ),
                 controller: controller,
                 enabled: !widget.readOnly,
@@ -10176,13 +10221,18 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           hint: 'The name shown on the itinerary.',
         );
       case _ActivityInput.shuttleOrigin:
+        if (_usesShuttleFields) {
+          return _trainEndpointField(
+            origin: true,
+            keyPrefix: 'shuttle',
+            tooltip: 'Where the shuttle picks up.',
+          );
+        }
         return _textField(
           _shuttleOriginController,
           'Origin',
           tooltip: 'Starting place (airport, station, etc.)',
-          hint: _usesShuttleFields
-              ? 'Where the shuttle picks up.'
-              : 'Where it leaves from.',
+          hint: 'Where it leaves from.',
           onChanged: _typeKeepsEndpointPlaceIds(_type)
               ? (_) => _onEndpointTextEdited(origin: true)
               : null,
@@ -10195,13 +10245,18 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
           hint: 'The country where the shuttle picks up.',
         );
       case _ActivityInput.shuttleDestination:
+        if (_usesShuttleFields) {
+          return _trainEndpointField(
+            origin: false,
+            keyPrefix: 'shuttle',
+            tooltip: 'Where the shuttle drops off.',
+          );
+        }
         return _textField(
           _shuttleDestinationController,
           'Destination',
           tooltip: 'Ending place',
-          hint: _usesShuttleFields
-              ? 'Where the shuttle drops off.'
-              : 'Where it arrives.',
+          hint: 'Where it arrives.',
           onChanged: _typeKeepsEndpointPlaceIds(_type)
               ? (_) => _onEndpointTextEdited(origin: false)
               : null,
