@@ -31,5 +31,13 @@ void main() {
       zoneDaylightLabel(DateTime.parse('2026-07-15T16:00:00Z'), 'UTC'),
       'UTC',
     );
+    expect(
+      zoneDaylightLabel(DateTime.parse('2027-01-15T02:00:00Z'), 'Australia/Brisbane'),
+      'Australian Eastern ST',
+    );
+    expect(
+      zoneDaylightLabel(DateTime.parse('2027-07-15T02:00:00Z'), 'Australia/Brisbane'),
+      'Australian Eastern ST',
+    );
   });
 }

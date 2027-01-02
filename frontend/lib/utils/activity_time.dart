@@ -32,6 +32,9 @@ const _zoneRegionNames = <String, String>{
   'Europe/Rome': 'Central European',
   'Asia/Tokyo': 'Japan',
   'Australia/Sydney': 'Australian Eastern',
+  'Australia/Brisbane': 'Australian Eastern',
+  'Australia/Queensland': 'Australian Eastern',
+  'Australia/Lindeman': 'Australian Eastern',
 };
 
 bool _zonesReady = false;

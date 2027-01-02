@@ -79,6 +79,28 @@ function ianaTimeZone(place) {
   return null;
 }
 
+const QUEENSLAND_ZONES = new Set([
+  'Australia/Brisbane',
+  'Australia/Queensland',
+  'Australia/Lindeman',
+]);
+
+// Queensland stays on AEST. A QLD address keeps a year-round zone, or Brisbane.
+function isQueenslandPlace(place) {
+  const address = String(place && place.formattedAddress || '');
+  const name = textOf(place && place.displayName);
+  const text = `${name} ${address}`;
+  if (/\bQLD\b/i.test(text)) return true;
+  return /\bQueensland\b/i.test(text) && /\bAustralia\b/i.test(text);
+}
+
+function placeTimeZone(place) {
+  const zone = ianaTimeZone(place);
+  if (!isQueenslandPlace(place)) return zone;
+  if (zone && QUEENSLAND_ZONES.has(zone)) return zone;
+  return 'Australia/Brisbane';
+}
+
 function rowFromPlace(place, idOnly) {
   if (!place || typeof place !== 'object') return null;
   const googlePlaceId = placeIdOf(place);
@@ -90,7 +112,7 @@ function rowFromPlace(place, idOnly) {
     googlePlaceId,
     name,
     address: String(place.formattedAddress || '').trim(),
-    timeZone: ianaTimeZone(place),
+    timeZone: placeTimeZone(place),
   };
 }
 
@@ -207,6 +229,7 @@ module.exports = {
   hasOwnKey,
   searchRequest,
   placesFromPayload,
+  placeTimeZone,
   SEARCH_URL,
   FIELD_MASK,
   ID_FIELD_MASK,

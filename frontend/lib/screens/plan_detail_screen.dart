@@ -31,6 +31,7 @@ import '../utils/plan_day_times.dart';
 import '../utils/plan_day_progress.dart';
 import '../utils/activity_duration_format.dart';
 import '../utils/activity_time.dart';
+import '../utils/place_zone.dart';
 import '../utils/clock_format.dart';
 import '../utils/airport_catalog.dart';
 import '../utils/airports.dart';
@@ -7675,6 +7676,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
 
   void _applyPlaceZone(String zone) {
     _placeZone = zone.trim();
+    if (_placeZone.isNotEmpty) {
+      _applySearchPlaceZone(_placeZone);
+      return;
+    }
     if (_endZonePicked) return;
     final zones = resolveActivityZones(
       placeZone: _placeZone,
@@ -7686,8 +7691,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     _endZone = zones.endZone;
   }
 
-  /// A Search places match with an IANA zone sets the activity end zone.
-  /// A blank zone keeps prior end, then the plan zone, unless one was chosen.
+  /// A Search places match with an IANA zone sets the clocks for that place.
+  /// A location activity uses the place zone for start and end, so re-selecting
+  /// the place replaces a zone that was stored earlier. A blank zone keeps
+  /// prior end, then the plan zone, unless one was chosen.
   void _applySearchPlaceZone(String zone) {
     final next = zone.trim();
     if (next.isEmpty) {
@@ -7700,9 +7707,50 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _endZonePicked = true;
       return;
     }
+    if (!_usesFlightFields && !_usesEndpointPair) {
+      _startZone = next;
+      _startZonePicked = true;
+    }
     _endZone = next;
-    _endZoneCustom = true;
+    _endZoneCustom = _endZone != _startZone;
     _endZonePicked = true;
+  }
+
+  /// A flight airport place sets that leg's departure or arrival zone.
+  void _applyAirportPlaceZone({
+    required int index,
+    required bool departing,
+    required String zone,
+  }) {
+    final next = zone.trim();
+    if (next.isEmpty) return;
+    if (departing) {
+      if (index == 0) {
+        _startZone = next;
+        _startZonePicked = true;
+        if (!_endZoneCustom) _endZone = next;
+        return;
+      }
+      _extraLegs[index - 1].originZone = next;
+      return;
+    }
+    if (index == 0 && _extraLegs.isEmpty) {
+      _endZone = next;
+      _endZoneCustom = _endZone != _startZone;
+      _endZonePicked = true;
+      return;
+    }
+    if (index == 0) {
+      _endZone = next;
+      _endZoneCustom = true;
+      _endZonePicked = true;
+      return;
+    }
+    _extraLegs[index - 1].destinationZone = next;
+    if (index == _extraLegs.length) {
+      _endZone = next;
+      _endZonePicked = true;
+    }
   }
 
   void _setStart(DateTime instant) {
@@ -8464,7 +8512,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         if (filled.setLocation) _locationFromPlace = filled.location;
       }
       _detailsController.text = filled.details;
-      _applyPlaceZone(picked.timeZone);
+      _applyPlaceZone(placeZoneForAddress(picked.timeZone, picked.address));
     });
   }
 
@@ -8502,7 +8550,11 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _locationController.text = selection.location;
       _locationFromPlace = selection.location;
       _selectedPlaceName = selection.placeName;
-      if (!idOnly) _applySearchPlaceZone(place.timeZone);
+      if (!idOnly) {
+        _applySearchPlaceZone(
+          placeZoneForAddress(place.timeZone, place.address),
+        );
+      }
     });
   }
 
@@ -8570,10 +8622,10 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         _destinationGooglePlaceId = selection.googlePlaceId;
         _destinationMatchedText = selection.location;
       }
-      final endpointType = _storedTypeKey(_type);
-      if (endpointType == 'train' || endpointType == 'shuttle') {
-        _applyTrainEndpointZone(origin: origin, zone: place.timeZone);
-      }
+      _applyTrainEndpointZone(
+        origin: origin,
+        zone: placeZoneForAddress(place.timeZone, place.address),
+      );
       _error = null;
     });
     _maybeLookupFerryDuration();
@@ -8946,6 +8998,11 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
     }
     setState(() {
       _placeSelectBusy = false;
+      _applyAirportPlaceZone(
+        index: index,
+        departing: departing,
+        zone: placeZoneForAddress(picked.place.timeZone, picked.place.address),
+      );
       _error = null;
     });
   }
