@@ -8,7 +8,9 @@ import 'package:planitvibe_frontend/providers/plan_provider.dart';
 import 'package:planitvibe_frontend/providers/user_provider.dart';
 import 'package:planitvibe_frontend/screens/login_screen.dart';
 import 'package:planitvibe_frontend/screens/settings_screen.dart';
+import 'package:planitvibe_frontend/screens/signup_screen.dart';
 import 'package:planitvibe_frontend/theme/app_theme.dart';
+import 'package:planitvibe_frontend/theme/theme_brightness.dart';
 import 'package:planitvibe_frontend/theme/theme_controller.dart';
 
 Future<void> _pumpApp(WidgetTester tester, ThemeController theme) async {
@@ -44,6 +46,88 @@ void main() {
     expect(themeModeToStored(ThemeMode.dark), 'dark');
   });
 
+  test('System follows a light or dark browser preference', () {
+    expect(
+      resolveThemeBrightness(
+        mode: ThemeMode.system,
+        platformBrightness: Brightness.dark,
+        browserBrightness: Brightness.light,
+      ),
+      Brightness.light,
+    );
+    expect(
+      resolveThemeBrightness(
+        mode: ThemeMode.system,
+        platformBrightness: Brightness.light,
+        browserBrightness: Brightness.dark,
+      ),
+      Brightness.dark,
+    );
+    expect(
+      resolveThemeBrightness(
+        mode: ThemeMode.system,
+        platformBrightness: Brightness.light,
+      ),
+      Brightness.light,
+    );
+    expect(
+      resolveThemeBrightness(
+        mode: ThemeMode.light,
+        platformBrightness: Brightness.dark,
+        browserBrightness: Brightness.dark,
+      ),
+      Brightness.light,
+    );
+    expect(
+      resolveThemeBrightness(
+        mode: ThemeMode.dark,
+        platformBrightness: Brightness.light,
+        browserBrightness: Brightness.light,
+      ),
+      Brightness.dark,
+    );
+  });
+
+  test('web System uses the resolved browser brightness', () {
+    expect(
+      themeModeForMaterial(
+        mode: ThemeMode.system,
+        web: true,
+        resolved: Brightness.light,
+      ),
+      ThemeMode.light,
+    );
+    expect(
+      themeModeForMaterial(
+        mode: ThemeMode.system,
+        web: true,
+        resolved: Brightness.dark,
+      ),
+      ThemeMode.dark,
+    );
+    expect(
+      themeModeForMaterial(
+        mode: ThemeMode.system,
+        web: false,
+        resolved: Brightness.light,
+      ),
+      ThemeMode.system,
+    );
+    expect(
+      themeModeForMaterial(
+        mode: ThemeMode.light,
+        web: true,
+        resolved: Brightness.dark,
+      ),
+      ThemeMode.light,
+    );
+    expect(pageBackgroundFor(Brightness.light), planItVibeLightPageBackground);
+    expect(pageBackgroundFor(Brightness.dark), planItVibeDarkPageBackground);
+    expect(pageColorSchemeFor(ThemeMode.system), 'light dark');
+    expect(pageColorSchemeFor(ThemeMode.light), 'light');
+    expect(pageColorSchemeFor(ThemeMode.dark), 'dark');
+  });
+
   test('the theme choice is remembered', () async {
     final theme = ThemeController();
     await theme.load();
@@ -73,6 +157,122 @@ void main() {
     expect(
       Theme.of(tester.element(find.byType(LoginScreen))).brightness,
       Brightness.dark,
+    );
+  });
+
+  testWidgets('System and a light platform keep login light', (tester) async {
+    final theme = ThemeController();
+    await theme.load();
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    await _pumpApp(tester, theme);
+
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.system,
+    );
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(
+      Theme.of(tester.element(find.byType(LoginScreen))).brightness,
+      Brightness.light,
+    );
+  });
+
+  testWidgets('System follows a platform brightness change without a restart', (
+    tester,
+  ) async {
+    final theme = ThemeController();
+    await theme.load();
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    await _pumpApp(tester, theme);
+    expect(
+      Theme.of(tester.element(find.byType(LoginScreen))).brightness,
+      Brightness.light,
+    );
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    expect(
+      Theme.of(tester.element(find.byType(LoginScreen))).brightness,
+      Brightness.dark,
+    );
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pump();
+    expect(
+      Theme.of(tester.element(find.byType(LoginScreen))).brightness,
+      Brightness.light,
+    );
+  });
+
+  testWidgets('Light stays light and Dark stays dark', (tester) async {
+    final theme = ThemeController();
+    await theme.load();
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await _pumpApp(tester, theme);
+
+    await theme.setMode(ThemeMode.light);
+    await tester.pump();
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.light,
+    );
+    expect(
+      Theme.of(tester.element(find.byType(LoginScreen))).brightness,
+      Brightness.light,
+    );
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await theme.setMode(ThemeMode.dark);
+    await tester.pump();
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
+    expect(
+      Theme.of(tester.element(find.byType(LoginScreen))).brightness,
+      Brightness.dark,
+    );
+  });
+
+  testWidgets('signup follows System when the platform is light', (
+    tester,
+  ) async {
+    final theme = ThemeController();
+    await theme.load();
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2400);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ThemeController>.value(value: theme),
+          ChangeNotifierProvider(create: (_) => UserProvider()),
+          ChangeNotifierProvider(create: (_) => InvitationProvider()),
+          ChangeNotifierProvider(create: (_) => PlanProvider()),
+        ],
+        child: MaterialApp(
+          theme: planItVibeTheme(),
+          darkTheme: planItVibeTheme(brightness: Brightness.dark),
+          themeMode: theme.materialThemeMode,
+          home: const SignupScreen(showTurnstile: false),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(SignupScreen), findsOneWidget);
+    expect(
+      Theme.of(tester.element(find.byType(SignupScreen))).brightness,
+      Brightness.light,
     );
   });
 

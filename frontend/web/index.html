@@ -13,6 +13,53 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
   <title>PlanItVibe</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { background-color: #F6FAF9; }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]),
+      html:not([data-theme="light"]) body { background-color: #101414; }
+    }
+    html[data-theme="light"],
+    html[data-theme="light"] body { background-color: #F6FAF9; color-scheme: light; }
+    html[data-theme="dark"],
+    html[data-theme="dark"] body { background-color: #101414; color-scheme: dark; }
+  </style>
+  <script>
+    (function () {
+      function storedTheme() {
+        try {
+          var raw = window.localStorage.getItem('flutter.theme_mode');
+          if (raw == null || raw === '') return 'system';
+          var value = raw;
+          try { value = JSON.parse(raw); } catch (e) {}
+          if (typeof value === 'string') value = value.trim().toLowerCase();
+          if (value === 'light' || value === 'dark' || value === 'system') return value;
+        } catch (e) {}
+        return 'system';
+      }
+      function apply() {
+        var mode = storedTheme();
+        var prefersDark = false;
+        try {
+          prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        } catch (e) {}
+        var dark = mode === 'dark' || (mode === 'system' && prefersDark);
+        var resolved = dark ? 'dark' : 'light';
+        var root = document.documentElement;
+        root.setAttribute('data-theme', resolved);
+        root.style.colorScheme = mode === 'system' ? 'light dark' : resolved;
+        root.style.backgroundColor = dark ? '#101414' : '#F6FAF9';
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.setAttribute('content', mode === 'system' ? 'light dark' : resolved);
+      }
+      apply();
+      try {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+          if (storedTheme() === 'system') apply();
+        });
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

@@ -57,7 +57,7 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = context.watch<ThemeController>().mode;
+    final themeMode = context.watch<ThemeController>().materialThemeMode;
     return MaterialApp(
       navigatorKey: _rootNavigatorKey,
       title: 'PlanItVibe',
